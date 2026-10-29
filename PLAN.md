@@ -99,6 +99,7 @@ These decode graphics, maps and audio from the unpacked packs at runtime, inside
 - **Visual:** diff screenshots of the same frame.
 
 ## Left for `/wayfinder` after Phase 1
+These are tracked on the map in [.scratch/runtime-model/map.md](.scratch/runtime-model/map.md):
 - the audio replayer, and whether libxmp fits
 - turning wait loops and the VBL busy-wait into per-frame steps
 - which reference emulator to use for deterministic input logs (FS-UAE, WinUAE or vAmiga)
