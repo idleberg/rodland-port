@@ -39,3 +39,21 @@ _Avoid_: RAM dump, snapshot
 **Parity**:
 The port's game state matches the reference for the same input log, frame for frame.
 _Avoid_: accuracy, correctness
+
+### Time
+
+**Frame**:
+One vertical-blank interrupt, 50 per second, counted from when the game installs its VBL handler. Always advances, even while paused. Input logs and parity are indexed by frame.
+_Avoid_: tick, VBL count
+
+**Tick**:
+One step of the game's own clock (`TickCount`), advanced once per frame unless the game is paused. Tasks wait in ticks.
+_Avoid_: frame
+
+**Task**:
+One coroutine in the game's cooperative scheduler, with its own stack, run once per pass of the list it belongs to (the VBL list or the main list).
+_Avoid_: thread, process, job
+
+**Settled frame**:
+A frame whose VBL interrupted the original while it was idle in the scheduler, not in the middle of a computation. Only settled frames are compared for parity.
+_Avoid_: stable frame, clean frame

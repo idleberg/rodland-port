@@ -19,12 +19,14 @@ Every item in PLAN.md's "Left for `/wayfinder`" list has a decision, recorded in
 
 ## Decisions so far
 
+- [Emulator determinism](issues/04-emulator-determinism.md): FS-UAE's undocumented `record` option replays input deterministically, and the debugger reads `S` dumps from stdin, but entering it takes one F12+D and screenshots aren't frame-exact. A WinUAE master source build is the scriptable fallback. Not yet checked by running an emulator.
 - [Frame loop and waits](issues/01-frame-loop-and-waits.md): a cooperative task scheduler; one task-list pass per VBL plus a background list in the main loop; waits are tick-counter yields; the only hardware spins are blitter and disk.
 - [Emulator determinism](issues/04-emulator-determinism.md): stay on FS-UAE 3.0.5; undocumented `record=` gives deterministic input record/replay from cold boot, stdin-driven console debugger (`uae_use_debugger`, `fs`/`f`/`S`) gives scripted RAM dumps; no frame-exact screenshots, so parity compares RAM and custom registers (WinUAE Unix-port GDB monitor is the fallback if screenshots are needed).
+- [Wait loops to frame steps](issues/02-wait-loops-to-frame-steps.md): the scheduler is ported 1:1 as native coroutines (ADR 0006); frame N = Nth VBL; a step runs the VBL handler, then the main list until settled, then presents; the overrun bit is a logged input; only settled frames are compared, with task stacks masked.
 
 ## Not yet specified
 
-- **Parity comparison granularity:** which RAM ranges to compare, how often, and at which point in the frame. This depends on the frame-step model and on what the reference emulator can dump.
+- **Parity comparison granularity:** which RAM ranges to compare and how often. The point in the frame is decided: `VblHandler` entry, settled frames only, with task stacks masked (see Wait loops to frame steps). The rest depends on what the reference emulator can dump and how fast it can do so.
 - **Shape of the Paula model:** sound effects next to music, channel stealing, and audio interrupts. This depends on the audio decision.
 - **Load timing:** whether game logic depends on how long a disk load takes (a fade, an animation during loading, or the RNG advancing while it waits). This depends on how loader calls map to pack reads.
 - **Copy-protection state:** the Copylock key (`$60` → `SavedVec60`) and the `TaskChecksum` running sum are game RAM. The port must either reproduce them or exclude them from parity. This depends on what the reference dump shows at `$60` and `$C0` and on the parity granularity.

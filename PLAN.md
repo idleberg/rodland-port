@@ -101,6 +101,6 @@ These decode graphics, maps and audio from the unpacked packs at runtime, inside
 ## Left for `/wayfinder` after Phase 1
 These are tracked on the map in [.scratch/runtime-model/map.md](.scratch/runtime-model/map.md):
 - the audio replayer, and whether libxmp fits
-- turning wait loops and the VBL busy-wait into per-frame steps
+- ~~turning wait loops and the VBL busy-wait into per-frame steps~~ decided: the task scheduler is ported as native coroutines, see ADR 0006 and [Wait loops to frame steps](.scratch/runtime-model/issues/02-wait-loops-to-frame-steps.md)
 - which reference emulator to use for deterministic input logs (FS-UAE, WinUAE or vAmiga)
 - how trackloader calls map to pack reads
