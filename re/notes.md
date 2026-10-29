@@ -42,13 +42,13 @@ Interrupt nesting: code that touches the lists does `INTENA $0024` (VBL + SOFT o
 4. `RunTaskListVbl`: one pass over the VBL task list.
 5. If `$351E(a6)` (in-game) is set: VERTB already pending again (overrun) sets `FrameSkip` (`$20920`); otherwise `FrameSkip` toggles every frame when `$188D(a6)` is set, or is cleared. Render tasks skip work when `FrameSkip` is set.
 
-VBL tasks spawned in `MainInit`: `TaskRender` (`$4A74`, prio `$8001`: restores BOB backgrounds, waits 1), `TaskCopperSwap` (`$4AA8`, prio `$7FFF`: swaps the double-buffered copper lists, writes `COP1LC`, waits 1), `TaskChecksum` (`$F45A`, prio 0: sums words of code into `$149E(a6)`, an anti-tamper check), and more from `$4764`, `$48DC`, `$48EA`, `$99D0`, `$C05E`, `$CFC0`, `$B99A`, `$BC24`. Object tasks come through `SpawnTaskVblRetry` (`$B234`, `$C986`, `$C994`, `$CA82`).
+VBL tasks spawned in `MainInit`: `TaskRender` (`$4A74`, prio `$8001`: restores BOB backgrounds, waits 1), `TaskCopperSwap` (`$4AA8`, prio `$7FFF`: swaps the double-buffered copper lists, writes `COP1LC`, waits 1), `TaskMusic` (`$F45A`, prio 0: the music driver, after a one-shot anti-tamper checksum of code added into `$149E(a6)` = `BankPtrs[0]`; see Audio and Runtime loader), and more from `$4764`, `$48DC`, `$48EA`, `$99D0`, `$C05E`, `$CFC0`, `$B99A`, `$BC24`. Object tasks come through `SpawnTaskVblRetry` (`$B234`, `$C986`, `$C994`, `$CA82`).
 
 **In the main loop, in whatever time is left** (`TaskListMain`): `TaskGameFlow` (`$4412`, the attract → game → level flow; its top loop at `$44B4` ends in a bare `Yield`), plus tasks spawned at `$446E` (`$AED0`), `$46BA` (`$52C2`) and `$4BB2` (`$9838`). These pace themselves with `WaitTicks`.
 
 **Does game logic run once per frame?** For VBL-list tasks, yes: one pass per VBL, and a task that calls `WaitFrame` runs exactly once per tick. Main-list tasks run as often as CPU time allows. The 39 bare `Yield` calls mean a polling task can run several times between two VBLs, but anything paced by `WaitTicks` runs at most once per tick. Which list the player and enemy logic lives on still needs tracing (the object tasks via `$51C4` point to the VBL list).
 
-`RandomNext` (`$4A5E`): 32-bit shift/XOR generator in `RandomSeed` (`$229B0`), cleared at the start of each game (`$453C`).
+`RandomNext` (`$4A5E`): 32-bit shift/XOR generator in `RandomSeed` (`$229B0`), cleared only at the start of each demo (`$453C`, in `RunDemo`), not at game start; see Demo recorder.
 
 ### Hardware busy-waits (complete list for the main image)
 
@@ -66,4 +66,72 @@ No `VPOSR`/`VHPOSR` polling anywhere: nothing waits on the raster.
 
 Every other "wait" is a scheduler yield: `WaitTicks`, `WaitFrame`, or a `Yield` loop on a flag (for example `$C998` spins on `$34D1(a6)`).
 
-No other vectors are set: there's no audio interrupt (`$70`) and no level 6 (`$78`). The trackloader entry is `$E914`/`$E900` (called from `$5F22` and `$B500`); see the runtime loader ticket.
+No other vectors are set: there's no audio interrupt (`$70`) and no level 6 (`$78`). The trackloader entry is `DiskRead` `$E914` / `DiskReadRetry` `$E900`; see Runtime loader.
+
+## Demo recorder
+
+Source: `.scratch/runtime-model/issues/03-demo-recorder.md`.
+
+Attract mode plays 2-player demos from run-length input streams stored in the main image. Holding **down** while a demo level starts records over the stream instead; no cheat needed. The HUD shows `DEMO` (`$AF74`, in place of the level number) and ` RECORD` (`$AFF0`, in place of the recording player's score).
+
+| Routine | Address | What it does |
+|---|---|---|
+| `RunDemo` | `$4536` | skip if a player is active; `clr.l RandomSeed`; save player fields + `LevelIndex`; set `DemoMode`; wait for players; `PlayGame`; `DemoIndex = (DemoIndex+1)&3`; restore. |
+| `PlayGame` | `$45A2` | level loop. Demo: `LevelIndex = DemoLevels[DemoIndex]`, one level only. Game: up to level `$28`. |
+| `AnyPlayerActive` | `$463A` | `Player1.active | Player2.active` → flags. |
+| `PlayersInit` / `PlayerInit` | `$B19E` / `$B1EA` | per player: input port ptr `+$16`, stream base `+$46`, HUD pos; spawn `TaskPlayer`. |
+| `TaskPlayer` | `$B23E` | VBL-list task. Joins on fire, or at once in demo mode (so both players play every demo). |
+| `PlayerLife` | `$B2BC` | per life: `DemoStreamStart`, then each tick `+$E = +$D; +$D = PlayerReadInput; WaitFrame` until dead. |
+| `DemoStreamStart` | `$B34E` | clear `+$B`/`+$C`. Demo only: cursor `+$4A = base + DemoIndex*$100 - 2`, `+$4E.w = 1`, `+$D = $FF`; live port byte `== $04` (down only) → record `+$C`, else playback `+$B`. Runs every respawn, so the stream rewinds on death. |
+| `PlayerReadInput` | `$B38C` | live byte from `(+$16)`. Playback: `--+$4F == 0` → next pair, reload count; return pair byte. Record: byte ≠ `+$E` → new pair `(byte, 0)`; count++; return live byte. |
+
+Stream: `(input, count)` byte pairs, input = `JoyPort` low byte (bit 0 up, 1 left, 2 down, 3 right, 7 fire; table `$B8A2`), count in ticks with 0 = 256 (recording wraps silently past 256). No seed, header or terminator; `00 00` = idle.
+
+| Data | Address | |
+|---|---|---|
+| `DemoLevels` | `$459A` | 4 words: `4, 11, 23, 25` (0-based levels per slot) |
+| `DemoInputP1` | `$22E0C` | 4 slots × `$100` (128 pairs), first byte after `Vars` (boot clear `$4B26` is `$3984` bytes) |
+| `DemoInputP2` | `$2320C` | same; ends `$2360B`. No bounds check on record. |
+| `Player1` / `Player2` | `$20C28` / `$20C78` | `$17A0(a6)` / `$17F0(a6)`, `$50` bytes. `+0` active, `+$A` EXTRA letters, `+$B` playback, `+$C` record, `+$D` input, `+$E` prev input, `+$16` port ptr, `+$28` score, `+$44` lives, `+$46` stream base, `+$4A` cursor, `+$4F` count |
+| `DemoMode` | `$229A2` | `$351A(a6)` |
+| `LevelIndex` | `$229B4` | `$352C(a6)`, 0-based |
+| `DemoIndex` | `$229B8` | `$3530(a6)`, 0..3 |
+
+Demo ends on fire from either port unless a player is recording (`VblKeyCommands` `$BDC4` → `$BE38`: sets `$351C`, zeroes both players' lives), when both players are out of lives, or at level end (`$9AC8` sets `$3521` immediately in demo mode).
+
+`RandomSeed` is cleared only by `RunDemo` (`$453C`), not at game start. Playback is deterministic for a death-free demo: seed 0, one input byte per tick from a VBL-list task. A death rewinds the stream and desyncs.
+
+## Audio
+
+Source: `.scratch/runtime-model/research/replayer-and-music-data.md`.
+
+Custom in-house driver. Everything (code, songs, samples) is in the main image; no pack holds audio. Driven only by the VBL: no audio interrupt (`AudioInit` disables them), no CIA timer, no `ADKCON` modulation.
+
+| Part | Address | What it does |
+|---|---|---|
+| `TaskMusic` | `$F45A` | VBL task, prio 0 (was `TaskChecksum`). One-shot code checksum into `$149E(a6)`, then forever: song change/fade, `Yield`, `MusicTick`. |
+| `MusicSetSong` | `$F4E4` | `d0` song → 4 track pointers from `SongTable` (`$F518`, 10 × 16 bytes), `MusicInitVoices` (`$F5B8`). |
+| `MusicTick` | `$10E56` | `acc -= MusicTempo`; per underflow one step of all 4 voices, `acc += 12`. Default tempo 12 = 1 step/frame. |
+| `PlaySfx` | `$DC38` | `d1` id 0..13 from `SfxTable` (`$DC00`). Off in demo mode. Spawns a VBL coroutine (prio `$7F`, size `$122`) that pokes its channel every frame. |
+| `ChannelAlloc` | `$E866` | `d0` prio, `d1` owner, `d2` side (0 L, 1 R, 2 L→R, 3 R→L). Takes the lower-priority channel of the pair if `d0 ≥` its prio. |
+| `ChannelStop` | `$E84C` | vol 0, DMA off, clear owner/prio. |
+
+- Song control: write `SongRequest` (`$397C(a6)`); the music task fades `MusicVolume` (`$3980`, 0..100) by 2/frame, then switches. Level music `SongLevel` = `[1,2,4,1][level/10]` (`$49A2`). Key M toggles `MusicOff` (`$3982`), which silences songs 1,2,3,4,8. Pause zeroes `AUDxVOL`.
+- Track byte stream per voice: `nn dd` note (`nn` < `$80`, pitch = `nn<<8`, 0 = rest; `dd` steps) or `cc pp` command (`$11424` table): `$80` loop n, `$81` loop end, `$82` end, `$83` vibrato, `$88` vol, `$89` prio, `$8A` owner id, `$8B` side, `$8C`-`$8E` vibrato, `$8F`/`$90` release, `$91` transpose, `$92` tempo, `$93` instrument.
+- Instruments (`$115E8`, 4): linked zone lists, `$E` bytes: sample ptr, len, loop len (tail), lowest pitch, pitch offset, next. One sample per octave, samples at `$11708`..`$1E807`. Period = `PeriodTable` (`$11024`, 16 steps/semitone) `<< octave`.
+- Sharing: music voices prio `$32`, ids 1..4, voices 0/1 left, 2/3 right; SFX prio `$64`, id `SfxSerial|$8000`. SFX always win. A music voice that loses its channel goes quiet until its next note; an SFX that loses its channel exits.
+- RAM: channel records `$3636(a6)` (4 × `$E`), voices `$3672(a6)` (4 × `$C2`), tempo `$366E`/`$3670`, all inside the cleared Vars block.
+
+## Runtime loader
+
+Source: `.scratch/runtime-model/issues/09-runtime-loader.md`, `.scratch/runtime-model/research/runtime-loader.md`.
+
+- `DiskIo` (`$E934`): MFM sector reader/writer for AmigaDOS-format tracks. `d1` = absolute sector (track = `d1/11`, so ADF offset `d1*512`), `d2` = count, `a0` = dest, `a1` = track buffer, `d0` = drive, `d3` = flags (low byte 1 = write, bit 15 = motor off after). Returns 0 or `$18..$1E`. Blitter MFM decode. Never yields, never masks interrupts.
+- `DiskRead` (`$E914`) allocates the `$3300` track buffer (`$1562(a6)`) on first use; `DiskReadRetry` (`$E900`) loops until success, forever (no prompt). `DiskMotorOff` (`$E8D8`) stops the motor and frees the track buffer.
+- `PackLookup` (`$F2DA`): pack index → `d1` sector, `d2` count, `d0` unpacked size, from `PackTable` (`$F2EE`, 45 × `word sector, word count, long size`). Index n = nth runtime pack (`$25800`..`$83000`); all 45 match the ADF headers (15 sizes are 2 less than the header: rounded to even).
+- `Unpack` (`$F170`/`$F17C`): byte-identical to the bootblock unpacker at `$16C`. In place: needs `size+$110`, clears the `$10C` bytes after the data.
+- No fixed load addresses: every pack goes into an `AllocMemWait` block. Pointers: banks `BankPtrs` (`$149E(a6)`, 32 longs, ref counts at `$151E(a6)`), map pack `$1570(a6)`, pictures `$34E0`/`$34EC`/`$34F4(a6)`.
+- Who loads what: packs 0..27 are sprite banks (`BankLoad` `$B4D6`, read to `+$80`, frame table at `+0`; boot 0/1/17/18/26, attract 2, every level 15/16/19/20/21, level record `+$10/$11` 2..14, extra stages 22..25/27). 28..32 level map packs by level group, 33..36 extra-stage map packs (`MapPackLoad` `$5EF4`). 37..44 full-screen pictures (37 attract title, 38..43 via `PictureLoad` `$D440` table `$D5BE`, 44 via `$D20A`).
+- Loads only happen in `TaskGameFlow` between screens; VBL tasks and `TickCount` keep running during them.
+- High scores: sector `$6DF` (ADF `$DBE00`), 10 × 16 bytes. `HiScoreLoad` (`$C8E6`) reads it; `HiScoreSave` (`$C872`) **writes** it back.
+- `TaskMusic` adds its code sum to `$149E(a6)` = `BankPtrs[0]`, which `BankLoad` overwrites when bank 0 finishes loading.

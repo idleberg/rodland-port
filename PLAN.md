@@ -67,7 +67,7 @@ Phases 2 and 4 overlap: port each subsystem once it's understood. The first mile
 - `tools/rodland-extract.c` (`mise run extract`) writes `out/main.bin` plus `out/<offset>.bin` for each runtime pack.
 - `tests/test_disk.c` covers rejection of malformed input, and checks all 46 packs on the fixture ADF (skipped when it's absent).
 - **Still to do by hand:** in `mise run emu`, run `f C0` in the debugger. When it stops, run `S work/ref_c0.bin 0 80000`, then `mise run verify-reference`. Also look at what lives at `$C0`.
-- Later, take an in-game reference dump to find the runtime packs' load addresses.
+- ~~Later, take an in-game reference dump to find the runtime packs' load addresses.~~ Not needed: runtime packs go into heap blocks, not fixed addresses (see `re/notes.md` § Runtime loader).
 
 ## Phase 2: Disassemble in Ghidra
 - Seed entry points:
