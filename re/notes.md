@@ -105,7 +105,7 @@ Demo ends on fire from either port unless a player is recording (`VblKeyCommands
 
 Source: `.scratch/runtime-model/research/replayer-and-music-data.md`.
 
-Custom in-house driver. Everything (code, songs, samples) is in the main image; no pack holds audio. Driven only by the VBL: no audio interrupt (`AudioInit` disables them), no CIA timer, no `ADKCON` modulation.
+Custom in-house driver. Everything (code, songs, samples) is in the main image; no pack holds audio. Driven only by the VBL: no audio interrupt (`AudioInit` disables them), no CIA timer, no `ADKCON` modulation. The audio filter is forced off: `BSET #1,CIAA_PRA` at `$4F4C` and `$DBCE`, never cleared.
 
 | Part | Address | What it does |
 |---|---|---|

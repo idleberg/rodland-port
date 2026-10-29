@@ -26,11 +26,11 @@ Every item in PLAN.md's "Left for `/wayfinder`" list has a decision, recorded in
 - [Replayer and music data](issues/06-replayer-and-music-data.md): a custom VBL-driven driver (`TaskMusic` `$F45A`, formerly `TaskChecksum`) with songs and samples all in the main image; SFX are VBL coroutines sharing one priority channel allocator with music; no audio interrupts.
 - [Runtime loader](issues/09-runtime-loader.md): `DiskIo` reads absolute sectors; `PackTable` (`$F2EE`) maps all 45 runtime packs, unpacked in place into heap blocks by a copy of the bootblock unpacker; loads run between screens while VBL tasks keep ticking; the game writes high scores to sector `$6DF`.
 - [Identify replayer](issues/07-identify-replayer.md): no known format. Ronald Pieket Weeserik wrote a one-off driver for Rodland, and no open-source player can decode its data. ExoticA's `cust.Rodland` is the game's own 68k code ripped out; run in UADE it gives a music-only reference recording, not a parity oracle.
+- [Audio approach](issues/08-audio-approach.md): a 1:1 port of the in-house driver onto a minimal Paula model (ADR 0007). Writes take effect at the frame edge, one frame of audio per step, filter off as the game sets it; RAM parity end to end, register-write logs in Musashi tests, the Paula model is a register sink from the first milestone.
 
 ## Not yet specified
 
 - **Parity comparison granularity:** which RAM ranges to compare and how often. The point in the frame is decided: `VblHandler` entry, settled frames only, with task stacks masked (see Wait loops to frame steps). The rest depends on what the reference emulator can dump and how fast it can do so. Load time shifts frame numbers (see Runtime loader), so alignment may need game events such as `RunDemo` entry rather than raw frame counts.
-- **Shape of the Paula model:** mostly known now (see Replayer and music data): only `LC`/`LEN`/`PER`/`VOL` per channel, `DMACON` bits with latching on DMA start, audio `INTENA`/`INTREQ` bits ignored. What's left depends on the audio decision.
 - **Copy-protection state:** the Copylock key (`$60` → `SavedVec60`) and `TaskMusic`'s one-shot checksum, which is added into `BankPtrs[0]` and normally overwritten when bank 0 loads (timing-dependent). The port must either reproduce them or exclude them from parity. This depends on what the reference dump shows at `$60` and `$C0` and on the parity granularity.
 
 ## Out of scope
@@ -38,4 +38,4 @@ Every item in PLAN.md's "Left for `/wayfinder`" list has a decision, recorded in
 - The CSL cracktro.
 - Anything after parity (ADR 0001).
 - Building what these decisions describe.
-- Phase 3 asset formats, apart from the music data format.
+- Phase 3 asset formats. Audio needs none: songs and samples are used in place (see Audio approach).

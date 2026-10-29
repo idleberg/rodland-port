@@ -47,7 +47,7 @@ These are focused working days for one developer who reads 68000 assembly, worki
 | Verification harness | 1–2 weeks | Deterministic input recording |
 | **Total** | **≈ 3–6 months full-time** | |
 
-Phases 2 and 4 overlap: port each subsystem once it's understood. The first milestone is a playable level 1 with no audio. Re-estimate once Ghidra shows how much of `main.bin` is code.
+Phases 2 and 4 overlap: port each subsystem once it's understood. The first milestone is a playable level 1 with no audio mixer: the Paula model (ADR 0007) records register writes from the start, so the music and SFX code is ported with the scheduler and nothing is stubbed. Re-estimate once Ghidra shows how much of `main.bin` is code.
 
 ## Phase 0: Tooling (done)
 - `mise.toml` provides cmake 4.3.6, ninja 1.13.1, `JAVA_HOME` (JDK 25), `GHIDRA_HOME` (12.2), `FSUAE` and `ADF`. Tasks:
@@ -84,7 +84,7 @@ Phases 2 and 4 overlap: port each subsystem once it's understood. The first mile
 - Names go into Ghidra and are exported to `re/symbols.txt`. Notes go in `re/notes.md`.
 
 ## Phase 3: Asset converters
-These decode graphics, maps and audio from the unpacked packs at runtime, inside the port, against the user's ADF. Nothing converted is committed.
+These decode graphics and maps from the unpacked packs at runtime, inside the port, against the user's ADF. Nothing converted is committed.
 
 ## Phase 4: Native port (`src/`, C99 + SDL3)
 - A fixed 50 Hz PAL tick.
@@ -100,7 +100,7 @@ These decode graphics, maps and audio from the unpacked packs at runtime, inside
 
 ## Left for `/wayfinder` after Phase 1
 These are tracked on the map in [.scratch/runtime-model/map.md](.scratch/runtime-model/map.md):
-- the audio replayer, and whether libxmp fits
+- ~~the audio replayer, and whether libxmp fits~~ decided: a 1:1 port of the in-house driver onto a minimal Paula model, see ADR 0007 and [Audio approach](.scratch/runtime-model/issues/08-audio-approach.md)
 - ~~turning wait loops and the VBL busy-wait into per-frame steps~~ decided: the task scheduler is ported as native coroutines, see ADR 0006 and [Wait loops to frame steps](.scratch/runtime-model/issues/02-wait-loops-to-frame-steps.md)
 - which reference emulator to use for deterministic input logs (FS-UAE, WinUAE or vAmiga)
 - how trackloader calls map to pack reads
