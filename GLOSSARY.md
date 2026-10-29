@@ -54,6 +54,10 @@ _Avoid_: frame
 One coroutine in the game's cooperative scheduler, with its own stack, run once per pass of the list it belongs to (the VBL list or the main list).
 _Avoid_: thread, process, job
 
+**Load**:
+One read from the disk by the game. The task that asked for it blocks, but frames keep passing; how many is part of the input log.
+_Avoid_: disk access, loading screen
+
 **Settled frame**:
 A frame whose VBL interrupted the original while it was idle in the scheduler, not in the middle of a computation. Only settled frames are compared for parity.
 _Avoid_: stable frame, clean frame

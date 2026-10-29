@@ -103,4 +103,4 @@ These are tracked on the map in [.scratch/runtime-model/map.md](.scratch/runtime
 - ~~the audio replayer, and whether libxmp fits~~ decided: a 1:1 port of the in-house driver onto a minimal Paula model, see ADR 0007 and [Audio approach](.scratch/runtime-model/issues/08-audio-approach.md)
 - ~~turning wait loops and the VBL busy-wait into per-frame steps~~ decided: the task scheduler is ported as native coroutines, see ADR 0006 and [Wait loops to frame steps](.scratch/runtime-model/issues/02-wait-loops-to-frame-steps.md)
 - which reference emulator to use for deterministic input logs (FS-UAE, WinUAE or vAmiga)
-- how trackloader calls map to pack reads
+- ~~how trackloader calls map to pack reads~~ decided: only `DiskIo` is replaced, by a plain ADF sector copy; load duration is a logged input; see [Loader to pack reads](.scratch/runtime-model/issues/10-loader-to-pack-reads.md)
