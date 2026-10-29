@@ -12,7 +12,7 @@ Researched 2026-10-29 from the emulators' own source trees (downloaded as tarbal
 
 | Emulator | Source read | Installed here |
 |---|---|---|
-| FS-UAE | `FrodeSolheim/fs-uae`, branch `fs-uae-3.0` @ `4b03820` (no `v3.0.5` tag exists; the branch head is already 3.1-dev, so I also checked the strings in the installed binary), tag `v3.1.66`, branch `recording` (4.0-dev) | 3.0.5, `/Applications/FS-UAE Launcher.app/Contents/FS-UAE.app/Contents/MacOS/fs-uae` |
+| FS-UAE | `FrodeSolheim/fs-uae`, branch `fs-uae-3.0` @ `4b03820` (no `v3.0.5` tag exists; the branch head is already 3.1-dev, so I also checked the strings in the installed binary), tag `v3.1.66`, branch `recording` (4.0-dev) | 3.2.35 (Homebrew), `/opt/homebrew/bin/fs-uae`. Researched against 3.0.5, the copy bundled with FS-UAE Launcher |
 | WinUAE | `tonioni/WinUAE` master @ `3c9cbbc` (2026-10-28). Last release tag `6030` = 6.0.3, 2026-03-03 | not installed. Wine Stable, Wine Crossover and CrossOver are in `/Applications` |
 | vAmiga | `dirkwhoffmann/vAmiga` master @ `de4a0fb` (2026-10-27). Latest stable release v4.5 (2026-08-07), betas v5.0b1/b2 | not installed |
 
@@ -22,7 +22,7 @@ Host is arm64 (Apple Silicon). Paths below are relative to each repo root. Nothi
 
 | | (a) record/replay input from cold boot | (b) RAM dump at frame/breakpoint, no manual step | (c) screenshot at same frame |
 |---|---|---|---|
-| **FS-UAE 3.0.5** (native macOS, installed) | **Yes, but undocumented.** `record = <file>` | **Almost.** The console debugger reads stdin, so `fs`/`f`/`S` can be piped in. Getting *into* the debugger the first time needs F12+D (`use_debugger` is a no-op). *Inferred:* that keypress is captured in the record file and replays automatically | **No.** Debugger `sc` calls a stub. The F12+S hotkey is not frame-exact |
+| **FS-UAE 3.0.5/3.2.35** (native macOS, 3.2.35 installed) | **Yes, but undocumented.** `record = <file>` | **Almost.** The console debugger reads stdin, so `fs`/`f`/`S` can be piped in. Getting *into* the debugger the first time needs F12+D (`use_debugger` is a no-op). *Inferred:* that keypress is captured in the record file and replays automatically | **No.** Debugger `sc` calls a stub. The F12+S hotkey is not frame-exact |
 | **WinUAE 6.0.3 release** (Windows, or Wine on macOS) | **Yes, GUI only.** Output panel → "Play recording" / "Re-recording enabled" | **Manual entry** (Shift+F12), then `S`. `use_debugger` is a no-op in the Windows build | **GUI only.** Debugger `sc`, or "Continuous screenshots" (one per frame) |
 | **WinUAE master, native Unix/macOS port** (build from source, unreleased) | **Yes, GUI only** (Qt Output page). Seed with `rndseed`, or use the recorder, which stores its seed | **Yes.** `use_debugger=true` works (`debuggable()` returns 1). Stdin console needs a TTY. Better: the loopback **GDB server** with breakpoints, `m` reads and `monitor checkpoint save` | **Yes.** `monitor screenshot <path>` over GDB, or debugger `sc` |
 | **vAmiga 4.5** (native macOS) | **No recorder.** A RetroShell script or RPC can inject joystick/keyboard/mouse input. `wait` counts emulated cycles, in whole seconds | **Yes.** `mem save bin <path> <addr> <count>` from a script, or over RPC/GDB after `break at` / `eof` | **Once per run.** `screenshot save` dumps raw RGBA to `/tmp` and **quits** |
@@ -31,7 +31,7 @@ Host is arm64 (Apple Silicon). Paths below are relative to each repo root. Nothi
 
 ### (a) Input record/replay: yes, undocumented
 
-- `src/fs-uae/main.c:1313-1329`: if the config key `record` is set, FS-UAE logs "forcing deterministic mode", calls `fs_uae_enable_recording(record_file)` and `amiga_set_deterministic_mode()`. The installed 3.0.5 binary contains the strings `record`, `deterministic`, `record file specified: %s, forcing deterministic mode` and `Playing back recording`, so the feature is compiled in.
+- `src/fs-uae/main.c:1313-1329`: if the config key `record` is set, FS-UAE logs "forcing deterministic mode", calls `fs_uae_enable_recording(record_file)` and `amiga_set_deterministic_mode()`. The installed 3.0.5 binary contains the strings `record`, `deterministic`, `record file specified: %s, forcing deterministic mode` and `Playing back recording`, so the feature is compiled in. The installed 3.2.35 binary contains the same strings.
 - `src/fs-uae/recording.c` `fs_uae_enable_recording`: if the file doesn't exist it creates it and records. If it exists it plays back ("Playing back recording"). When playback reaches the end, it switches to recording ("End of playback", "Recording mode enabled"). New input during playback truncates the file and continues recording ("Truncating recording"). The file is written on exit (`main.c:752`, `fs_uae_write_recorded_session`).
 - Format: a stream of 32-bit big-endian words, per emulated frame: a frame number (`0x80000000|frame`), an RNG checksum (`0x1xxxxxxx`) and a **24-bit memory checksum** (`0x08xxxxxx`), followed by input events stamped with scanline (`0x20000000|state<<16|event`) (`recording.c` `fs_uae_record_frame`, `fs_uae_record_input_event`). Playback injects events at the same frame and scanline (`main.c:312`, inside `input_handler_loop(line)`).
 - The memory checksum is a 32-bit additive sum over chip RAM plus slow ("bogo") RAM (`src/memory.cpp:3345` `uae_get_memory_checksum`). During playback a mismatch shows "State checksum mismatch". Rand-checksum and frame-number mismatches invalidate the recording. This gives a free per-frame determinism check, and a weak per-frame RAM fingerprint.
@@ -97,7 +97,7 @@ Host is arm64 (Apple Silicon). Paths below are relative to each repo root. Nothi
 
 ## Recommendation
 
-Use **FS-UAE 3.0.5**, which is already installed, as the reference emulator. Nothing in this setup needs a new tool:
+Use **FS-UAE 3.2.35**, which is already installed (Homebrew), as the reference emulator. Nothing in this setup needs a new tool:
 
 1. Record a session once with `record = rodland.rec` (deterministic mode comes with it). Its per-frame memory checksum is a free determinism check on every replay.
 2. For dumps, run from a terminal with `console_debugger = 1` and pipe a command file of `fs 313` / `f <addr>` / `S chipNNNN.bin 0 80000` / `S slowNNNN.bin c00000 80000` / `e` / `g`. Get into the debugger by pressing F12+D once while recording (*inferred* to replay; verify), or by sending the key with `osascript`.
