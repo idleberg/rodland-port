@@ -8,10 +8,6 @@ Which of FS-UAE, WinUAE and vAmiga can, on macOS or at least scriptably: (a) rec
 
 ## Answer
 
-Keep FS-UAE 3.0.5, the version already installed. It has an undocumented `record = <file>` option that forces deterministic mode and records or replays input per frame and scanline from cold boot. Its UAE console debugger reads stdin, so `uae_use_debugger = 1` plus piped `fs`/`f`/`S` commands gives scripted RAM dumps. Frame-exact screenshots are not possible in FS-UAE because the debugger's `sc` is a stub, so parity has to compare RAM and custom registers. WinUAE's new Unix port, built from source, covers all three through its GDB `monitor` commands (input sequence, checkpoint, screenshot), but needs `rndseed` set. vAmiga has no recorder. Its scripts wait in whole emulated seconds and its screenshot quits the emulator. Details and source citations: [research/04-emulator-determinism.md](../research/04-emulator-determinism.md).
-
-## Answer
-
 Source: [research/emulator-determinism.md](../research/emulator-determinism.md). Based on reading source and docs only. No emulator was run.
 
 | | (a) record/replay | (b) scripted RAM dump | (c) same-frame screenshot |
