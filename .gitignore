@@ -1,0 +1,9 @@
+# Added by code-review-graph
+.code-review-graph/
+
+# Game bytes and local workspaces (ADR 0002)
+fixtures/
+out/
+work/
+build/
+mise.local.toml

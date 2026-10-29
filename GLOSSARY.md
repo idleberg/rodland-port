@@ -1,0 +1,41 @@
+# Rodland port
+
+Reverse engineering the Amiga release of Rodland (Sales Curve, 1991) and rebuilding it as a native program, using data read from the user's own disk image.
+
+## Language
+
+### The disk
+
+**Bootblock**:
+The first 1 KB of the disk: the custom trackloader that reads, unpacks and starts the game.
+_Avoid_: boot sector, loader
+
+**Cracktro**:
+The CSL crack intro stored at disk offset `$D6800`. Not part of the game and out of scope.
+_Avoid_: intro, trainer
+
+**Pack**:
+One compressed unit stored on the disk, starting with an `RNC\1` header. Despite the header it isn't Rob Northen's ProPack format.
+_Avoid_: blob, file, chunk
+
+**Main image**:
+The pack holding the game's code and data, unpacked to `$100`. The first of the disk's 46 packs.
+_Avoid_: main blob, executable
+
+**Runtime pack**:
+Any pack other than the main image, loaded by the game itself while running.
+_Avoid_: runtime blob, level file
+
+**Supported release**:
+A disk whose unpacked main image matches a known hash. Currently only the CSL crack.
+_Avoid_: version, compatible disk
+
+### Verification
+
+**Reference dump**:
+A RAM snapshot from the original game running in an emulator, used as ground truth.
+_Avoid_: RAM dump, snapshot
+
+**Parity**:
+The port's game state matches the reference for the same input log, frame for frame.
+_Avoid_: accuracy, correctness

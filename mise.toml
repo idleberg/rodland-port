@@ -1,0 +1,44 @@
+[tools]
+cmake = "4.3.6"
+ninja = "1.13.1"
+
+[tasks.build]
+run = "cmake -B build -G Ninja && cmake --build build"
+
+[tasks.test]
+depends = ["build"]
+run = "ctest --test-dir build --output-on-failure"
+
+[tasks.extract]
+description = "Unpack every pack on the ADF into out/"
+depends = ["build"]
+run = "mkdir -p out && build/rodland-extract \"$ADF\" out"
+
+[tasks.emu]
+run = "\"$FSUAE\" emu/rodland.fs-uae"
+
+[tasks.ghidra]
+run = "\"$GHIDRA_HOME/ghidraRun\""
+
+[tasks.import]
+description = "Import out/main.bin at $100 into the Ghidra project in work/ and apply re/symbols.txt"
+depends = ["extract"]
+run = """
+mkdir -p work
+"$GHIDRA_HOME/support/analyzeHeadless" work Rodland -overwrite \
+  -import out/main.bin -processor 68000:BE:32:default \
+  -loader BinaryLoader -loader-baseAddr 0x100 \
+  -scriptPath ghidra_scripts -preScript SymbolsImport.java re/symbols.txt
+"""
+
+[tasks.symbols-export]
+description = "Write the Ghidra project's names back to re/symbols.txt"
+run = """
+"$GHIDRA_HOME/support/analyzeHeadless" work Rodland -process main.bin -noanalysis \
+  -scriptPath ghidra_scripts -postScript SymbolsExport.java re/symbols.txt
+"""
+
+[tasks.verify-reference]
+description = "Check out/main.bin against the reference dump saved at $C0 to work/ref_c0.bin"
+depends = ["extract"]
+run = "tail -c +257 work/ref_c0.bin | head -c $(wc -c < out/main.bin) | cmp - out/main.bin && echo 'main.bin matches the reference dump'"
