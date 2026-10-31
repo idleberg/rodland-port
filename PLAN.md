@@ -60,7 +60,7 @@ Phases 2 and 4 overlap: port each subsystem once it's understood. The first mile
 - `re/symbols.txt` is seeded with the custom-chip registers, the CIA registers, the exception vectors and `MainImageStart` at `$100`.
 - `ghidra_scripts/SymbolsImport.java` adds the LOWMEM, CIAA, CIAB and CUSTOM blocks and applies the names. `SymbolsExport.java` writes user names back. ghidra_amiga_ldr isn't used, because it's dead for Ghidra 12.
 - Verified: `mise run import` succeeds, and an import followed by an export leaves `re/symbols.txt` unchanged.
-- Still to check by hand: `mise run emu` boots to the title screen, and F11+D opens the debugger.
+- Still to check by hand: `mise run emu` boots to the title screen, and left Cmd+D opens the debugger (F11+D goes to the Amiga as keystrokes).
 
 ## Phase 1: Unpack (done, except the reference dump check)
 - `src/disk.{h,c}` is the unpacker and disk scanner library, shared by the extractor and the port.
@@ -95,12 +95,12 @@ These decode graphics and maps from the unpacked packs at runtime, inside the po
 ## Verification
 - **Extractor:** the unpack must be exact (see Disk facts), and `main.bin` must match the reference dump at `$C0` (`mise run verify-reference`).
 - **Routines:** Musashi differential tests (ADR 0005).
-- **Parity:** replay an input log recorded on the original into the port, and compare RAM ranges every N frames.
+- **Parity:** replay an input log recorded on the original into the port. Compare all of chip RAM minus the parity mask: `Vars` every settled frame, full chip every 50 frames and after each load. See [Parity comparison granularity](.scratch/runtime-model/issues/13-parity-comparison-granularity.md).
 - **Visual:** diff screenshots of the same frame.
 
 ## Left for `/wayfinder` after Phase 1
 These are tracked on the map in [.scratch/runtime-model/map.md](.scratch/runtime-model/map.md):
 - ~~the audio replayer, and whether libxmp fits~~ decided: a 1:1 port of the in-house driver onto a minimal Paula model, see ADR 0007 and [Audio approach](.scratch/runtime-model/issues/08-audio-approach.md)
 - ~~turning wait loops and the VBL busy-wait into per-frame steps~~ decided: the task scheduler is ported as native coroutines, see ADR 0006 and [Wait loops to frame steps](.scratch/runtime-model/issues/02-wait-loops-to-frame-steps.md)
-- which reference emulator to use for deterministic input logs (FS-UAE, WinUAE or vAmiga)
+- ~~which reference emulator to use for deterministic input logs (FS-UAE, WinUAE or vAmiga)~~ decided: FS-UAE 3.2.35 `record`, with a hex-text input log and a separate reference trace; see [Reference emulator and log](.scratch/runtime-model/issues/05-reference-emulator-and-log.md)
 - ~~how trackloader calls map to pack reads~~ decided: only `DiskIo` is replaced, by a plain ADF sector copy; load duration is a logged input; see [Loader to pack reads](.scratch/runtime-model/issues/10-loader-to-pack-reads.md)
