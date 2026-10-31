@@ -1,0 +1,26 @@
+# Musashi differential harness
+
+Status: ready-for-agent
+Blocked by: 01, 02, 04
+
+Spec: [Port loop and verification harness](../spec.md), § Musashi differential harness, user stories 55–62. ADR 0005.
+
+## What to build
+
+- **Musashi** through FetchContent, pinned to an exact tag, linked only into test and parity targets.
+- **A harness API for test files:**
+  - load `out/main.bin` at `$100` (or a chip dump) into both RAMs, and set registers
+  - run the original until `rts` to a sentinel, or for task code until the next `Yield`
+  - run the C translation on the core's RAM
+  - compare with ticket 04's mask and report
+  - for audio routines, also compare the Paula write logs from ticket 02's sink
+- **Hardware on the Musashi side:** custom-chip and CIA accesses go through the same seams as the core (Paula writes to a sink instance, `INTENA` no-op, `DMACONR` `BBUSY` reads 0). Any other hardware access fails the test and names the address.
+- **Self-tests:**
+  - `RandomNext` (`$4A5E`), translated here, run against the original over several seeds
+  - one scheduler routine, run from `Yield` to `Yield`
+
+## Acceptance
+
+- Both self-tests pass with `out/main.bin` present, and skip without it.
+- A deliberately wrong `RandomNext` translation fails with a report that names `RandomSeed`.
+- Musashi doesn't appear in any shipping target's link.
