@@ -34,7 +34,7 @@ Decided by grilling, after one check run in FS-UAE 3.2.35: `rodland.rec` was rep
    - `$BD08`: count frames, read the interrupted PC, and read the JoyPort bytes (the previous frame's values). `$6C` points straight at `$BD08`, so at entry `A7` points at the SR word, then the PC long.
    - `$BD44`: read the overrun bit.
    - `DiskIo` (`$E934`) entry and return: each load's VBL count is the number of `$BD08` hits in between. `TickCount` isn't used, because it stops while paused.
-9. **Capture driver:** an interactive Python script, run as a `mise` task, writes commands to FS-UAE's stdin as it parses breakpoint hits and `m` output from stdout. It stops at the recording's last frame, taken from the record run's log ("amiga vsync counter = N"), and writes both output files. Pre-written command files don't work for this, because each breakpoint hit uses up one `g`.
+9. **Capture driver:** an interactive C program in the repo's build (not Python, to keep PLAN.md's no-Python rule; changed in the [port loop and harness spec](../../port-loop-and-harness/spec.md)), run as a `mise` task, writes commands to FS-UAE's stdin as it parses breakpoint hits and `m` output from stdout. It stops at the recording's last frame, taken from the record run's log ("amiga vsync counter = N"), and writes both output files. Pre-written command files don't work for this, because each breakpoint hit uses up one `g`.
 
 **Log files**
 

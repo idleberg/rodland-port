@@ -97,6 +97,7 @@ These decode graphics and maps from the unpacked packs at runtime, inside the po
 - **Routines:** Musashi differential tests (ADR 0005).
 - **Parity:** replay an input log recorded on the original into the port. Compare all of chip RAM minus the parity mask: `Vars` every settled frame, full chip every 50 frames and after each load. See [Parity comparison granularity](.scratch/runtime-model/issues/13-parity-comparison-granularity.md).
 - **Visual:** diff screenshots of the same frame.
+- **Spec:** the frame-stepping game core, the FS-UAE capture driver, the `parity` runner and the Musashi harness are specified in [Port loop and verification harness](.scratch/port-loop-and-harness/spec.md).
 
 ## Left for `/wayfinder` after Phase 1
 These are tracked on the map in [.scratch/runtime-model/map.md](.scratch/runtime-model/map.md):
