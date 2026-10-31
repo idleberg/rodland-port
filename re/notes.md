@@ -135,3 +135,5 @@ Source: `.scratch/runtime-model/issues/09-runtime-loader.md`, `.scratch/runtime-
 - Loads only happen in `TaskGameFlow` between screens; VBL tasks and `TickCount` keep running during them.
 - High scores: sector `$6DF` (ADF `$DBE00`), 10 × 16 bytes. `HiScoreLoad` (`$C8E6`) reads it; `HiScoreSave` (`$C872`) **writes** it back.
 - `TaskMusic` adds its code sum to `$149E(a6)` = `BankPtrs[0]`, which `BankLoad` overwrites when bank 0 finishes loading.
+- `$4F10`: adds `(SavedVec60 XOR $51C4631C) + 1` to `BankPtrs[0]`, which is 0 for the real key `$AE3B9CE3` (= `NOT $51C4631C`). The key is also stored at `$3A6A`, the long before `Start`.
+- `$4EE4`: sums `$100`..`$BD04` (`rol.w #1` + `add.w`) into `$10B4(a6)`. Copylock leaves 10 ciphertext bytes changed at `$3E6C`..`$3E75`, inside this range.

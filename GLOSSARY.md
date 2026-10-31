@@ -40,6 +40,10 @@ _Avoid_: RAM dump, snapshot
 The port's game state matches the reference for the same input log, frame for frame.
 _Avoid_: accuracy, correctness
 
+**Parity mask**:
+RAM ranges left out of a parity compare because the port can't match them: task stacks, the supervisor stack and the stale track buffer.
+_Avoid_: ignore list, exclusions
+
 ### Time
 
 **Frame**:
