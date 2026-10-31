@@ -9,7 +9,7 @@ Source: `.scratch/runtime-model/issues/01-frame-loop-and-waits.md`.
 ### Boot path
 
 - `$100: bra.w Start` (`$3A6E`): `HardwareInit` (all DMA/interrupts off, then DMA on, `INTENA $C000`), clear `Vars`, then falls into `Copylock`.
-- `Copylock` (`$3A92`): Rob Northen trace-vector decryptor (`VEC_TRACE` + trace bit). `$3B06`..`$43B9` is ciphertext; Ghidra can't follow it statically. Plain code resumes at `MainInit` (`$43BA`), which resets `sp` to `$3632(a6)`.
+- `Copylock` (`$3A92`): Rob Northen trace-vector decryptor (`VEC_TRACE` + trace bit). `$3B06`..`$43B9` is ciphertext; Ghidra can't follow it statically. Plain code resumes at `MainInit` (`$43BA`), which resets `sp` to `$3632(a6)`. Before `jmp $100`, the bootblock stub at `$C0` writes `jsr $CC.w` into `$43AA`, just before `MainInit` and inside the ciphertext range, so the decrypted code calls back into the stub (`$CC`: `move.l a0,$FC`, ...). Not followed yet.
 - `MainInit`: allocator, task lists, display/input/sound init, `InstallVblHandler`, spawns the first tasks, then `MainLoop` (`$440C`): `bsr RunTaskListMain; bra MainLoop`, forever.
 - `InstallVblHandler` (`$BD98`) also copies vector `$60` to `SavedVec60` (`$20922`). `$60` is where Copylock leaves its key, so this is probably the protection key.
 - **`$C0` is not written by the main image or the bootblock.** The bootblock's last stub (copied to `$7FF00`) copies the image to `$100` and `jmp $C0`; something earlier (the cracktro, a self-decrypting hunk file) must put code there. Not resolvable statically. The reference dump step in PLAN.md Phase 1 will show it.

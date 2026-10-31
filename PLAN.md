@@ -60,13 +60,13 @@ Phases 2 and 4 overlap: port each subsystem once it's understood. The first mile
 - `re/symbols.txt` is seeded with the custom-chip registers, the CIA registers, the exception vectors and `MainImageStart` at `$100`.
 - `ghidra_scripts/SymbolsImport.java` adds the LOWMEM, CIAA, CIAB and CUSTOM blocks and applies the names. `SymbolsExport.java` writes user names back. ghidra_amiga_ldr isn't used, because it's dead for Ghidra 12.
 - Verified: `mise run import` succeeds, and an import followed by an export leaves `re/symbols.txt` unchanged.
-- Still to check by hand: `mise run emu` boots to the title screen, and left Cmd+D opens the debugger (F11+D goes to the Amiga as keystrokes).
+- Checked by hand: `mise run emu` boots to the title screen, and left Cmd+D opens the debugger (F11+D goes to the Amiga as keystrokes).
 
-## Phase 1: Unpack (done, except the reference dump check)
+## Phase 1: Unpack (done)
 - `src/disk.{h,c}` is the unpacker and disk scanner library, shared by the extractor and the port.
 - `tools/rodland-extract.c` (`mise run extract`) writes `out/main.bin` plus `out/<offset>.bin` for each runtime pack.
 - `tests/test_disk.c` covers rejection of malformed input, and checks all 46 packs on the fixture ADF (skipped when it's absent).
-- **Still to do by hand:** in `mise run emu`, run `f C0` in the debugger. When it stops, run `S work/ref_c0.bin 0 80000`, then `mise run verify-reference`. Also look at what lives at `$C0`.
+- Verified on 2026-10-31: `out/main.bin` matches a chip dump taken at the `$C0` breakpoint (`mise run verify-reference`). At `$C0`, the bootblock stub writes `jsr $CC.w` into `$43AA` and then does `jmp $100`. `$CC` starts with `move.l a0,$FC`.
 - ~~Later, take an in-game reference dump to find the runtime packs' load addresses.~~ Not needed: runtime packs go into heap blocks, not fixed addresses (see `re/notes.md` § Runtime loader).
 
 ## Phase 2: Disassemble in Ghidra
