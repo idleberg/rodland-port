@@ -1,6 +1,6 @@
 # Frame step and hardware seams
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01, 02, 03
 
 Spec: [Port loop and verification harness](../spec.md), § Modules (frame step, untranslated routines, hardware seams, startup checks, Copylock), user stories 26–41. Tickets [02](../../runtime-model/issues/02-wait-loops-to-frame-steps.md), [10](../../runtime-model/issues/10-loader-to-pack-reads.md), [12](../../runtime-model/issues/12-copy-protection-state.md).
