@@ -3,8 +3,16 @@
 #define MINICORO_IMPL
 #include "minicoro.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+#ifdef _MSC_VER
+#include <intrin.h>
+#define CALLER() ((uintptr_t)_ReturnAddress())
+#else
+#define CALLER() ((uintptr_t)__builtin_return_address(0))
+#endif
 
 /* The task scheduler, $510A..$5276, with each task as a native coroutine
    (ADR 0006). Blocks, links, priorities and sizes stay in RAM. Where the
@@ -16,6 +24,8 @@
    handle the new CurrentTask holds; the order of RAM effects is the same. */
 
 uint32_t CurrentTask;
+uint64_t YieldSites;
+static char StopReason[160];
 
 #define MAX_TASKS 256 /* ponytail: fixed table, grow it if a level runs out */
 static mco_coro *Coros[MAX_TASKS];
@@ -27,6 +37,34 @@ static void Fatal(const char *msg)
 {
     fprintf(stderr, "scheduler: %s\n", msg);
     abort();
+}
+
+/* A stopped task is suspended for good; whoever resumed it sees StopReason
+   and unwinds. */
+static void Park(void)
+{
+    mco_yield(Coros[Running]);
+    Fatal("stopped task resumed");
+}
+
+void CoreStop(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(StopReason, sizeof StopReason, fmt, ap);
+    va_end(ap);
+    if (!Running) { /* not inside a task: nothing to unwind to */
+        fprintf(stderr, "%s\n", StopReason);
+        exit(1);
+    }
+    Park();
+}
+
+const char *CoreStopReason(void) { return StopReason[0] ? StopReason : NULL; }
+
+void Untranslated(const char *name, uint32_t addr)
+{
+    CoreStop("untranslated: %s at $%X", name, (unsigned)addr);
 }
 
 static void TaskStart(mco_coro *co)
@@ -69,25 +107,33 @@ static void Switch(void)
             Coros[Exited] = NULL;
             Exited = 0;
         }
+        if (StopReason[0])
+            return;
     }
 }
 
 /* $5122 */
 void Yield(void)
 {
+    if (Running) /* a task's yield, not the dispatcher's */
+        YieldSites = (YieldSites ^ CALLER() ^ CurrentTask) * 0x100000001B3u;
     wr32(CurrentTask + TASK_SP, Running);
     CurrentTask = rd32(CurrentTask + TASK_NEXT);
     Switch();
 }
 
 /* $510A, $5112: the head is the caller, so one pass runs every task once,
-   up to its next yield. */
+   up to its next yield. The VBL list also runs from inside a task, as the
+   interrupt did on the original: the caller is that task until it returns. */
 static void RunTaskList(uint32_t head)
 {
-    if (Running)
-        Fatal("task list run from inside a task");
+    uint32_t caller = Running;
+    Running = 0;
     CurrentTask = head;
     Yield();
+    Running = caller;
+    if (StopReason[0] && Running)
+        Park();
 }
 
 void RunTaskListMain(void) { RunTaskList(TaskListMain); }

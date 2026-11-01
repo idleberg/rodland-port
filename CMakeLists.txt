@@ -23,8 +23,9 @@ FetchContent_MakeAvailable(minicoro)
 add_library(rodland_reflog STATIC src/reflog.c src/sha256.c)
 target_include_directories(rodland_reflog PUBLIC src)
 
-add_library(rodland_core STATIC src/core.c src/sched.c src/paula.c)
+add_library(rodland_core STATIC src/core.c src/sched.c src/paula.c src/frame.c)
 target_include_directories(rodland_core PUBLIC src)
+target_link_libraries(rodland_core PUBLIC rodland_disk rodland_reflog)
 # SYSTEM: minicoro's own warnings aren't ours to fix
 target_include_directories(rodland_core SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
 
@@ -39,6 +40,10 @@ add_test(NAME disk COMMAND test_disk WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_executable(test_sched tests/test_sched.c)
 target_link_libraries(test_sched PRIVATE rodland_core)
 add_test(NAME sched COMMAND test_sched)
+
+add_executable(test_frame tests/test_frame.c)
+target_link_libraries(test_frame PRIVATE rodland_core)
+add_test(NAME frame COMMAND test_frame WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 add_executable(test_paula tests/test_paula.c)
 target_link_libraries(test_paula PRIVATE rodland_core)

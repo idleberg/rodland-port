@@ -1,0 +1,291 @@
+#include "core.h"
+#include "disk.h"
+#include "sha256.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* One frame of the original: the level-2 keyboard interrupt, VblHandler,
+   then MainLoop in whatever time is left. Hardware the game polls or drives
+   directly is replaced by the seams decided in the runtime model. */
+
+Paula paula;
+uint32_t Frame;
+int MainPasses;
+
+static InputSource *Input;
+static const uint8_t *Adf;
+static uint32_t CopylockKey;
+
+void CoreAttachInput(InputSource *src) { Input = src; }
+
+static const InputFrame *FrameInput(void)
+{
+    static const InputFrame none;
+    const InputFrame *in = Input ? input_frame(Input, Frame) : NULL;
+    return in ? in : &none;
+}
+
+/* $B8F2, from the decoded code on. The original reads CIAA_SDR, then
+   not.b and ror.b #1; the input log holds the result (bit 7 = released). */
+static void KeyboardInt(uint8_t code)
+{
+    int16_t key = (int8_t)code;
+    wr16(LastKeyCode, (uint16_t)key);
+    if (key < 0)
+        key &= 0x7F;
+    uint32_t at = KeyMatrix + (uint32_t)(key >> 3);
+    uint8_t bit = (uint8_t)(1 << (key & 7));
+    wr8(at, (uint8_t)(code & 0x80 ? rd8(at) & ~bit : rd8(at) | bit));
+}
+
+/* $B828, replaced: the logged words, high bytes 0 as the original's are. */
+static void ReadJoysticks(void)
+{
+    const InputFrame *in = FrameInput();
+    wr16(JoyPort1, in->joy1);
+    wr16(JoyPort0, in->joy0);
+}
+
+/* $BD8E */
+static void VblTick(void)
+{
+    ReadJoysticks();
+    wr32(TickCount, rd32(TickCount) + 1);
+}
+
+/* $BE38: fire in a demo, or Esc. */
+static void QuitGame(void)
+{
+    wr8(AttractAbort, 0xFF);
+    wr16(Player1 + 0x44, 0); /* lives */
+    wr16(Player2 + 0x44, 0);
+    wr16(Vars + 0x140E, (uint16_t)(rd16(Vars + 0x140E) + 1));
+    wr16(Vars + 0x1412, (uint16_t)(rd16(Vars + 0x1412) + 1));
+    wr8(Vars + 0x3522, 0xFF);
+}
+
+/* $BDBE */
+static void VblKeyCommands(void)
+{
+    if (rd8(DemoMode) && !(rd8(Player1 + 0xC) | rd8(Player2 + 0xC)) &&
+        ((rd8(JoyPort1 + 1) | rd8(JoyPort0 + 1)) & 0x80)) {
+        QuitGame();
+        return;
+    }
+    uint16_t key = rd16(LastKeyCode);
+    if (!key)
+        return;
+    wr16(LastKeyCode, 0);
+    if (rd8(Paused)) {
+        if (key == 0x19) { /* P: unpause; Help pressed 5 times while paused sets $1888 */
+            wr8(Paused, 0);
+            if (rd8(Vars + 0x1889) == 5)
+                wr8(Vars + 0x1888, 0xFF);
+        } else if (key == 0x5F) { /* Help */
+            wr8(Vars + 0x1889, (uint8_t)(rd8(Vars + 0x1889) + 1));
+            wr8(Vars + 0x1888, 0);
+        }
+        return;
+    }
+    switch (key) {
+    case 0x19: /* P */
+        wr8(Paused, 0xFF);
+        for (uint16_t n = 0; n < 4; n++)
+            paula_write(&paula, (uint16_t)(AUD0VOL + n * 0x10), 0);
+        wr8(Vars + 0x1889, 0);
+        break;
+    case 0x46: /* Del */
+        wr8(Vars + 0x1886, 0xFF);
+        break;
+    case 0x37: /* M */
+        wr8(MusicOff, (uint8_t)~rd8(MusicOff));
+        break;
+    case 0x45: /* Esc */
+        QuitGame();
+        break;
+    case 0x40: /* Space, once $1888 is set */
+        if (rd8(Vars + 0x1888)) {
+            wr16(Vars + 0x1412, (uint16_t)(rd16(Vars + 0x1412) + 1));
+            wr8(Vars + 0x3522, 0xFF);
+        }
+        break;
+    }
+}
+
+/* $BD08. The INTREQ ack and INTENA writes are no-op seams; the register
+   save at $1458(a6) has nothing to save in the port, and a5 is the only
+   register the port keeps outside RAM. */
+static void VblHandler(void)
+{
+    uint32_t a5 = CurrentTask;
+    IntsOff();
+    VblKeyCommands();
+    if (!rd8(Paused)) {
+        VblTick();
+        RunTaskListVbl();
+    }
+    if (!rd8(InGame))
+        wr8(FrameSkip, 0);
+    else if (FrameInput()->ovr) /* $BD44: INTREQR VERTB pending again */
+        wr8(FrameSkip, 0xFF);
+    else if (rd8(Vars + 0x188D))
+        wr8(FrameSkip, (uint8_t)~rd8(FrameSkip));
+    else
+        wr8(FrameSkip, 0);
+    CurrentTask = a5;
+    IntsOn();
+}
+
+/* A key event belongs to the frame whose VblHandler entry comes next. */
+static void VblFrame(void)
+{
+    const InputFrame *in = FrameInput();
+    for (int i = 0; i < in->nkeys; i++)
+        KeyboardInt(in->keys[i]);
+    VblHandler();
+    Frame++;
+}
+
+/* $440C: bsr RunTaskListMain; bra MainLoop. The port leaves the loop when a
+   pass yields at the same sites as the pass before. */
+static int MainLoop(void)
+{
+    uint64_t prev = 0;
+    for (MainPasses = 1; MainPasses <= STEP_MAX_PASSES; MainPasses++) {
+        YieldSites = 0;
+        RunTaskListMain();
+        if (CoreStopReason())
+            return STEP_STOPPED;
+        if (MainPasses > 1 && YieldSites == prev)
+            return STEP_SETTLED;
+        prev = YieldSites;
+    }
+    MainPasses = STEP_MAX_PASSES;
+    return STEP_CAPPED;
+}
+
+int CoreStep(void)
+{
+    if (CoreStopReason())
+        return STEP_STOPPED;
+    VblFrame();
+    if (CoreStopReason())
+        return STEP_STOPPED;
+    return MainLoop(); /* then present: nothing yet */
+}
+
+/* Without a log: about 10 frames per track read and 1 per cylinder
+   stepped, never 0. */
+static long NominalVbls(uint16_t sector, uint16_t count)
+{
+    int first = sector / 11, last = (sector + count - 1) / 11;
+    int at = (int16_t)rd16(DiskHeadPos);
+    int seek = at < 0 ? first / 2 : abs(first / 2 - at / 2); /* ponytail: recalibration counted as from track 0 */
+    return 10L * (last - first + 1) + seek + (last / 2 - first / 2);
+}
+
+uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
+{
+    int bad = !count || sector + count > 0x6E0; /* returns $1E before any seek */
+    long vbls = Input ? input_load_vbls(Input, Frame - 1) : bad ? 0 : NominalVbls(sector, count);
+    if (vbls < 0)
+        CoreStop("input log: no DiskIo load logged for frame $%X", (unsigned)(Frame - 1));
+    if (!bad) {
+        if (!Adf)
+            CoreStop("DiskIo: no ADF loaded");
+        if ((flags & 0xFF) != 1) /* a write succeeds without touching the ADF */
+            for (uint32_t i = 0; i < count * 512u; i++)
+                wr8(dest + i, Adf[sector * 512u + i]);
+        /* the seek leaves the head on the last track; drive 0 only */
+        wr16(DiskHeadPos, (uint16_t)((sector + count - 1) / 11));
+    }
+    while (vbls--) /* the main list waits; VBL tasks and music keep running */
+        VblFrame();
+    return bad ? 0x1E : 0;
+}
+
+#define ADF_SIZE 901120u
+#define MAIN_BASE 0x100u
+#define PACK_TABLE 0xF2EEu
+#define PACK_COUNT 45
+/* The CSL release: SHA-256 of the unpacked main image, and of all runtime
+   packs unpacked back to back. The packs have no CRC and most corrupt bytes
+   still unpack to the right size, so the size check alone isn't enough. */
+static const char SupportedMain[] = "225a222d1c0c9ffd08c6c6e830b2799e9479c74a124cb91e151fba5d4003f7cd";
+static const char SupportedPacks[] = "04ce3cefae4d075d4d694a9c6ba3906763cf9ea7721eef051b7a832065996658";
+
+static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+
+static void sha256_hex(const uint8_t *data, size_t len, char hex[65])
+{
+    uint8_t sum[32];
+    sha256(data, len, sum);
+    for (int i = 0; i < 32; i++)
+        snprintf(hex + 2 * i, 3, "%02x", sum[i]);
+}
+
+int CoreLoadAdf(const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN])
+{
+    DiskPack main;
+    if (len != ADF_SIZE || disk_scan(adf, len, &main, 1) != 1) {
+        snprintf(err, REFLOG_ERR_LEN, "not a Rodland disk");
+        return -1;
+    }
+    uint8_t *img = malloc(main.unpacked_size), *packs = NULL;
+    int rc = -1;
+    long n = img ? disk_unpack(adf + main.offset, len - main.offset, img, main.unpacked_size) : -1;
+    char hex[65];
+    if (n != (long)main.unpacked_size) {
+        snprintf(err, REFLOG_ERR_LEN, "main image doesn't unpack");
+        goto done;
+    }
+    sha256_hex(img, (size_t)n, hex);
+    if (strcmp(hex, SupportedMain) != 0) {
+        snprintf(err, REFLOG_ERR_LEN, "unsupported release: main image %s", hex);
+        goto done;
+    }
+    const uint8_t *table = img + PACK_TABLE - MAIN_BASE;
+    size_t used = 0, cap = 0;
+    for (int i = 0; i < PACK_COUNT; i++)
+        cap += be32(table + i * 8 + 4) + 2;
+    /* ponytail: all packs held at once (about 1 MB) just to hash them */
+    if (!(packs = malloc(cap))) {
+        snprintf(err, REFLOG_ERR_LEN, "out of memory");
+        goto done;
+    }
+    for (int i = 0; i < PACK_COUNT; i++) {
+        const uint8_t *e = table + i * 8;
+        uint32_t at = (uint32_t)(e[0] << 8 | e[1]) * 512, max = (uint32_t)(e[2] << 8 | e[3]) * 512;
+        uint32_t size = be32(e + 4);
+        long got = at + max <= len ? disk_unpack(adf + at, max, packs + used, cap - used) : -1;
+        if (got != (long)size && got != (long)size + 2) { /* sizes are rounded down to even */
+            snprintf(err, REFLOG_ERR_LEN, "pack %d at $%X doesn't unpack to %u bytes", i, (unsigned)at, (unsigned)size);
+            goto done;
+        }
+        used += (size_t)got;
+    }
+    sha256_hex(packs, used, hex);
+    if (strcmp(hex, SupportedPacks) != 0) {
+        snprintf(err, REFLOG_ERR_LEN, "runtime packs don't match the release: %s", hex);
+        goto done;
+    }
+    /* $4F10 checks SavedVec60 against eori.l #$51C4631C */
+    CopylockKey = ~be32(img + 0x4F1A - MAIN_BASE);
+    Adf = adf;
+    rc = 0;
+done:
+    free(img);
+    free(packs);
+    return rc;
+}
+
+void CoreSeedRam(const uint8_t *chip)
+{
+    if (chip)
+        memcpy(ram, chip, RAM_SIZE);
+    wr32(0x60, CopylockKey);
+    wr32(0x3A6A, CopylockKey);
+    wr32(SavedVec60, CopylockKey);
+}

@@ -30,19 +30,28 @@ static inline void wr32(uint32_t a, uint32_t v)
 #define Vars 0x1F488u
 #define FreeListHigh 0x1F500u /* $78(a6): blocks at $80000 and up */
 #define FreeListChip 0x1F508u /* $80(a6): the only list AllocMem takes from */
+#define KeyMatrix 0x1F4E2u   /* $5A(a6): one bit per raw key, set while held */
+#define DiskHeadPos 0x1F4F2u /* $6A(a6): per drive, the track the head is on; <0 unknown */
 #define JoyPort1 0x1F4FAu
 #define JoyPort0 0x1F4FCu
+#define LastKeyCode 0x1F4FEu
 #define TaskListMain 0x20548u
 #define TaskListVbl 0x2065Eu
 #define TaskList3 0x20774u
 #define TaskCount 0x2088Au
 #define TickCount 0x20890u
 #define IntsOffNest 0x2089Eu
+#define FrameSkip 0x20920u
+#define SavedVec60 0x20922u
 #define Player1 0x20C28u
 #define Player2 0x20C78u
+#define Paused 0x20D13u
+#define DemoMode 0x229A2u
 #define FireReleased 0x229A3u
 #define AttractAbort 0x229A4u
 #define AbortOnFire 0x229A5u
+#define InGame 0x229A6u
+#define MusicOff 0x22E0Au
 
 /* Task block, $116 bytes; a list head is a block too. */
 #define TASK_NEXT 0x0

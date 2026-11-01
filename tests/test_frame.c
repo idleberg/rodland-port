@@ -1,0 +1,223 @@
+#undef NDEBUG /* the checks must run in every build type */
+#include "core.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static InputFrame Frames[16];
+static InputLoad Loads[4];
+static InputLog Log = {.frames = Frames, .nframes = 16, .loads = Loads};
+static InputSource Src;
+
+static void reset(void)
+{
+    memset(ram, 0, RAM_SIZE);
+    MemInit();
+    TaskListsInit();
+    memset(Frames, 0, sizeof Frames);
+    Log.nloads = 0;
+    Src = (InputSource){&Log, 0};
+    CoreAttachInput(&Src);
+    Frame = 0;
+}
+
+static void test_empty_lists_settle(void)
+{
+    reset();
+    assert(CoreStep() == STEP_SETTLED);
+    assert(MainPasses == 2);
+    assert(Frame == 1 && rd32(TickCount) == 1);
+}
+
+static void TaskRestless(void)
+{
+    for (;;) {
+        Yield();
+        Yield();
+    }
+}
+
+static void test_restless_task_hits_cap(void)
+{
+    reset();
+    SpawnTaskMain(0, 0x116, TaskRestless);
+    assert(CoreStep() == STEP_CAPPED);
+    assert(MainPasses == STEP_MAX_PASSES);
+    assert(CoreStep() == STEP_CAPPED); /* not fatal */
+    assert(Frame == 2);
+}
+
+static int VblRuns;
+
+static void TaskVblCount(void)
+{
+    for (;;) {
+        VblRuns++;
+        Yield();
+    }
+}
+
+static void test_pause_freezes_tick(void)
+{
+    reset();
+    SpawnTaskVbl(0, 0x116, TaskVblCount);
+    VblRuns = 0;
+    Frames[0].nkeys = 1;
+    Frames[0].keys[0] = 0x19; /* P down */
+    Frames[1].nkeys = 1;
+    Frames[1].keys[0] = 0x99; /* P up */
+    for (int i = 0; i < 3; i++)
+        assert(CoreStep() == STEP_SETTLED);
+    assert(rd8(Paused) == 0xFF);
+    assert(rd32(TickCount) == 0 && VblRuns == 0);
+    assert(Frame == 3);
+    assert(rd16(LastKeyCode) == 0);           /* the release was consumed too */
+    assert(!(rd8(KeyMatrix + 3) & 0x02));     /* $19 released */
+    assert(paula.log_len == 4);               /* AUDxVOL zeroed */
+
+    Frames[3].nkeys = 1;
+    Frames[3].keys[0] = 0x19; /* unpause; this frame ticks */
+    assert(CoreStep() == STEP_SETTLED);
+    assert(rd8(Paused) == 0 && rd32(TickCount) == 1 && VblRuns == 1);
+}
+
+static int MainRuns, MainRunsSeenByVbl[8];
+
+static void TaskLoad(void)
+{
+    assert(DiskIo(0, 0, 0x8000, 0) == 0x1E); /* DiskMotorOff's call */
+    for (;;)
+        Yield();
+}
+
+static void TaskMainCount(void)
+{
+    for (;;) {
+        MainRuns++;
+        Yield();
+    }
+}
+
+static void TaskVblWatch(void)
+{
+    for (;;) {
+        MainRunsSeenByVbl[VblRuns++] = MainRuns;
+        Yield();
+    }
+}
+
+static void test_disk_io_runs_logged_vbls(void)
+{
+    reset();
+    Loads[0] = (InputLoad){0, 3};
+    Log.nloads = 1;
+    SpawnTaskMain(0, 0x116, TaskLoad);
+    SpawnTaskMain(1, 0x116, TaskMainCount);
+    SpawnTaskVbl(0, 0x116, TaskVblWatch);
+    VblRuns = MainRuns = 0;
+    assert(CoreStep() == STEP_SETTLED);
+    assert(Frame == 4 && rd32(TickCount) == 4 && VblRuns == 4);
+    /* the main list waited: TaskMainCount hadn't run yet in frames 1..3 */
+    assert(MainRunsSeenByVbl[1] == 0 && MainRunsSeenByVbl[3] == 0);
+    assert(MainRuns >= 2);
+    assert(rd16(IntsOffNest) == 0);
+    assert(Src.next_load == 1);
+}
+
+static void test_overrun_sets_frame_skip(void)
+{
+    reset();
+    wr8(InGame, 0xFF);
+    Frames[0].ovr = 1;
+    CoreStep();
+    assert(rd8(FrameSkip) == 0xFF);
+    CoreStep();
+    assert(rd8(FrameSkip) == 0);
+    Frames[2].ovr = 1;
+    wr8(InGame, 0); /* not in game: the bit is ignored */
+    CoreStep();
+    assert(rd8(FrameSkip) == 0);
+}
+
+static uint8_t *read_file(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    *len = (size_t)ftell(f);
+    rewind(f);
+    uint8_t *buf = malloc(*len);
+    size_t got = buf ? fread(buf, 1, *len, f) : 0;
+    assert(got == *len);
+    fclose(f);
+    return buf;
+}
+
+static void test_fixture_disk(const char *path)
+{
+    size_t len;
+    uint8_t *adf = read_file(path, &len);
+    if (!adf) {
+        printf("skip: no ADF at %s\n", path);
+        return;
+    }
+    char err[REFLOG_ERR_LEN];
+    uint8_t *bad = malloc(len);
+    memcpy(bad, adf, len);
+    bad[0x70800 + 0x1000] ^= 0x01; /* inside a runtime pack's packed data */
+    assert(CoreLoadAdf(bad, len, err) == -1);
+    printf("flipped pack byte: %s\n", err);
+
+    int rc = CoreLoadAdf(adf, len, err);
+    if (rc)
+        fprintf(stderr, "%s\n", err);
+    assert(rc == 0);
+
+    reset();
+    CoreSeedRam(NULL);
+    assert(rd32(0x60) == 0xAE3B9CE3u && rd32(0x3A6A) == 0xAE3B9CE3u && rd32(SavedVec60) == 0xAE3B9CE3u);
+
+    CoreAttachInput(NULL);
+    wr16(DiskHeadPos, 0xFFFF);
+    assert(DiskIo(0x6DF, 1, 0, 0x30000) == 0);
+    assert(memcmp(ram + 0x30000, adf + 0xDBE00, 512) == 0);
+    assert(rd16(DiskHeadPos) == 0x6DF / 11);
+    assert(Frame == 10 + 0x6DF / 11 / 2); /* nominal: one track read, seek from track 0 */
+
+    memset(ram + 0x30000, 0, 512);
+    assert(DiskIo(0x6DF, 1, 1, 0x30000) == 0); /* a write: no-op, success */
+    for (int i = 0; i < 512; i++)
+        assert(ram[0x30000 + i] == 0);
+    free(bad);
+    free(adf);
+}
+
+static void TaskUntranslated(void)
+{
+    Untranslated("BankFreeAll", 0xB43E);
+}
+
+static void test_untranslated_stops(void)
+{
+    reset();
+    SpawnTaskMain(0, 0x116, TaskUntranslated);
+    assert(CoreStep() == STEP_STOPPED);
+    assert(strcmp(CoreStopReason(), "untranslated: BankFreeAll at $B43E") == 0);
+    assert(CoreStep() == STEP_STOPPED);
+}
+
+int main(int argc, char **argv)
+{
+    test_empty_lists_settle();
+    test_restless_task_hits_cap();
+    test_pause_freezes_tick();
+    test_disk_io_runs_logged_vbls();
+    test_overrun_sets_frame_skip();
+    test_fixture_disk(argc > 1 ? argv[1] : "fixtures/Rodland (1991)(Sales Curve)[cr CSL].adf");
+    test_untranslated_stops(); /* last: a stop is final */
+    puts("ok");
+    return 0;
+}

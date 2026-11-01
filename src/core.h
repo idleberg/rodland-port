@@ -4,7 +4,11 @@
 #ifndef RODLAND_CORE_H
 #define RODLAND_CORE_H
 
+#include "paula.h"
 #include "ram.h"
+#include "reflog.h"
+
+#include <stddef.h>
 
 /* a5 in the original: the running task's block, or a list head while the
    scheduler itself runs. */
@@ -30,8 +34,47 @@ uint32_t SpawnTaskVbl(int16_t prio, uint16_t size, TaskFn entry);
 uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, TaskFn entry);
 void TaskExit(void);
 
-/* A routine the core reached but doesn't have yet. Doesn't return. */
+/* Bumped at each task's Yield with its block and call site; MainLoop
+   compares it between passes. */
+extern uint64_t YieldSites;
+
+/* A named fatal stop. Inside a task it parks the task and the step returns
+   STEP_STOPPED with the reason; outside one it prints and exits. */
+void CoreStop(const char *fmt, ...);
+const char *CoreStopReason(void); /* NULL until a stop */
+/* "untranslated: <name> at $<addr>" */
 void Untranslated(const char *name, uint32_t addr);
+
+/* Frame step, hardware seams and startup, frame.c */
+extern Paula paula;
+extern uint32_t Frame;  /* VblHandler entries so far */
+extern int MainPasses;  /* main-list passes in the last step */
+
+/* Checks the disk is a supported release and every runtime pack unpacks to
+   its PackTable size (or 2 more). Keeps a pointer to adf. Returns 0, or -1
+   with the reason in err. */
+int CoreLoadAdf(const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN]);
+/* Copies a chip dump into RAM, if given, then seeds the Copylock key. */
+void CoreSeedRam(const uint8_t *chip);
+/* NULL for no log: no input, nominal load times. */
+void CoreAttachInput(InputSource *src);
+
+enum { STEP_SETTLED, STEP_CAPPED, STEP_STOPPED };
+#define STEP_MAX_PASSES 64
+/* One frame: its key events, VblHandler, then main-list passes until two in
+   a row yield at the same sites. STEP_CAPPED: STEP_MAX_PASSES ran without
+   settling; the core can still step. STEP_STOPPED: see CoreStopReason; the
+   core can't. A DiskIo inside the passes runs more frames, so Frame can
+   grow by more than 1. */
+int CoreStep(void);
+
+/* $E934, replaced by a sector copy from the ADF. d0 (the drive) is cleared
+   on entry and a1 (the track buffer) isn't touched. */
+uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest);
+
+/* $EEEC: spins on DMACONR BBUSY. Blits are synchronous in the port, so the
+   spin returns at once; BlitStart ($C3A4) drops its spin the same way. */
+static inline void LoaderBlitWait(void) {}
 
 /* move.w #$0024,INTENA; addq.w #1,IntsOffNest ... subq.w #1,IntsOffNest;
    bne; move.w #$8020,INTENA. The INTENA writes are a no-op seam. */

@@ -1,15 +1,6 @@
 #include "core.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-
 uint8_t ram[RAM_SIZE] = {0};
-
-void Untranslated(const char *name, uint32_t addr)
-{
-    fprintf(stderr, "untranslated: %s at $%X\n", name, (unsigned)addr);
-    exit(1);
-}
 
 /* The allocator, $4F56..$50D8. Free blocks are kept sorted by address in a
    singly linked list of nodes: +0 next, +4 size. Each list head is a node

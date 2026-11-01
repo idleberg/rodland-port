@@ -41,10 +41,18 @@ Interrupt nesting: code that touches the lists does `INTENA $0024` (VBL + SOFT o
 **Inside the VBL interrupt, once per frame** (`VblHandler`, `$BD08`, installed at `$6C`):
 
 1. Ack VERTB, mask VBL+SOFT, lower IPL to 0 (CIA/keyboard can nest), save regs at `$1458(a6)`.
-2. `VblKeyCommands` (`$BDBE`): handles the key in `LastKeyCode`: `$19` P toggles `Paused` (`$20D13`), plus `$46`/`$37`/`$45`. In demo mode (`$351A(a6)`), fire ends the demo.
+2. `VblKeyCommands` (`$BDBE`): handles the key in `LastKeyCode`: `$19` P toggles `Paused` (`$20D13`), plus `$46`/`$37`/`$45`. In demo mode (`$351A(a6)`), fire ends the demo. While paused, Help (`$5F`) counts up `$1889(a6)`; unpausing after exactly 5 sets `$1888(a6)`, which makes Space (`$40`) bump `$1412(a6)` and set `$3522(a6)`.
 3. Unless `Paused`: `VblTick` (`$BD8E`) = `ReadJoysticks` (`$B828`), then `TickCount++`. Input is sampled once per frame: port 1 joystick + fire into `JoyPort1` (`$1F4FA`), port 0 joystick + fire + keyboard direction bits into `JoyPort0` (`$1F4FC`). **Pause freezes the tick, so every `WaitTicks` freezes too.**
-4. `RunTaskListVbl`: one pass over the VBL task list.
-5. If `$351E(a6)` (in-game) is set: VERTB already pending again (overrun) sets `FrameSkip` (`$20920`); otherwise `FrameSkip` toggles every frame when `$188D(a6)` is set, or is cleared. Render tasks skip work when `FrameSkip` is set.
+4. Unless `Paused` (the same branch at `$BD36` skips both): `RunTaskListVbl`, one pass over the VBL task list. Pause freezes every VBL task, the music included.
+5. If `InGame` (`$351E(a6)`) is set: VERTB already pending again (overrun) sets `FrameSkip` (`$20920`); otherwise `FrameSkip` toggles every frame when `$188D(a6)` is set, or is cleared. Render tasks skip work when `FrameSkip` is set.
+
+`VblHandler` saves `d0`-`a5` of whatever it interrupted at `VblRegSave` (`$1458(a6)`, `$208E0`..`$20917`), inside tier 1. The port has no such registers to save, so parity needs this range masked.
+
+### Keyboard
+
+The level-2 handler is `KeyboardInt` (`$B8F2`, vector `$68`, installed by `$B8B2`). It reads `CIAA_SDR`, `not.b`, `ror.b #1`, then at `$B908` stores the code sign-extended as a word in `LastKeyCode` (`$76(a6)`) and sets (key down) or clears (bit 7, key up) its bit in `KeyMatrix` (`$5A(a6)`, 16 bytes). `ReadJoysticks` reads `KeyMatrix+9` (cursor keys) and `KeyMatrix+$C` (`$60`..`$67`, the qualifiers, as fire) into `JoyPort0`.
+
+**Key capture point for the input log:** `$B908`, the low byte of `d0`. The log holds that decoded byte (bit 7 = released), and the port's `KeyboardInt` starts from it.
 
 VBL tasks spawned in `MainInit`: `TaskRender` (`$4A74`, prio `$8001`: restores BOB backgrounds, waits 1), `TaskCopperSwap` (`$4AA8`, prio `$7FFF`: swaps the double-buffered copper lists, writes `COP1LC`, waits 1), `TaskMusic` (`$F45A`, prio 0: the music driver, after a one-shot anti-tamper checksum of code added into `$149E(a6)` = `BankPtrs[0]`; see Audio and Runtime loader), and more from `$4764`, `$48DC`, `$48EA`, `$99D0`, `$C05E`, `$CFC0`, `$B99A`, `$BC24`. Object tasks come through `SpawnTaskVblRetry` (`$B234`, `$C986`, `$C994`, `$CA82`).
 
@@ -130,7 +138,14 @@ Custom in-house driver. Everything (code, songs, samples) is in the main image; 
 
 Source: `.scratch/runtime-model/issues/09-runtime-loader.md`, `.scratch/runtime-model/research/runtime-loader.md`.
 
-- `DiskIo` (`$E934`): MFM sector reader/writer for AmigaDOS-format tracks. `d1` = absolute sector (track = `d1/11`, so ADF offset `d1*512`), `d2` = count, `a0` = dest, `a1` = track buffer, `d0` = drive, `d3` = flags (low byte 1 = write, bit 15 = motor off after). Returns 0 or `$18..$1E`. Blitter MFM decode. Never yields, never masks interrupts.
+- `DiskIo` (`$E934`): MFM sector reader/writer for AmigaDOS-format tracks. `d1` = absolute sector (track = `d1/11`, so ADF offset `d1*512`), `d2` = count, `a0` = dest, `a1` = track buffer, `d3` = flags (low byte 1 = write, bit 15 = motor off after). Its first instruction is `moveq #0,d0`, so the drive is always 0. Returns 0 or `$18..$1E`. Blitter MFM decode. Never yields; masks interrupts only around its blitter setup (`IntsOffNest` up and back down).
+- `DiskIo`'s RAM side effects (read from `$E934`..`$F134`), for the port's seam:
+  - `d2*512` bytes at `a0` (read only).
+  - `DiskHeadPos` (`$6A(a6)`, one word per drive): the track the head was last sought to, set at `$F084` after each seek, so after a read it's the last track read, `(d1+d2-1)/11`. A negative value forces a recalibration to track 0 first (`$F094`, which clears it). Bit 0 picks the head side (`$F11E`).
+  - The track buffer at `a1`: `$AAAAAAAA 4489` sync words at `+$400` plus raw MFM, and for a write the whole buffer is re-encoded. Parity masks it.
+  - Its frame on the caller's stack (`link a3,#-$24`, 13 saved registers): inside the task block, masked.
+  - `IntsOffNest` is bumped and restored in `$EDCE` and `$EE1E`.
+  - `d2 = 0` (the `DiskMotorOff` call) and `d1+d2 > $6E0` return `$1E` before any seek. Neither touches RAM.
 - `DiskRead` (`$E914`) allocates the `$3300` track buffer (`$1562(a6)`) on first use; `DiskReadRetry` (`$E900`) loops until success, forever (no prompt). `DiskMotorOff` (`$E8D8`) stops the motor and frees the track buffer.
 - `PackLookup` (`$F2DA`): pack index → `d1` sector, `d2` count, `d0` unpacked size, from `PackTable` (`$F2EE`, 45 × `word sector, word count, long size`). Index n = nth runtime pack (`$25800`..`$83000`); all 45 match the ADF headers (15 sizes are 2 less than the header: rounded to even).
 - `Unpack` (`$F170`/`$F17C`): byte-identical to the bootblock unpacker at `$16C`. In place: needs `size+$110`, clears the `$10C` bytes after the data.

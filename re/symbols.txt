@@ -95,10 +95,12 @@
 0000B4D6 BankLoad code
 0000B7B2 BankFree code
 0000B828 ReadJoysticks code
+0000B8F2 KeyboardInt code
 0000BD08 VblHandler code
 0000BD8E VblTick code
 0000BD98 InstallVblHandler code
 0000BDBE VblKeyCommands code
+0000BE38 QuitGame code
 0000C39E BlitStart code
 0000C872 HiScoreSave code
 0000C8E6 HiScoreLoad code
@@ -137,6 +139,8 @@
 000115E8 InstrumentTable data
 00011708 MusicSamples data
 0001F488 Vars data
+0001F4E2 KeyMatrix data
+0001F4F2 DiskHeadPos data
 0001F4FA JoyPort1 data
 0001F4FC JoyPort0 data
 0001F4FE LastKeyCode data
@@ -148,6 +152,7 @@
 0002088A TaskCount data
 00020890 TickCount data
 0002089E IntsOffNest data
+000208E0 VblRegSave data
 00020920 FrameSkip data
 00020922 SavedVec60 data
 00020926 BankPtrs data
@@ -164,6 +169,7 @@
 000229A3 FireReleased data
 000229A4 AttractAbort data
 000229A5 AbortOnFire data
+000229A6 InGame data
 000229B0 RandomSeed data
 000229B4 LevelIndex data
 000229B8 DemoIndex data
