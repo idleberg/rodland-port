@@ -209,6 +209,31 @@ static void test_untranslated_stops(void)
     assert(CoreStep() == STEP_STOPPED);
 }
 
+static uint8_t Dump[RAM_SIZE];
+
+/* A dump with one VBL task parked in WaitTicks until tick 3, called from
+   $4A80: the stack holds WaitTicks's return into itself, the target tick,
+   then the caller's return. */
+static void test_dump_task_resumes_in_wait_ticks(void)
+{
+    reset();
+    uint32_t blk = SpawnTaskVbl(0, 0x116, TaskVblCount), sp = blk + 0x112 - 12;
+    wr32(sp, 0x5164);
+    wr32(sp + 4, 3);
+    wr32(sp + 8, 0x4A80);
+    wr32(blk + TASK_SP, sp);
+    memcpy(Dump, ram, RAM_SIZE);
+
+    CoreSeedRam(Dump);
+    assert(!CoreStopReason()); /* the stop from before is dropped with the old tasks */
+    VblRuns = 0;
+    assert(CoreStep() == STEP_SETTLED);
+    assert(CoreStep() == STEP_SETTLED);
+    assert(CoreStep() == STEP_STOPPED); /* tick 3: the wait returns to $4A80 */
+    assert(strcmp(CoreStopReason(), "untranslated: resume point at $4A80") == 0);
+    assert(VblRuns == 0); /* TaskVblCount's coroutine went with the reseed */
+}
+
 int main(int argc, char **argv)
 {
     test_empty_lists_settle();
@@ -217,7 +242,8 @@ int main(int argc, char **argv)
     test_disk_io_runs_logged_vbls();
     test_overrun_sets_frame_skip();
     test_fixture_disk(argc > 1 ? argv[1] : "fixtures/Rodland (1991)(Sales Curve)[cr CSL].adf");
-    test_untranslated_stops(); /* last: a stop is final */
+    test_untranslated_stops(); /* a stop is final until a reseed */
+    test_dump_task_resumes_in_wait_ticks();
     puts("ok");
     return 0;
 }

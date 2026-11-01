@@ -53,6 +53,14 @@ static void test_supervisor_stack_and_track_buffer_are_masked(void)
     assert(!mask[0x6FFFF] && mask[0x70000] && mask[0x732FF] && !mask[0x73300]);
 }
 
+static void test_vbl_register_save_is_masked(void)
+{
+    memset(port, 0, sizeof port);
+    lists(port, TaskListMain, BLOCK0);
+    parity_mask(port, 0, 0, mask);
+    assert(!mask[0x208DF] && mask[0x208E0] && mask[0x20917] && !mask[0x20918]);
+}
+
 static FILE *text(const char *s)
 {
     FILE *f = tmpfile();
@@ -245,6 +253,7 @@ int main(int argc, char **argv)
     assert(argc == 2);
     test_live_block_stack_is_masked();
     test_supervisor_stack_and_track_buffer_are_masked();
+    test_vbl_register_save_is_masked();
     test_adjacent_differences_merge_into_named_run();
     test_unsettled_frames_are_counted_not_compared(argv[1]);
     test_difference_stops_with_report(argv[1]);

@@ -41,6 +41,7 @@ static inline void wr32(uint32_t a, uint32_t v)
 #define TaskCount 0x2088Au
 #define TickCount 0x20890u
 #define IntsOffNest 0x2089Eu
+#define DiskTrackBuf 0x209EAu /* $1562(a6): DiskRead's $3300-byte buffer, 0 when freed */
 #define FrameSkip 0x20920u
 #define SavedVec60 0x20922u
 #define Player1 0x20C28u

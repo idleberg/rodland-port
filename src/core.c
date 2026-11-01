@@ -1,6 +1,7 @@
 #include "core.h"
 
 uint8_t ram[RAM_SIZE] = {0};
+void (*AllocHook)(uint32_t addr, uint32_t size);
 
 /* The allocator, $4F56..$50D8. Free blocks are kept sorted by address in a
    singly linked list of nodes: +0 next, +4 size. Each list head is a node
@@ -47,6 +48,8 @@ uint32_t AllocMem(uint32_t size)
         uint32_t rest = rd32(blk + 4) - size;
         if (rest)
             FreeMem(blk + size, rest);
+        if (AllocHook)
+            AllocHook(blk, size);
         break;
     }
     IntsOn();

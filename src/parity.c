@@ -19,6 +19,11 @@
    DemoIndex, the last variable below the stack. Raise it once measured. */
 #define SUPER_SP_LOW 0x229BCu
 
+/* VblRegSave, $1458(a6): VblHandler saves the interrupted d0-a5 there. The
+   port has no registers to save. */
+#define VBL_REG_SAVE 0x208E0u
+#define VBL_REG_SAVE_LEN 0x38u
+
 static uint32_t be32(const uint8_t *m, uint32_t a)
 {
     a &= CHIP_LEN - 1;
@@ -46,6 +51,7 @@ void parity_mask(const uint8_t *port, uint32_t track, uint32_t track_len, uint8_
         }
     }
     mask_range(mask, SUPER_SP_LOW, SUPER_SP_TOP - SUPER_SP_LOW);
+    mask_range(mask, VBL_REG_SAVE, VBL_REG_SAVE_LEN);
     mask_range(mask, track, track_len);
 }
 

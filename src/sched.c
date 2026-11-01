@@ -29,7 +29,8 @@ static char StopReason[160];
 
 #define MAX_TASKS 256 /* ponytail: fixed table, grow it if a level runs out */
 static mco_coro *Coros[MAX_TASKS];
-static TaskFn Entries[MAX_TASKS];
+static TaskFn Entries[MAX_TASKS];  /* NULL: rebuilt from a dump, see TasksResume */
+static uint32_t ResumeSp[MAX_TASKS]; /* the original sp such a task saved */
 static uint32_t Running; /* handle of the running context */
 static uint32_t Exited;  /* a task that just exited; freed after the switch */
 
@@ -72,11 +73,14 @@ void Untranslated(const char *name, uint32_t addr)
 static void TaskStart(mco_coro *co)
 {
     (void)co;
-    Entries[Running]();
+    if (Entries[Running])
+        Entries[Running]();
+    else
+        Resume(ResumeSp[Running]);
     TaskExit(); /* the original would rts into garbage */
 }
 
-static uint32_t NewCoro(TaskFn entry)
+static uint32_t NewCoro(TaskFn entry, uint32_t sp)
 {
     uint32_t h = 1;
     while (h < MAX_TASKS && Coros[h])
@@ -87,6 +91,7 @@ static uint32_t NewCoro(TaskFn entry)
     if (mco_create(&Coros[h], &desc) != MCO_SUCCESS)
         Fatal("can't create a coroutine");
     Entries[h] = entry;
+    ResumeSp[h] = sp;
     return h;
 }
 
@@ -237,7 +242,7 @@ static uint32_t SpawnTask(uint32_t head, int16_t prio, uint16_t size, TaskFn ent
     wr16(blk + TASK_PRIO, (uint16_t)prio);
     wr16(blk + TASK_SIZE, size);
     /* the original pushes entry at +$10E and saves that as sp */
-    wr32(blk + TASK_SP, NewCoro(entry));
+    wr32(blk + TASK_SP, NewCoro(entry, 0));
     wr16(TaskCount, (uint16_t)(rd16(TaskCount) + 1));
     IntsOn();
     return blk;
@@ -261,4 +266,57 @@ uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, TaskFn entry)
     while (!(blk = SpawnTaskVbl(prio, size, entry)))
         Yield();
     return blk;
+}
+
+/* Starting from a dump. A task parked in RAM has its original sp at +$E,
+   and the long there is where its rts out of Yield would go: the entry
+   address for a task that never ran (SpawnTask pushes it), else a return
+   into whatever routine yielded. Each resume point below is the C for "carry
+   on from that return": it reads its routine's frame from the old stack in
+   the block, runs the rest of the routine, then resumes its own caller one
+   frame up. The task's coroutine never sees the 68000 stack again. */
+
+/* $5164, in WaitTicks after bsr Yield; 4(sp) is the target tick. */
+static void WaitTicksResume(uint32_t sp)
+{
+    uint32_t until = rd32(sp + 4);
+    while ((rd32(TickCount) - until) & 0x80000000u)
+        Yield();
+    Resume(sp + 8); /* addq.w #4,sp; rts */
+}
+
+/* Grows as tasks are translated: one entry per task entry address and per
+   return address after a call that can yield. */
+static const struct {
+    uint32_t addr;
+    void (*fn)(uint32_t sp);
+} ResumePoints[] = {
+    {0x5164, WaitTicksResume},
+};
+
+void Resume(uint32_t sp)
+{
+    uint32_t at = rd32(sp);
+    for (size_t i = 0; i < sizeof ResumePoints / sizeof *ResumePoints; i++)
+        if (ResumePoints[i].addr == at) {
+            ResumePoints[i].fn(sp);
+            return;
+        }
+    Untranslated("resume point", at);
+}
+
+void TasksResume(void)
+{
+    static const uint32_t heads[3] = {TaskListMain, TaskListVbl, TaskList3};
+    for (uint32_t h = 1; h < MAX_TASKS; h++)
+        if (Coros[h]) {
+            mco_destroy(Coros[h]);
+            Coros[h] = NULL;
+        }
+    Running = Exited = 0;
+    StopReason[0] = '\0';
+    for (int i = 0; i < 3; i++)
+        /* a head's +$E is the dispatcher's, rewritten by the next pass */
+        for (uint32_t blk = rd32(heads[i]); blk && blk != heads[i]; blk = rd32(blk + TASK_NEXT))
+            wr32(blk + TASK_SP, NewCoro(NULL, rd32(blk + TASK_SP)));
 }

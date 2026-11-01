@@ -17,6 +17,9 @@ extern uint32_t CurrentTask;
 /* Allocator, core.c. Blocks are 8-byte aligned; 0 means no memory. */
 void MemInit(void);
 uint32_t AllocMem(uint32_t size);
+/* Called with each block AllocMem hands out, if set. Parity watches the
+   track buffer with it. */
+extern void (*AllocHook)(uint32_t addr, uint32_t size);
 uint32_t AllocMemWait(uint32_t size);
 void FreeMem(uint32_t addr, uint32_t size);
 
@@ -33,6 +36,14 @@ uint32_t SpawnTaskMain(int16_t prio, uint16_t size, TaskFn entry);
 uint32_t SpawnTaskVbl(int16_t prio, uint16_t size, TaskFn entry);
 uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, TaskFn entry);
 void TaskExit(void);
+
+/* Drops every coroutine and any stop, then gives each block linked into a
+   task list a coroutine that starts at the resume point named by the
+   original sp at its +$E. Run after RAM is loaded from a dump. */
+void TasksResume(void);
+/* Carries on at the return address at sp, in the old 68000 stack: looks it
+   up in sched.c's ResumePoints, or stops "untranslated: resume point". */
+void Resume(uint32_t sp);
 
 /* Bumped at each task's Yield with its block and call site; MainLoop
    compares it between passes. */
@@ -54,8 +65,11 @@ extern int MainPasses;  /* main-list passes in the last step */
    its PackTable size (or 2 more). Keeps a pointer to adf. Returns 0, or -1
    with the reason in err. */
 int CoreLoadAdf(const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN]);
-/* Copies a chip dump into RAM, if given, then seeds the Copylock key. */
+/* Copies a chip dump into RAM and restarts its tasks (TasksResume), if
+   given, then seeds the Copylock key. */
 void CoreSeedRam(const uint8_t *chip);
+/* From cleared RAM to the first VblHandler entry, as parity --boot checks. */
+void CoreBoot(void);
 /* NULL for no log: no input, nominal load times. */
 void CoreAttachInput(InputSource *src);
 

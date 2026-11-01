@@ -1,0 +1,136 @@
+#include "runner.h"
+
+#include "core.h"
+
+#include <string.h>
+
+#define TRACK_LEN 0x3300u
+
+/* The track buffer is masked from the first time DiskTrackBuf points at it
+   until an allocation overlaps it: DiskMotorOff frees it with its MFM left
+   in place.
+   ponytail: polled at each compare, so a buffer allocated and freed within
+   one step is missed; hook DiskRead itself once it's translated. */
+static uint32_t Track;
+
+static void TrackAlloc(uint32_t addr, uint32_t size)
+{
+    if (Track && addr < Track + TRACK_LEN && Track < addr + size)
+        Track = 0;
+}
+
+static int read_chip0(const char *refdir, uint8_t chip[CHIP_LEN], FILE *out)
+{
+    char path[600];
+    trace_chip_path(refdir, 0, path, sizeof path);
+    FILE *f = fopen(path, "rb");
+    size_t got = f ? fread(chip, 1, CHIP_LEN, f) : 0;
+    if (f)
+        fclose(f);
+    if (got == CHIP_LEN)
+        return 0;
+    fprintf(out, "can't read %s\n", path);
+    return -1;
+}
+
+/* Both slow RAM dumps absent, or alike byte for byte. */
+static int slow_ram_same(const char *refdir)
+{
+    char path[600];
+    snprintf(path, sizeof path, "%s/slow_first.bin", refdir);
+    FILE *a = fopen(path, "rb");
+    snprintf(path, sizeof path, "%s/slow_last.bin", refdir);
+    FILE *b = fopen(path, "rb");
+    int same = !a && !b;
+    if (a && b) {
+        int x, y;
+        do
+            x = fgetc(a), y = fgetc(b);
+        while (x == y && x != EOF);
+        same = x == y;
+    }
+    if (a)
+        fclose(a);
+    if (b)
+        fclose(b);
+    return same;
+}
+
+int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FILE *out)
+{
+    static uint8_t chip[CHIP_LEN];
+    char err[REFLOG_ERR_LEN];
+    Trace trace;
+    if (trace_open(&trace, refdir, err)) {
+        fprintf(out, "%s\n", err);
+        return PARITY_ERROR;
+    }
+    if (!slow_ram_same(refdir)) {
+        fputs("slow RAM changed between the first and last frames\n", out);
+        trace_close(&trace);
+        return PARITY_ERROR;
+    }
+    if (read_chip0(refdir, chip, out)) {
+        trace_close(&trace);
+        return PARITY_ERROR;
+    }
+
+    Parity p;
+    memset(&p, 0, sizeof p);
+    p.trace = &trace, p.syms = syms, p.out = out;
+    InputSource src = {log, 0};
+    CoreSeedRam(chip);
+    CoreAttachInput(&src);
+    Frame = 0;
+    Track = 0;
+    AllocHook = TrackAlloc;
+
+    int status = PARITY_OK;
+    for (uint32_t next = 0;;) {
+        for (; status == PARITY_OK && next <= Frame && next < log->nframes; next++) {
+            if (rd32(DiskTrackBuf))
+                Track = rd32(DiskTrackBuf);
+            p.track = Track, p.track_len = Track ? TRACK_LEN : 0;
+            status = parity_frame(&p, ram, next);
+        }
+        if (status != PARITY_OK || next >= log->nframes)
+            break;
+        uint32_t at = Frame;
+        int step = CoreStep();
+        if (step == STEP_STOPPED) {
+            fprintf(out, "frame %X: %s\n", at, CoreStopReason());
+            status = PARITY_DIFF;
+        } else if (step == STEP_CAPPED) {
+            fprintf(out, "frame %X: the main list didn't settle in %d passes\n", at, STEP_MAX_PASSES);
+        }
+    }
+    AllocHook = NULL;
+    CoreAttachInput(NULL);
+    status = parity_finish(&p, status);
+    trace_close(&trace);
+    return status;
+}
+
+/* Copylock leaves these ciphertext bytes changed; the rest of the boot
+   residue is still to be found by inspection. */
+#define RESIDUE_LO 0x3E6Cu
+#define RESIDUE_HI 0x3E76u
+
+int parity_boot(const char *refdir, const Symbols *syms, FILE *out)
+{
+    static uint8_t chip[CHIP_LEN], mask[CHIP_LEN];
+    memset(ram, 0, RAM_SIZE);
+    CoreSeedRam(NULL);
+    CoreBoot(); /* ponytail: an untranslated stop here exits 1 from CoreStop, see sched.c */
+    if (read_chip0(refdir, chip, out))
+        return PARITY_ERROR;
+    memset(mask, 0, sizeof mask);
+    memset(mask + RESIDUE_LO, 1, RESIDUE_HI - RESIDUE_LO);
+    if (!parity_diff(NULL, syms, ram, chip, 0, CHIP_LEN, mask)) {
+        fputs("boot: matches chip_0.bin\n", out);
+        return PARITY_OK;
+    }
+    fputs("boot: differs from chip_0.bin\n", out);
+    parity_diff(out, syms, ram, chip, 0, CHIP_LEN, mask);
+    return PARITY_DIFF;
+}

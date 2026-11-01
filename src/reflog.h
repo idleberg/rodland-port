@@ -66,7 +66,9 @@ long input_load_vbls(InputSource *src, uint32_t frame);
 /* Reference trace, under work/ref/<run>/:
      trace.txt          <frame> <interrupted pc> <settled>, hex, one per frame from 0
      vars.bin           tier 1 per frame at a fixed TIER1_LEN stride
-     chip_<frame>.bin   tier 2, full chip, frame in hex */
+     chip_<frame>.bin   tier 2, full chip, frame in hex
+     slow_first.bin     slow RAM at the first and last frames, if kept;
+     slow_last.bin      parity fails when they differ */
 #define TIER1_START 0x1F488u
 #define TIER1_END 0x23000u
 #define TIER1_LEN (TIER1_END - TIER1_START)

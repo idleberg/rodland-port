@@ -283,9 +283,15 @@ done:
 
 void CoreSeedRam(const uint8_t *chip)
 {
-    if (chip)
+    if (chip) {
         memcpy(ram, chip, RAM_SIZE);
+        TasksResume();
+    }
     wr32(0x60, CopylockKey);
     wr32(0x3A6A, CopylockKey);
     wr32(SavedVec60, CopylockKey);
 }
+
+/* $100: bra.w Start, then Copylock and MainInit up to the first VblHandler
+   entry. Not translated yet. */
+void CoreBoot(void) { Untranslated("Start", 0x3A6E); }

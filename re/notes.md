@@ -156,3 +156,27 @@ Source: `.scratch/runtime-model/issues/09-runtime-loader.md`, `.scratch/runtime-
 - `TaskMusic` adds its code sum to `$149E(a6)` = `BankPtrs[0]`, which `BankLoad` overwrites when bank 0 finishes loading.
 - `$4F10`: adds `(SavedVec60 XOR $51C4631C) + 1` to `BankPtrs[0]`, which is 0 for the real key `$AE3B9CE3` (= `NOT $51C4631C`). The key is also stored at `$3A6A`, the long before `Start`.
 - `$4EE4`: sums `$100`..`$BD04` (`rol.w #1` + `add.w`) into `$10B4(a6)`. Copylock leaves 10 ciphertext bytes changed at `$3E6C`..`$3E75`, inside this range.
+
+## Parity runner
+
+Source: `.scratch/port-loop-and-harness/issues/06-parity-runner.md`. Code: `src/runner.c`, `tools/parity.c`, resume points in `src/sched.c`.
+
+### Resuming tasks from the frame-0 dump
+
+The dump holds every task's state in RAM except its native stack. `TasksResume` (`CoreSeedRam` runs it) walks `TaskListMain`, `TaskListVbl` and `TaskList3` and gives each linked block a fresh coroutine that starts at `Resume(sp)`, where `sp` is the original value saved at `+$E`.
+
+- `Yield` is `move.l sp,$E(a5); movea.l (a5),a5; movea.l $E(a5),sp; rts`, so the long at the saved `sp` is where that task's `rts` would go.
+- A task that never ran: `SpawnTask` pushed its entry at `+$10E` and saved that as `sp`, so the long is the entry address.
+- A task inside `WaitTicks` (`$515A`: `ext.l d0; add.l TickCount,d0; move.l d0,-(sp); bsr Yield; ...; addq.w #4,sp; rts`): `(sp)` = `$5164`, `4(sp)` = the target tick, `8(sp)` = the return into its caller.
+
+`ResumePoints` in `sched.c` maps such an address to C that "carries on from that return". Each resume function reads its own frame from the old stack, which is still in the block because the port never writes it, finishes its routine, then calls `Resume` one frame up (`WaitTicksResume` ends with `Resume(sp + 8)`). Lookups happen when the task first runs, not at seed time. An address that's not in the table stops the core with `untranslated: resume point at $addr`. Translating a task means adding its entry address plus the return address after each call in it that can yield.
+
+Known limit: a frame-0 dump taken mid-computation (unsettled) has stale `+$E` for the interrupted task, which then resumes from its last yield. Parity reports the difference that follows.
+
+### Masks and checks the runner adds
+
+- Track buffer: masked from when `DiskTrackBuf` (`$1562(a6)`) is first seen non-zero at a compare, until `AllocHook` sees `AllocMem` hand out a block that overlaps it. `DiskMotorOff` (`$E8D8`) frees it and clears the pointer, leaving its MFM behind. A new `DiskRead` allocation re-arms it at the next compare.
+- `VblRegSave` (`$208E0`..`$20917`): always masked, in `parity_mask`.
+- Slow RAM: `slow_first.bin` and `slow_last.bin` in the reference dir must be equal when present; otherwise it's a harness error (exit 2).
+- Lowest supervisor `sp`: **still to measure** from a reference dump (ticket 09). Until then `SUPER_SP_LOW` in `parity.c` stays the `DemoIndex` end placeholder.
+- Boot-path check (`parity --boot <refdir>`): residue so far is `$3E6C`..`$3E75`. `CoreBoot` stops at `Start` (`$3A6E`) until the boot path is translated.
