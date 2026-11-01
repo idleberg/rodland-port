@@ -35,6 +35,11 @@
 #define SLOW_LEN 0x80000u
 #define VERTB 0x20u /* INTREQR bit 5 */
 #define PATH_LEN (PATH_MAX + 64) /* a realpath() result plus a suffix */
+/* ponytail: one fixed limit per prompt; a working replay reaches its first
+   prompt in well under a minute and the rest come every frame */
+#define PROMPT_TIMEOUT 120
+#define STR_(x) #x
+#define STR(x) STR_(x)
 
 static pid_t emu_pid;
 static char emu_rec[PATH_LEN]; /* the fresh copy FS-UAE replays */
@@ -64,6 +69,18 @@ static FILE *emu_in, *emu_out;
 static char *buf;
 static size_t buf_cap;
 
+/* A replay that stops short of the debugger (seen: stuck in the cracktro)
+   would otherwise hang the driver for good. */
+static void on_timeout(int sig)
+{
+    (void)sig;
+    static const char msg[] = "capture: no debugger prompt from FS-UAE in " STR(PROMPT_TIMEOUT) " s: the replay stalled\n";
+    write(2, msg, sizeof msg - 1);
+    kill(emu_pid, SIGTERM);
+    unlink(emu_rec);
+    _exit(1);
+}
+
 /* Reads until the debugger prompt: a '>' at the start of a line. Command
    output follows the prompt on its line, so the text starts mid-line, but
    nothing a command prints starts with '>'. */
@@ -71,6 +88,7 @@ static const char *emu_prompt(void)
 {
     size_t n = 0;
     int c, bol = 1;
+    alarm(PROMPT_TIMEOUT);
     while ((c = fgetc(emu_out)) != EOF) {
         if (c == '>' && bol)
             break;
@@ -79,6 +97,7 @@ static const char *emu_prompt(void)
         buf[n++] = (char)c;
         bol = c == '\n';
     }
+    alarm(0);
     if (c == EOF)
         die("FS-UAE exited before its debugger prompt");
     buf[n] = '\0';
@@ -117,13 +136,16 @@ static void emu_start(const char *fsuae, const char *rec, const char *adf)
         dup2(from[1], 1);
         close(to[1]);
         close(from[0]);
+        /* interrupts: Paula is emulated as recorded but nothing plays, which
+           would only stutter at every breakpoint */
         execlp(fsuae, fsuae, "emu/rodland.fs-uae", record, floppy, "--initial_input_grab=0",
-               "--automatic_input_grab=0", (char *)NULL);
+               "--automatic_input_grab=0", "--uae_sound_output=interrupts", (char *)NULL);
         fprintf(stderr, "capture: can't run %s: %s\n", fsuae, strerror(errno));
         _exit(127);
     }
     close(to[0]);
     close(from[1]);
+    signal(SIGALRM, on_timeout);
     emu_in = fdopen(to[1], "w");
     emu_out = fdopen(from[0], "r");
 }
@@ -207,6 +229,8 @@ static void replay(const Pass *p, int pass, Capture *c)
             }
             /* after the recording's end the vsync lines stop: count hits */
             hit_vsync = hit_vsync < 0 || st.vsync > hit_vsync ? st.vsync : hit_vsync + 1;
+            /* the recording ends in vsync last_vsync - 1 (see re/notes.md);
+               a load can carry the next hit past it */
             if (hit_vsync >= p->last_vsync)
                 break;
             uint32_t k = c->nhits;
@@ -227,6 +251,8 @@ static void replay(const Pass *p, int pass, Capture *c)
                 if (k == p->nframes - 1)
                     emu_cmd("S %s/slow_last.bin %x %x", p->dir, SLOW_START, SLOW_LEN);
             }
+            /* the last hit inside the recording: the frame it opens would
+               be closed by a hit past the end, so don't run on */
             if (hit_vsync + 1 >= p->last_vsync)
                 break;
         } else if (st.bp == KEY_DECODED) {
@@ -241,6 +267,10 @@ static void replay(const Pass *p, int pass, Capture *c)
                 die("DiskIo entered again before it returned");
             emu_mem(st.a7, m);
             disk.ret = be32(m), disk.a7 = st.a7, disk.frame = c->nhits - 1, disk.hits = c->nhits;
+            /* toggling a permanent breakpoint would remove it */
+            if (disk.ret == VBL_HANDLER || disk.ret == KEY_DECODED || disk.ret == OVERRUN_READ ||
+                disk.ret == DISK_IO)
+                die("DiskIo returns to $%X, which already has a breakpoint", disk.ret);
             emu_cmd("f %x", disk.ret);
         } else if (st.bp && st.bp == disk.ret) {
             if (st.a7 != disk.a7 + 4)

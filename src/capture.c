@@ -109,7 +109,7 @@ void capture_tier2(const uint8_t *settled, const InputLog *log, uint8_t *pick)
 {
     uint32_t n = log->nframes;
     memset(pick, 0, n);
-    if (n)
+    if (n) /* even unsettled: parity starts from chip_0.bin */
         pick[0] = 1;
     for (uint32_t m = 0; m < n; m += 50)
         pick_from(settled, n, m, pick);

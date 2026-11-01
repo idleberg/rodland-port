@@ -40,7 +40,7 @@ int capture_key(Capture *c, uint8_t code); /* decoded at $B908 */
 void capture_overrun(Capture *c, int vertb); /* INTREQR VERTB as $BD44 read it */
 int capture_load(Capture *c, uint32_t frame, uint32_t vbls); /* a DiskIo call */
 
-/* Marks the frames that get a tier 2 dump: frame 0, the first settled frame
+/* Marks the frames that get a tier 2 dump: frame 0 (settled or not), the first settled frame
    at or after each 50-frame mark, and the first settled frame after each
    DiskIo return. pick holds log->nframes entries. */
 void capture_tier2(const uint8_t *settled, const InputLog *log, uint8_t *pick);
