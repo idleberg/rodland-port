@@ -1,6 +1,6 @@
 # Parity compare, mask and report
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01, 03
 
 Spec: [Port loop and verification harness](../spec.md), § Parity runner, user stories 44–52. Ticket [13](../../runtime-model/issues/13-parity-comparison-granularity.md).
