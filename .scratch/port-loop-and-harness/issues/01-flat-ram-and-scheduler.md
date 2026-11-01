@@ -1,6 +1,6 @@
 # Flat RAM and coroutine scheduler
 
-Status: ready-for-agent
+Status: resolved
 Blocked by:
 
 Spec: [Port loop and verification harness](../spec.md), § Modules (game core library, coroutines, scheduler). ADRs 0003, 0006.
@@ -18,3 +18,7 @@ The base of the game core library: the 512 KB flat RAM with big-endian accessors
 
 - Unit tests with no game data: spawn tasks at mixed priorities and check list order in RAM; `WaitTicks(n)` resumes on the right `TickCount`; `TaskExit` unlinks and frees the block; one `RunTaskList*` pass runs each task once, up to its next yield.
 - Builds warning-free with the existing compile flags.
+
+## Comments
+
+Done. Core library `rodland_core` (`src/ram.h`, `src/core.c`, `src/sched.c`), tests in `tests/test_sched.c`. Coroutines are minicoro v0.1.3 (pinned URL + SHA-256); `+$E` holds a coroutine handle, 0 = the `RunTaskList*` caller. The allocator is translated 1:1. Gap: when `AllocMem` fails, `AllocMemWait` stops at `Untranslated("BankFreeAll")` (`BankFreeAll`/`BankLoadPending` not translated). New names in `re/symbols.txt`; allocator and priority-order notes in `re/notes.md`.
