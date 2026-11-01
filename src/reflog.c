@@ -28,7 +28,7 @@ static int hex(const char *tok, uint32_t max, uint32_t *out)
 }
 
 /* Makes room in *p for item n of size sz; capacity doubles at each power of two. */
-static int grow(void *p, uint32_t n, size_t sz)
+int reflog_grow(void *p, uint32_t n, size_t sz)
 {
     if (n & (n - 1))
         return 0;
@@ -107,7 +107,7 @@ int inputlog_read(FILE *f, InputLog *log, char err[REFLOG_ERR_LEN])
             else if (frame != log->nframes) {
                 snprintf(gap, sizeof gap, "frame %X, expected %X", frame, log->nframes);
                 why = gap;
-            } else if (grow(&log->frames, log->nframes, sizeof *log->frames))
+            } else if (reflog_grow(&log->frames, log->nframes, sizeof *log->frames))
                 why = "out of memory";
             else if (!tail || parse_frame(log, tail))
                 why = "F needs <frame> <joy1> <joy0> <ovr 0|1> [<key>...], keys at most 16";
@@ -119,7 +119,7 @@ int inputlog_read(FILE *f, InputLog *log, char err[REFLOG_ERR_LEN])
                 why = "L needs <frame> <vbls>";
             else if (frame >= log->nframes || (log->nloads && frame < log->loads[log->nloads - 1].frame))
                 why = "L frame out of order";
-            else if (grow(&log->loads, log->nloads, sizeof *log->loads))
+            else if (reflog_grow(&log->loads, log->nloads, sizeof *log->loads))
                 why = "out of memory";
             else
                 log->loads[log->nloads++] = (InputLoad){frame, vbls};
@@ -232,7 +232,7 @@ int trace_open(Trace *t, const char *dir, char err[REFLOG_ERR_LEN])
             fclose(txt);
             return trace_fail(t, err, "needs <frame> <pc> <settled 0|1>, frames from 0 without gaps", no);
         }
-        if (grow(&t->pc, t->nframes, sizeof *t->pc) || grow(&t->settled, t->nframes, 1)) {
+        if (reflog_grow(&t->pc, t->nframes, sizeof *t->pc) || reflog_grow(&t->settled, t->nframes, 1)) {
             fclose(txt);
             return trace_fail(t, err, "out of memory", no);
         }
@@ -291,7 +291,7 @@ int settled_load(Settled *s, FILE *symbols, char err[REFLOG_ERR_LEN])
         unsigned long a;
         if (line[0] == '#' || sscanf(line, "%lx %127s", &a, name) != 2)
             continue;
-        if (grow(&addrs, n, sizeof *addrs)) {
+        if (reflog_grow(&addrs, n, sizeof *addrs)) {
             free(addrs);
             return fail(err, "out of memory");
         }

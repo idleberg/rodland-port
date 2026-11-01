@@ -104,4 +104,8 @@ typedef struct {
 int settled_load(Settled *s, FILE *symbols, char err[REFLOG_ERR_LEN]);
 int settled_pc(const Settled *s, uint32_t pc);
 
+/* Makes room in *p for item n of size sz; capacity doubles at each power of two.
+   Returns 0, or -1 when out of memory. */
+int reflog_grow(void *p, uint32_t n, size_t sz);
+
 #endif

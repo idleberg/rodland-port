@@ -28,7 +28,7 @@ typedef struct {
     InputLog log;   /* the closed frames; header left to the caller */
     uint32_t nhits;
     uint32_t *pc;   /* interrupted PC per hit */
-    InputFrame open; /* the frame of the last hit */
+    InputFrame pending; /* the frame of the last hit, closed by the next */
     uint8_t keys[INPUT_MAX_KEYS], nkeys; /* since the last hit */
 } Capture;
 

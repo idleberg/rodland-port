@@ -58,31 +58,19 @@ void capture_free(Capture *c)
     memset(c, 0, sizeof *c);
 }
 
-/* Doubles at each power of two, like reflog.c's. */
-static int grow(void *p, uint32_t n, size_t sz)
-{
-    if (n & (n - 1))
-        return 0;
-    void *q = realloc(*(void **)p, (n ? (size_t)n * 2 : 1) * sz);
-    if (!q)
-        return -1;
-    *(void **)p = q;
-    return 0;
-}
-
 int capture_hit(Capture *c, uint32_t pc, uint8_t joy1, uint8_t joy0)
 {
-    if (grow(&c->pc, c->nhits, sizeof *c->pc))
+    if (reflog_grow(&c->pc, c->nhits, sizeof *c->pc))
         return -1;
     if (c->nhits) {
-        if (grow(&c->log.frames, c->log.nframes, sizeof *c->log.frames))
+        if (reflog_grow(&c->log.frames, c->log.nframes, sizeof *c->log.frames))
             return -1;
-        c->open.joy1 = joy1, c->open.joy0 = joy0;
-        c->log.frames[c->log.nframes++] = c->open;
+        c->pending.joy1 = joy1, c->pending.joy0 = joy0;
+        c->log.frames[c->log.nframes++] = c->pending;
     }
-    memset(&c->open, 0, sizeof c->open);
-    memcpy(c->open.keys, c->keys, c->nkeys);
-    c->open.nkeys = c->nkeys;
+    memset(&c->pending, 0, sizeof c->pending);
+    memcpy(c->pending.keys, c->keys, c->nkeys);
+    c->pending.nkeys = c->nkeys;
     c->nkeys = 0;
     c->pc[c->nhits++] = pc;
     return 0;
@@ -98,12 +86,12 @@ int capture_key(Capture *c, uint8_t code)
 
 void capture_overrun(Capture *c, int vertb)
 {
-    c->open.ovr = vertb ? 1 : 0;
+    c->pending.ovr = vertb ? 1 : 0;
 }
 
 int capture_load(Capture *c, uint32_t frame, uint32_t vbls)
 {
-    if (grow(&c->log.loads, c->log.nloads, sizeof *c->log.loads))
+    if (reflog_grow(&c->log.loads, c->log.nloads, sizeof *c->log.loads))
         return -1;
     c->log.loads[c->log.nloads++] = (InputLoad){frame, vbls};
     return 0;

@@ -16,6 +16,7 @@
 #include "sha256.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -32,9 +33,11 @@
 #define JOY_PORTS 0x1F4FAu
 #define SLOW_START 0xC00000u
 #define SLOW_LEN 0x80000u
+#define VERTB 0x20u /* INTREQR bit 5 */
+#define PATH_LEN (PATH_MAX + 64) /* a realpath() result plus a suffix */
 
 static pid_t emu_pid;
-static char emu_rec[1100]; /* the fresh copy FS-UAE replays */
+static char emu_rec[PATH_LEN]; /* the fresh copy FS-UAE replays */
 
 /* Also stops FS-UAE: it would otherwise run on without its debugger. */
 static int die(const char *fmt, ...)
@@ -104,7 +107,7 @@ static void emu_start(const char *fsuae, const char *rec, const char *adf)
     int to[2], from[2];
     if (pipe(to) || pipe(from))
         die("pipe: %s", strerror(errno));
-    char record[1100], floppy[1100];
+    char record[PATH_LEN], floppy[PATH_LEN];
     snprintf(record, sizeof record, "--record=%s", rec);
     snprintf(floppy, sizeof floppy, "--floppy_drive_0=%s", adf);
     if ((emu_pid = fork()) < 0)
@@ -164,7 +167,7 @@ static void copy_file(const char *from, const char *to)
    every hit into <dir>/t1/; pass 2 takes the tier 2 and slow RAM dumps. */
 static void replay(const Pass *p, int pass, Capture *c)
 {
-    char *copy = emu_rec, abs[1024];
+    char *copy = emu_rec, abs[PATH_MAX];
     if (!realpath(p->dir, abs)) /* FS-UAE needs --record absolute */
         die("can't open %s", p->dir);
     snprintf(copy, sizeof emu_rec, "%s/pass%d.rec", abs, pass);
@@ -184,7 +187,10 @@ static void replay(const Pass *p, int pass, Capture *c)
     emu_cmd("f %x", VBL_HANDLER);
 
     int started = 0;
-    uint32_t disk_ret = 0, disk_a7 = 0, disk_frame = 0, disk_hits = 0;
+    struct {
+        uint32_t ret, a7;   /* return address and sp at entry; ret 0 when idle */
+        uint32_t frame, hits; /* the frame it was called in, c->nhits then */
+    } disk = {0};
     for (;;) {
         debug_parse_stop(emu_cmd("g"), vsync, &st);
         vsync = st.vsync;
@@ -227,22 +233,22 @@ static void replay(const Pass *p, int pass, Capture *c)
             if (capture_key(c, (uint8_t)st.d0))
                 die("frame %X: more than %d key codes", c->nhits, INPUT_MAX_KEYS);
         } else if (st.bp == OVERRUN_READ) {
-            capture_overrun(c, st.d0 & 0x20);
+            capture_overrun(c, st.d0 & VERTB);
         } else if (st.bp == DISK_IO) {
             /* DiskIo has several exits and never yields: catch the return
                with a temporary breakpoint on the return address */
-            if (disk_ret)
+            if (disk.ret)
                 die("DiskIo entered again before it returned");
             emu_mem(st.a7, m);
-            disk_ret = be32(m), disk_a7 = st.a7, disk_frame = c->nhits - 1, disk_hits = c->nhits;
-            emu_cmd("f %x", disk_ret);
-        } else if (st.bp && st.bp == disk_ret) {
-            if (st.a7 != disk_a7 + 4)
-                die("DiskIo's return address $%X reached with sp $%X, entered with $%X", disk_ret, st.a7, disk_a7);
-            emu_cmd("f %x", disk_ret);
-            if (capture_load(c, disk_frame, c->nhits - disk_hits))
+            disk.ret = be32(m), disk.a7 = st.a7, disk.frame = c->nhits - 1, disk.hits = c->nhits;
+            emu_cmd("f %x", disk.ret);
+        } else if (st.bp && st.bp == disk.ret) {
+            if (st.a7 != disk.a7 + 4)
+                die("DiskIo's return address $%X reached with sp $%X, entered with $%X", disk.ret, st.a7, disk.a7);
+            emu_cmd("f %x", disk.ret);
+            if (capture_load(c, disk.frame, c->nhits - disk.hits))
                 die("out of memory");
-            disk_ret = 0;
+            disk.ret = 0;
         } else {
             die("unexpected debugger stop: %s", buf);
         }
@@ -256,7 +262,7 @@ static void replay(const Pass *p, int pass, Capture *c)
 
 static void mkdir_p(const char *path)
 {
-    char tmp[1100];
+    char tmp[PATH_LEN];
     snprintf(tmp, sizeof tmp, "%s", path);
     for (char *s = tmp + 1; ; s++)
         if (*s == '/' || !*s) {
@@ -271,7 +277,7 @@ static void mkdir_p(const char *path)
 
 static void fsuae_version(const char *fsuae)
 {
-    char cmd[1100], v[64] = "";
+    char cmd[PATH_LEN], v[64] = "";
     snprintf(cmd, sizeof cmd, "'%s' --version", fsuae);
     FILE *f = popen(cmd, "r");
     if (!f || !fgets(v, sizeof v, f))
@@ -297,7 +303,7 @@ int main(int argc, char **argv)
 
     p.fsuae = getenv("FSUAE") ? getenv("FSUAE") : "fs-uae";
     fsuae_version(p.fsuae);
-    char rec[1024], adf[1024], dir[1100], path[1200];
+    char rec[PATH_MAX], adf[PATH_MAX], dir[PATH_LEN], path[PATH_LEN + 32];
     const char *adf_path = getenv("ADF") ? getenv("ADF") : "fixtures/Rodland (1991)(Sales Curve)[cr CSL].adf";
     if (!realpath(argv[1], rec))
         die("can't open %s", argv[1]);
