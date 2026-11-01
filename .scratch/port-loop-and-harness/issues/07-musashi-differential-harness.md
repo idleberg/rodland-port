@@ -1,6 +1,6 @@
 # Musashi differential harness
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01, 02, 04
 
 Spec: [Port loop and verification harness](../spec.md), § Musashi differential harness, user stories 55–62. ADR 0005.
@@ -28,3 +28,5 @@ Spec: [Port loop and verification harness](../spec.md), § Musashi differential 
 ## Comments
 
 From 02: `src/paula.h` defines the custom-chip offsets unprefixed (`DMACON`, `INTENA`, `INTREQ`, `AUD0*`, `DMAF_*`). If the Musashi glue or any header it pulls in defines the same names, prefix the sink's with `PAULA_`.
+
+From 07: Musashi has no upstream tags, so CMakeLists.txt pins commit `313ebf1` by archive SHA256 (PLAN.md updated). The harness is `tests/diff.{h,c}` (library `rodland_diff`, test-only); self-tests in `tests/test_diff.c`. CIA has no seam yet, so any CIA access fails naming the address. `orig_call` pushes its sentinel at `SUPER_SP_TOP` (now in `parity.h`), inside the supervisor-stack mask. No clash with `paula.h` names, so no `PAULA_` prefix was needed.

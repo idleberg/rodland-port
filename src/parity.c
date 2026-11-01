@@ -13,8 +13,6 @@
 #define STACK_LO 0xEu
 #define STACK_HI 0x112u
 
-/* MainInit: lea $3632(a6),sp */
-#define SUPER_SP_TOP 0x22ABAu
 /* ponytail: the lowest supervisor sp isn't measured yet; this is the end of
    DemoIndex, the last variable below the stack. Raise it once measured. */
 #define SUPER_SP_LOW 0x229BCu

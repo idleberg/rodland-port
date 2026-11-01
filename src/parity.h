@@ -20,6 +20,10 @@ typedef struct {
     uint32_t n;
 } Symbols;
 
+/* MainInit: lea $3632(a6),sp. The top of the supervisor stack, which the
+   mask covers from below; the Musashi harness pushes its sentinel here. */
+#define SUPER_SP_TOP 0x22ABAu
+
 int symbols_load(Symbols *s, FILE *symbols, char err[REFLOG_ERR_LEN]);
 void symbols_free(Symbols *s);
 

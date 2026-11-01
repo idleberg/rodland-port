@@ -95,3 +95,15 @@ void FreeMem(uint32_t addr, uint32_t size)
     MemMerge(prev);
     IntsOn();
 }
+
+/* $4A5E: a shift/XOR step on RandomSeed. Returns the new seed, which the
+   original leaves in d0. */
+uint32_t RandomNext(void)
+{
+    uint32_t old = rd32(RandomSeed), s = old << 1;
+    if ((old & 0x80000000u) || !s) /* add.l d0,d0; bhi skips the eor */
+        s ^= 0x1D872B41u;
+    s = s << 16 | s >> 16;
+    wr32(RandomSeed, s);
+    return s;
+}

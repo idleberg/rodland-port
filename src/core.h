@@ -23,6 +23,8 @@ extern void (*AllocHook)(uint32_t addr, uint32_t size);
 uint32_t AllocMemWait(uint32_t size);
 void FreeMem(uint32_t addr, uint32_t size);
 
+uint32_t RandomNext(void); /* core.c */
+
 /* Scheduler, sched.c */
 typedef void (*TaskFn)(void);
 void TaskListsInit(void);

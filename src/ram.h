@@ -52,6 +52,7 @@ static inline void wr32(uint32_t a, uint32_t v)
 #define AttractAbort 0x229A4u
 #define AbortOnFire 0x229A5u
 #define InGame 0x229A6u
+#define RandomSeed 0x229B0u
 #define MusicOff 0x22E0Au
 
 /* Task block, $116 bytes; a list head is a block too. */

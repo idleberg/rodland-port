@@ -12,7 +12,7 @@ The goal is a native macOS/Windows build of Rodland, reimplemented in C from the
 | 0005 | Per-routine differential tests on Musashi (test harness only). FS-UAE replay is the end-to-end check. |
 
 Other decisions, which are easy to reverse:
-- **Stack:** C99, CMake, SDL3. SDL3 and Musashi come in through FetchContent, pinned to exact tags, when they're first needed. mise provides cmake, ninja and the Java/Ghidra env. There's no Python.
+- **Stack:** C99, CMake, SDL3. SDL3 and Musashi come in through FetchContent, pinned to exact tags (Musashi has none, so a commit hash), when they're first needed. mise provides cmake, ninja and the Java/Ghidra env. There's no Python.
 - **Scope:** the full Amiga game: attract mode, 1–2 players, all levels, endings, high-score table. Nothing more until parity. Keyboard and gamepad map onto the joystick bits.
 - **Supported releases:** a disk is accepted when its unpacked main image matches a known hash. Only the CSL crack for now.
 - **Finding the ADF:** the port looks for it in this order: command-line argument, then the remembered path in the SDL prefs dir, then the SDL3 open-file dialog. There's no extracted cache.

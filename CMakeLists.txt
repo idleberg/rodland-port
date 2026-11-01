@@ -84,3 +84,37 @@ set_tests_properties(parity_master1 PROPERTIES PASS_REGULAR_EXPRESSION "coverage
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_boot PROPERTIES PASS_REGULAR_EXPRESSION "untranslated: Start at \\$3A6E"
                      SKIP_REGULAR_EXPRESSION "can't open")
+
+# Musashi (ADR 0005), for the differential tests only; nothing that ships
+# links it. Upstream has no tags, so it's pinned to a commit.
+FetchContent_Declare(musashi
+  URL https://github.com/kstenerud/Musashi/archive/313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd.tar.gz
+  URL_HASH SHA256=8bed9e28e7e5377256d41aff80a99c9e917a24e7392d9219e1c45c40ad4000e5)
+FetchContent_MakeAvailable(musashi)
+add_executable(m68kmake ${musashi_SOURCE_DIR}/m68kmake.c)
+set(MUSASHI_GEN ${CMAKE_BINARY_DIR}/musashi)
+file(MAKE_DIRECTORY ${MUSASHI_GEN})
+add_custom_command(OUTPUT ${MUSASHI_GEN}/m68kops.c ${MUSASHI_GEN}/m68kops.h
+  COMMAND m68kmake ${MUSASHI_GEN} ${musashi_SOURCE_DIR}/m68k_in.c
+  DEPENDS m68kmake ${musashi_SOURCE_DIR}/m68k_in.c)
+add_library(musashi STATIC ${musashi_SOURCE_DIR}/m68kcpu.c ${MUSASHI_GEN}/m68kops.c
+  ${musashi_SOURCE_DIR}/softfloat/softfloat.c)
+target_include_directories(musashi SYSTEM PUBLIC ${musashi_SOURCE_DIR} ${MUSASHI_GEN})
+# Musashi's own warnings aren't ours to fix
+if(MSVC)
+  target_compile_options(m68kmake PRIVATE /w)
+  target_compile_options(musashi PRIVATE /w)
+else()
+  target_compile_options(m68kmake PRIVATE -w)
+  target_compile_options(musashi PRIVATE -w)
+  target_link_libraries(musashi PUBLIC m)
+endif()
+
+add_library(rodland_diff STATIC tests/diff.c)
+target_include_directories(rodland_diff PUBLIC tests)
+target_link_libraries(rodland_diff PUBLIC rodland_core rodland_parity musashi)
+
+add_executable(test_diff tests/test_diff.c)
+target_link_libraries(test_diff PRIVATE rodland_diff)
+add_test(NAME diff COMMAND test_diff WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(diff PROPERTIES SKIP_REGULAR_EXPRESSION "skip: ")
