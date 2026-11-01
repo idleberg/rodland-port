@@ -1,6 +1,6 @@
 # Paula register sink
 
-Status: ready-for-agent
+Status: resolved
 Blocked by:
 
 Spec: [Port loop and verification harness](../spec.md), § Modules (Paula sink), user stories 63–65. ADR 0007.
@@ -24,3 +24,7 @@ Unit tests with no game data:
 - DMA off stops the channel
 - audio interrupt writes change nothing
 - the write log keeps the order of the writes
+
+## Comments
+
+Done. `src/paula.h`/`src/paula.c` in `rodland_core`, tests in `tests/test_paula.c`. `Paula` is a plain struct instance (zeroed = reset); `paula_write(p, reg, value)` takes word writes at offsets from `$DFF000` and returns 0 for registers it doesn't own (for the Musashi side's "unexpected hardware" trap); `paula_frame(p)` advances DMA by 1/50 s at each channel's period and counts the frame. DMA runs when DMAEN and the channel bit are both set. The write log grows unbounded; the owner resets `log_len`. PER 0 stalls a channel instead of looping.
