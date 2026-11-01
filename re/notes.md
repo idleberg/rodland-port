@@ -30,6 +30,10 @@ The game is built on a tiny coroutine scheduler. Each task is a `$116`-byte bloc
 
 `TaskList3` (`$20774`) is initialised but no pass over it has been found yet.
 
+Lists run in ascending signed priority (`$8001` first, `$7FFF` last); `SpawnTask` (`$520A`) walks back from the tail, with the head's priority set to `$8000` as a sentinel, so equal priorities run in spawn order. `TaskCount` (`$2088A`) counts live tasks.
+
+Allocator (`$4F56`..`$50D8`): free blocks sorted by address, nodes `+0` next, `+4` size, 8-byte granules. `AllocMem` is first fit from `FreeListChip` (`$80(a6)`) only; `FreeMem` picks `FreeListHigh` (`$78(a6)`) for addresses ≥ `$80000` and merges with both neighbours (`MemMerge`). `MemInit` frees `$25368`..`$80000`. `AllocMemWait` never fails: on failure it turns `COLOR00` red, calls `BankFreeAll` and `BankLoadPending`, and retries, so `SpawnTaskVblRetry`'s retry path is dead.
+
 Interrupt nesting: code that touches the lists does `INTENA $0024` (VBL + SOFT off), `addq #1,IntsOffNest`, and re-enables (`INTENA $8020`) when the counter returns to 0.
 
 ### What runs where

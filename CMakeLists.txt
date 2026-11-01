@@ -13,6 +13,18 @@ endif()
 add_library(rodland_disk STATIC src/disk.c)
 target_include_directories(rodland_disk PUBLIC src)
 
+include(FetchContent)
+FetchContent_Declare(minicoro
+  URL https://raw.githubusercontent.com/edubart/minicoro/v0.1.3/minicoro.h
+  URL_HASH SHA256=476c8f593a46eaa6d12fef397de738317a5c9a0566b3abcd9cbe5985822c4a11
+  DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(minicoro)
+
+add_library(rodland_core STATIC src/core.c src/sched.c)
+target_include_directories(rodland_core PUBLIC src)
+# SYSTEM: minicoro's own warnings aren't ours to fix
+target_include_directories(rodland_core SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
+
 add_executable(rodland-extract tools/rodland-extract.c)
 target_link_libraries(rodland-extract PRIVATE rodland_disk)
 
@@ -20,3 +32,7 @@ enable_testing()
 add_executable(test_disk tests/test_disk.c)
 target_link_libraries(test_disk PRIVATE rodland_disk)
 add_test(NAME disk COMMAND test_disk WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+add_executable(test_sched tests/test_sched.c)
+target_link_libraries(test_sched PRIVATE rodland_core)
+add_test(NAME sched COMMAND test_sched)

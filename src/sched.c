@@ -1,0 +1,216 @@
+#include "core.h"
+
+#define MINICORO_IMPL
+#include "minicoro.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+/* The task scheduler, $510A..$5276, with each task as a native coroutine
+   (ADR 0006). Blocks, links, priorities and sizes stay in RAM. Where the
+   original saves sp at +$E, the port saves a handle: 0 is the context that
+   called RunTaskList*, anything else indexes Coros. Parity masks the field.
+
+   The original switches straight from one task to the next. Here a task
+   hands back to the dispatcher loop in Switch, which resumes whichever
+   handle the new CurrentTask holds; the order of RAM effects is the same. */
+
+uint32_t CurrentTask;
+
+#define MAX_TASKS 256 /* ponytail: fixed table, grow it if a level runs out */
+static mco_coro *Coros[MAX_TASKS];
+static TaskFn Entries[MAX_TASKS];
+static uint32_t Running; /* handle of the running context */
+static uint32_t Exited;  /* a task that just exited; freed after the switch */
+
+static void Fatal(const char *msg)
+{
+    fprintf(stderr, "scheduler: %s\n", msg);
+    abort();
+}
+
+static void TaskStart(mco_coro *co)
+{
+    (void)co;
+    Entries[Running]();
+    TaskExit(); /* the original would rts into garbage */
+}
+
+static uint32_t NewCoro(TaskFn entry)
+{
+    uint32_t h = 1;
+    while (h < MAX_TASKS && Coros[h])
+        h++;
+    if (h == MAX_TASKS)
+        Fatal("too many tasks");
+    mco_desc desc = mco_desc_init(TaskStart, 0);
+    if (mco_create(&Coros[h], &desc) != MCO_SUCCESS)
+        Fatal("can't create a coroutine");
+    Entries[h] = entry;
+    return h;
+}
+
+/* movea.l $E(a5),sp; rts */
+static void Switch(void)
+{
+    if (Running) {
+        mco_yield(Coros[Running]);
+        return;
+    }
+    uint32_t h;
+    while ((h = rd32(CurrentTask + TASK_SP)) != 0) {
+        if (h >= MAX_TASKS || !Coros[h])
+            Fatal("bad saved sp");
+        Running = h;
+        mco_resume(Coros[h]);
+        Running = 0;
+        if (Exited) {
+            mco_destroy(Coros[Exited]);
+            Coros[Exited] = NULL;
+            Exited = 0;
+        }
+    }
+}
+
+/* $5122 */
+void Yield(void)
+{
+    wr32(CurrentTask + TASK_SP, Running);
+    CurrentTask = rd32(CurrentTask + TASK_NEXT);
+    Switch();
+}
+
+/* $510A, $5112: the head is the caller, so one pass runs every task once,
+   up to its next yield. */
+static void RunTaskList(uint32_t head)
+{
+    if (Running)
+        Fatal("task list run from inside a task");
+    CurrentTask = head;
+    Yield();
+}
+
+void RunTaskListMain(void) { RunTaskList(TaskListMain); }
+void RunTaskListVbl(void) { RunTaskList(TaskListVbl); }
+
+/* $512E. The original switches stacks first and frees the block on the next
+   task's stack; a coroutine can't free its own, so Switch does that part. */
+void TaskExit(void)
+{
+    uint32_t blk = CurrentTask, size = rd16(blk + TASK_SIZE);
+    if (!Running)
+        Fatal("TaskExit outside a task");
+    CurrentTask = rd32(blk + TASK_NEXT);
+    uint32_t next = rd32(blk + TASK_NEXT), prev = rd32(blk + TASK_PREV);
+    wr32(prev + TASK_NEXT, next);
+    wr32(next + TASK_PREV, prev);
+    wr16(TaskCount, (uint16_t)(rd16(TaskCount) - 1));
+    FreeMem(blk, size);
+    Exited = Running;
+    Switch(); /* never resumed */
+}
+
+/* $515A: yields at least once. */
+void WaitTicks(int16_t ticks)
+{
+    uint32_t until = (uint32_t)ticks + rd32(TickCount);
+    do
+        Yield();
+    while ((rd32(TickCount) - until) & 0x80000000u);
+}
+
+/* $5158 */
+void WaitFrame(void) { WaitTicks(1); }
+
+/* $463A */
+static int AnyPlayerActive(void) { return (rd8(Player1) | rd8(Player2)) != 0; }
+
+/* $4632 */
+static int AttractAbortCheck(void) { return rd8(AttractAbort) || AnyPlayerActive(); }
+
+/* $4AE2: fire pressed on either port, after having been released once. */
+static int FireEdge(void)
+{
+    uint8_t joy = (uint8_t)(rd16(JoyPort1) | rd16(JoyPort0));
+    if (!(joy & 0x80))
+        wr8(FireReleased, rd8(FireReleased) | 0x80);
+    return joy & rd8(FireReleased) & 0x80;
+}
+
+/* $49F2. Returns the Z flag inverted: nonzero when cut short. A wait that
+   runs out returns TickCount != target, as the original does, so a task
+   starved past its deadline also looks aborted. No caller tests it. */
+int WaitTicksAbortable(int16_t ticks)
+{
+    wr8(AttractAbort, 0);
+    uint32_t until = (uint32_t)ticks + rd32(TickCount);
+    for (;;) {
+        if ((int32_t)rd32(TickCount) >= (int32_t)until)
+            return rd32(TickCount) != until;
+        if (rd8(AbortOnFire) ? FireEdge() : AttractAbortCheck())
+            return 1;
+        WaitFrame();
+    }
+}
+
+/* $518C */
+static void TaskListInit(uint32_t head)
+{
+    wr32(head + TASK_NEXT, head);
+    wr32(head + TASK_PREV, head);
+    wr16(head + TASK_PRIO, 0);
+    wr32(head + TASK_SP, head + TASK_PRIO);
+}
+
+/* $517C */
+void TaskListsInit(void)
+{
+    TaskListInit(TaskListMain);
+    TaskListInit(TaskListVbl);
+    TaskListInit(TaskList3);
+}
+
+/* $520A: lists run in ascending priority; a new task goes after any of
+   equal priority. Returns the block, or 0 where the original sets Z. */
+static uint32_t SpawnTask(uint32_t head, int16_t prio, uint16_t size, TaskFn entry)
+{
+    uint32_t blk = AllocMemWait(size), at = head;
+    if (!blk)
+        return 0;
+    IntsOff();
+    wr16(head + TASK_PRIO, 0x8000); /* sentinel: the walk stops here */
+    do
+        at = rd32(at + TASK_PREV);
+    while (prio < (int16_t)rd16(at + TASK_PRIO));
+    wr32(blk + TASK_NEXT, rd32(at + TASK_NEXT));
+    wr32(at + TASK_NEXT, blk);
+    wr32(blk + TASK_PREV, at);
+    wr32(rd32(blk + TASK_NEXT) + TASK_PREV, blk);
+    wr16(blk + TASK_PRIO, (uint16_t)prio);
+    wr16(blk + TASK_SIZE, size);
+    /* the original pushes entry at +$10E and saves that as sp */
+    wr32(blk + TASK_SP, NewCoro(entry));
+    wr16(TaskCount, (uint16_t)(rd16(TaskCount) + 1));
+    IntsOn();
+    return blk;
+}
+
+/* $51BE, $51E2 */
+uint32_t SpawnTaskMain(int16_t prio, uint16_t size, TaskFn entry)
+{
+    return SpawnTask(TaskListMain, prio, size, entry);
+}
+
+uint32_t SpawnTaskVbl(int16_t prio, uint16_t size, TaskFn entry)
+{
+    return SpawnTask(TaskListVbl, prio, size, entry);
+}
+
+/* $51C4. AllocMemWait never fails, so the retry never runs. */
+uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, TaskFn entry)
+{
+    uint32_t blk;
+    while (!(blk = SpawnTaskVbl(prio, size, entry)))
+        Yield();
+    return blk;
+}

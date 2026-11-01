@@ -1,0 +1,54 @@
+/* The 512 KB of chip RAM at the original addresses (ADR 0003). Game state is
+   read and written here big-endian, never mirrored into C structs. */
+#ifndef RODLAND_RAM_H
+#define RODLAND_RAM_H
+
+#include <stdint.h>
+
+#define RAM_SIZE 0x80000u
+
+extern uint8_t ram[RAM_SIZE];
+
+/* Addresses wrap at 512 KB, like chip RAM mirroring, so a stray pointer
+   can't run off the array. */
+static inline uint8_t rd8(uint32_t a) { return ram[a & (RAM_SIZE - 1)]; }
+static inline void wr8(uint32_t a, uint8_t v) { ram[a & (RAM_SIZE - 1)] = v; }
+static inline uint16_t rd16(uint32_t a) { return (uint16_t)(rd8(a) << 8 | rd8(a + 1)); }
+static inline void wr16(uint32_t a, uint16_t v)
+{
+    wr8(a, (uint8_t)(v >> 8));
+    wr8(a + 1, (uint8_t)v);
+}
+static inline uint32_t rd32(uint32_t a) { return (uint32_t)rd16(a) << 16 | rd16(a + 2); }
+static inline void wr32(uint32_t a, uint32_t v)
+{
+    wr16(a, (uint16_t)(v >> 16));
+    wr16(a + 2, (uint16_t)v);
+}
+
+/* Names from re/symbols.txt. Vars is a6 everywhere in the original. */
+#define Vars 0x1F488u
+#define FreeListHigh 0x1F500u /* $78(a6): blocks at $80000 and up */
+#define FreeListChip 0x1F508u /* $80(a6): the only list AllocMem takes from */
+#define JoyPort1 0x1F4FAu
+#define JoyPort0 0x1F4FCu
+#define TaskListMain 0x20548u
+#define TaskListVbl 0x2065Eu
+#define TaskList3 0x20774u
+#define TaskCount 0x2088Au
+#define TickCount 0x20890u
+#define IntsOffNest 0x2089Eu
+#define Player1 0x20C28u
+#define Player2 0x20C78u
+#define FireReleased 0x229A3u
+#define AttractAbort 0x229A4u
+#define AbortOnFire 0x229A5u
+
+/* Task block, $116 bytes; a list head is a block too. */
+#define TASK_NEXT 0x0
+#define TASK_PREV 0x4
+#define TASK_SP 0xE
+#define TASK_PRIO 0x112
+#define TASK_SIZE 0x114
+
+#endif
