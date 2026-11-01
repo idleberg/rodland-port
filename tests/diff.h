@@ -18,6 +18,8 @@ extern uint8_t orig_ram[RAM_SIZE];
 extern Paula orig_paula;
 
 #define ORIG_YIELD 0x5122u
+/* Unmapped: a run stops before fetching it, whatever else it waits for. */
+#define ORIG_SENTINEL 0xF00000u
 
 /* Clears both RAMs, loads the file at addr into each (out/main.bin at $100,
    or a chip dump at 0), empties both Paula logs and resets Musashi with
@@ -34,8 +36,9 @@ void diff_sync(void);
 void orig_call(uint32_t entry);
 
 /* Task code, with a5 the task's block and sp in it: runs until the task
-   calls Yield (pc at ORIG_YIELD). If it's there already, it first carries on
-   from that call's return, as on the task's next turn. */
+   calls Yield (pc at ORIG_YIELD), or returns to an ORIG_SENTINEL the test
+   pushed. If it's at Yield already, it first carries on from that call's
+   return, as on the task's next turn. */
 void orig_run_task(void);
 
 static inline uint32_t orig_reg(m68k_register_t r) { return m68k_get_reg(NULL, r); }

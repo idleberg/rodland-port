@@ -50,15 +50,19 @@ static void test_wrong_translation_names_symbol(void)
     assert(strstr(report, "RandomSeed"));
 }
 
+static int Waited;
+
 static void TaskWait(void)
 {
     WaitTicks(3);
+    Waited = 1;
     for (;;)
         Yield();
 }
 
-/* WaitTicks ($515A) as a task: its entry to the first Yield, then one Yield
-   to the next with the tick unchanged. */
+/* WaitTicks ($515A) as a task: its entry to the first Yield, one Yield to
+   the next with the tick unchanged, then out once the tick reaches the
+   target. The original returns to a sentinel under its entry. */
 static void test_wait_ticks_yield_to_yield(void)
 {
     load();
@@ -67,16 +71,25 @@ static void test_wait_ticks_yield_to_yield(void)
     wr32(TickCount, 100);
     uint32_t blk = SpawnTaskMain(0, 0x116, TaskWait);
     assert(blk);
+    Waited = 0;
     diff_sync();
+    m68k_write_memory_32(blk + TASK_PRIO - 4, ORIG_SENTINEL);
     m68k_set_reg(M68K_REG_A5, blk);
-    m68k_set_reg(M68K_REG_A7, blk + TASK_PRIO);
+    m68k_set_reg(M68K_REG_A7, blk + TASK_PRIO - 4);
     m68k_set_reg(M68K_REG_D0, 3);
     m68k_set_reg(M68K_REG_PC, 0x515A);
-    for (int turn = 0; turn < 2; turn++) {
+    for (int turn = 0; turn < 3; turn++) {
+        if (turn == 2) {
+            wr32(TickCount, 103);
+            m68k_write_memory_32(TickCount, 103);
+        }
         orig_run_task();
         RunTaskListMain();
         assert(diff_compare(stderr) == 0);
+        assert((orig_reg(M68K_REG_PC) == ORIG_SENTINEL) == (turn == 2));
+        assert(Waited == (turn == 2));
     }
+    assert(orig_reg(M68K_REG_A7) == blk + TASK_PRIO); /* the target popped too */
     assert(rd32(rd32(TaskListMain) + TASK_NEXT) == TaskListMain); /* still the only task */
 }
 

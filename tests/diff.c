@@ -7,7 +7,6 @@
 uint8_t orig_ram[RAM_SIZE] = {0};
 Paula orig_paula;
 
-#define SENTINEL 0xF00000u /* unmapped; run_until stops before fetching it */
 #define MAX_STEPS 10000000L
 #define CUSTOM 0xDFF000u
 #define DMACONR 0x002u
@@ -84,7 +83,7 @@ void diff_sync(void) { memcpy(orig_ram, ram, RAM_SIZE); }
 
 static void run_until(uint32_t stop)
 {
-    for (long n = 0; orig_reg(M68K_REG_PC) != stop; n++) {
+    for (long n = 0; orig_reg(M68K_REG_PC) != stop && orig_reg(M68K_REG_PC) != ORIG_SENTINEL; n++) {
         if (n == MAX_STEPS) {
             fprintf(stderr, "musashi: no stop at $%X after %ld instructions, pc $%X\n", (unsigned)stop, n,
                     orig_reg(M68K_REG_PC));
@@ -97,10 +96,10 @@ static void run_until(uint32_t stop)
 void orig_call(uint32_t entry)
 {
     uint32_t sp = orig_reg(M68K_REG_A7) - 4;
-    m68k_write_memory_32(sp, SENTINEL);
+    m68k_write_memory_32(sp, ORIG_SENTINEL);
     m68k_set_reg(M68K_REG_A7, sp);
     m68k_set_reg(M68K_REG_PC, entry);
-    run_until(SENTINEL);
+    run_until(ORIG_SENTINEL);
 }
 
 void orig_run_task(void)
