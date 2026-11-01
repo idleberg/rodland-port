@@ -42,3 +42,8 @@ run = """
 description = "Check out/main.bin against the reference dump saved at $C0 to work/ref_c0.bin"
 depends = ["extract"]
 run = "tail -c +257 work/ref_c0.bin | head -c $(wc -c < out/main.bin) | cmp - out/main.bin && echo 'main.bin matches the reference dump'"
+
+[tasks.capture]
+description = "Replay a recording: capture [--late] <rec> <run> <last vsync> writes work/ref/<run>/"
+depends = ["build"]
+run = "build/rodland-capture"

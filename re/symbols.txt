@@ -96,6 +96,7 @@
 0000B7B2 BankFree code
 0000B828 ReadJoysticks code
 0000B8F2 KeyboardInt code
+0000B908 KeyDecoded data
 0000BD08 VblHandler code
 0000BD8E VblTick code
 0000BD98 InstallVblHandler code

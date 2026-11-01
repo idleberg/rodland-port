@@ -1,0 +1,86 @@
+#undef NDEBUG /* the checks must run in every build type */
+#include "capture.h"
+
+#include <assert.h>
+#include <string.h>
+
+/* Text as FS-UAE 3.2.35 prints it, from work/rec/a.log. */
+static const char HIT[] =
+    "2134/63 (80000857)\n"
+    "2134/255 (80000857)\n"
+    "- 002e0b9b\n"
+    "Breakpoint at 0000BD08\n"
+    " -- stub -- activate_console \n"
+    "  D0 FFFFFF4B   D1 FFFFFFFF   D2 00023FFF   D3 00000000 \n"
+    "  D4 FFFFFFFF   D5 00000001   D6 00000000   D7 0000FFFF \n"
+    "  A0 0000C5DA   A1 000020F4   A2 000020F4   A3 000223B0 \n"
+    "  A4 00001764   A5 0003C350   A6 0001F488   A7 0003C458 \n"
+    "USP  00C014B2 ISP  0003C458 \n"
+    "0000BD08 2f0e                     MOVE.L A6,-(A7)\n"
+    "Next PC: 0000bd0a\n";
+
+static void test_parses_a_breakpoint_stop(void)
+{
+    DebugStop s;
+    debug_parse_stop(HIT, 7, &s);
+    assert(s.bp == 0xBD08 && s.d0 == 0xFFFFFF4B && s.a7 == 0x3C458);
+    assert(s.vsync == 2135); /* the "- <sum>" line ends vsync 2134 */
+
+    debug_parse_stop("2134/0 (80000857)\nBreakpoint at 0000E934\n", 7, &s);
+    assert(s.bp == 0xE934 && s.vsync == 2134);
+    debug_parse_stop("Breakpoint added\n", 7, &s); /* no vsync lines: unchanged */
+    assert(s.bp == 0 && s.vsync == 7);
+
+    uint8_t m[16];
+    assert(debug_parse_mem("0001F4FA 0000 0002 0000 0000 0000 0000 0000 0003  ................\n",
+                           0x1F4FA, m) == 0);
+    assert(m[1] == 0 && m[3] == 2 && m[15] == 3);
+    assert(debug_parse_mem("0001F4FA 0000 0002\n", 0x1F4FA, m) == -1);    /* short */
+    assert(debug_parse_mem("00DFF01E **** Custom chipset ****\n", 0xDFF01E, m) == -1);
+}
+
+/* Hit k reads the JoyPort bytes frame k-1 wrote; keys go to the frame whose
+   VblHandler entry comes next; the last hit only closes the frame before it. */
+static void test_frames_line_up(void)
+{
+    Capture c;
+    capture_init(&c);
+    capture_hit(&c, 0x4410, 0, 0);    /* frame 0 */
+    capture_overrun(&c, 1);
+    capture_key(&c, 0x45);
+    capture_hit(&c, 0x5124, 0x01, 0x80); /* frame 1; frame 0 read 01/80 */
+    capture_hit(&c, 0xAED6, 0x00, 0x08); /* frame 2, inside a load from frame 1 */
+    capture_load(&c, 1, 1);
+    capture_key(&c, 0xC5);
+    capture_hit(&c, 0xAEE6, 0x02, 0x00); /* closes frame 2 only */
+
+    assert(c.log.nframes == 3 && c.nhits == 4);
+    const InputFrame *f = c.log.frames;
+    assert(f[0].joy1 == 0x01 && f[0].joy0 == 0x80 && f[0].ovr == 1 && f[0].nkeys == 0);
+    assert(f[1].joy1 == 0x00 && f[1].joy0 == 0x08 && f[1].nkeys == 1 && f[1].keys[0] == 0x45);
+    assert(f[2].joy1 == 0x02 && f[2].ovr == 0 && f[2].nkeys == 0); /* $C5 is past the end */
+    assert(c.log.nloads == 1 && c.log.loads[0].frame == 1 && c.log.loads[0].vbls == 1);
+    assert(c.pc[0] == 0x4410 && c.pc[2] == 0xAED6);
+    capture_free(&c);
+}
+
+/* Frame 0, the first settled frame at or after each 50-frame mark, and the
+   first settled frame after each DiskIo return. */
+static void test_picks_tier2_frames(void)
+{
+    uint8_t settled[130] = {0}, pick[130];
+    settled[3] = settled[52] = settled[60] = settled[120] = 1;
+    InputLoad load = {55, 4}; /* returns inside frame 59 */
+    InputLog log = {.nframes = 130, .loads = &load, .nloads = 1};
+    capture_tier2(settled, &log, pick);
+    for (int i = 0; i < 130; i++)
+        assert(pick[i] == (i == 0 || i == 3 || i == 52 || i == 60 || i == 120));
+}
+
+int main(void)
+{
+    test_parses_a_breakpoint_stop();
+    test_frames_line_up();
+    test_picks_tier2_frames();
+    return 0;
+}

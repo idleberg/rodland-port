@@ -52,7 +52,18 @@ Interrupt nesting: code that touches the lists does `INTENA $0024` (VBL + SOFT o
 
 The level-2 handler is `KeyboardInt` (`$B8F2`, vector `$68`, installed by `$B8B2`). It reads `CIAA_SDR`, `not.b`, `ror.b #1`, then at `$B908` stores the code sign-extended as a word in `LastKeyCode` (`$76(a6)`) and sets (key down) or clears (bit 7, key up) its bit in `KeyMatrix` (`$5A(a6)`, 16 bytes). `ReadJoysticks` reads `KeyMatrix+9` (cursor keys) and `KeyMatrix+$C` (`$60`..`$67`, the qualifiers, as fire) into `JoyPort0`.
 
-**Key capture point for the input log:** `$B908`, the low byte of `d0`. The log holds that decoded byte (bit 7 = released), and the port's `KeyboardInt` starts from it.
+**Key capture point for the input log:** `KeyDecoded` (`$B908`, `move.w d0,$76(a0)`), the low byte of `d0`. By then `KeyboardInt` has done `move.b CIAA_SDR,d0; not.b d0; ror.b #1,d0; ext.w d0`, so the byte is the raw key code with bit 7 = released. The log holds that byte, and the port's `KeyboardInt` starts from it. The capture driver breaks there and reads `d0` from the register dump FS-UAE prints with the hit.
+
+### Capture driver (FS-UAE 3.2.35 debugger)
+
+Source: `.scratch/port-loop-and-harness/issues/08-capture-driver.md`. Code: `tools/capture.c`, `src/capture.c`.
+
+- **Overrun:** the debugger can't read custom registers (`m dff01e` prints `****`), so the driver breaks at `$BD4A`, the instruction after `$BD44`'s `move.w INTREQR,d0`, and takes VERTB from `d0` bit 5. `$BD44` is only reached when `InGame` is set.
+- **JoyPort bytes:** `JoyPort1`/`JoyPort0` are words with the high byte 0; the log holds the low bytes. At `VblHandler` entry they still hold what the previous frame's `ReadJoysticks` wrote, so hit k+1 closes frame k, and the last hit only closes the frame before it.
+- **`DiskIo` return:** `DiskIo` has several exits and never yields, so the driver reads the return address at `(sp)` on entry and toggles a breakpoint there (`f <addr>` adds, the same command again removes it). At the return `sp` must be the entry `sp` + 4. The VBL count is the number of `VblHandler` hits in between.
+- **Debugger output:** each hit prints `Breakpoint at <addr>` and the register dump, so no `r` is needed. The prompt is a `>` at the start of a line, and command output follows it on the same line. While a recording plays back, FS-UAE prints `<vsync>/<line> (...)` lines and ends each vsync with `- <checksum>`; they stop at the recording's end. A stop in vsync V makes the log on quit say `amiga vsync counter = V+1`.
+- **Frame 0:** the first `$BD08` hit with vector `$6C` = `$BD08` (the cracktro could run code at those addresses first). A recording whose vector already points at `$BD08` at debugger entry is refused.
+- `--record` needs an absolute path; with a relative one FS-UAE never reaches the recorded debugger entry.
 
 VBL tasks spawned in `MainInit`: `TaskRender` (`$4A74`, prio `$8001`: restores BOB backgrounds, waits 1), `TaskCopperSwap` (`$4AA8`, prio `$7FFF`: swaps the double-buffered copper lists, writes `COP1LC`, waits 1), `TaskMusic` (`$F45A`, prio 0: the music driver, after a one-shot anti-tamper checksum of code added into `$149E(a6)` = `BankPtrs[0]`; see Audio and Runtime loader), and more from `$4764`, `$48DC`, `$48EA`, `$99D0`, `$C05E`, `$CFC0`, `$B99A`, `$BC24`. Object tasks come through `SpawnTaskVblRetry` (`$B234`, `$C986`, `$C994`, `$CA82`).
 
