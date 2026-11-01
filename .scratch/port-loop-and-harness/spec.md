@@ -62,12 +62,12 @@ The developer's loop becomes: translate a routine, run its Musashi test, run `pa
 28. As the developer, I want task blocks, links, priorities and the allocator kept in flat RAM, so that heap history and list order match the original.
 29. As the developer, I want one frame step to deliver that frame's key events to the level-2 handler, run `VblHandler`, run main-list passes until a pass yields at the same sites as the pass before (with a cap), then present, so that frame N in the port is frame N on the reference.
 30. As the developer, I want the main-list loop to report when it hits its cap, so that a polling loop that never settles shows up and gets its documented exception.
-31. As the developer, I want `ReadJoysticks` replaced by "write the logged bytes", and paused frames to ignore them, so that input goes through the same RAM the game reads.
+31. As the developer, I want `ReadJoysticks` replaced by "write the logged bytes", and paused frames to ignore them (pause skips `ReadJoysticks`, `TickCount` and the whole VBL task pass, music included), so that input goes through the same RAM the game reads.
 32. As the developer, I want `DiskIo` replaced by a plain sector copy from the ADF that repeats the original's RAM side effects and returns 0, so that everything above it runs 1:1.
 33. As the developer, I want `DiskIo` to run the logged number of frame steps (VBL handler only, main list blocked) before returning, so that VBL tasks and the music keep ticking for exactly as long as on the reference.
 34. As the player (later), I want loads without a log to take a nominal duration of about 10 frames per track read plus 1 per track stepped, never 0, so that the anti-tamper checksum and loading-screen music behave as on the original.
 35. As the developer, I want a `DiskIo` write to be a no-op that returns success, so that the user's ADF is never modified.
-36. As the developer, I want all 45 runtime packs unpacked and size-checked against `PackTable` at startup, so that a runtime read can't fail and any failure later is fatal.
+36. As the developer, I want all 45 runtime packs unpacked, size-checked against `PackTable` and hashed at startup, so that a runtime read can't fail and any failure later is fatal.
 37. As the developer, I want `BBUSY` spins to return at once and `INTENA` writes to be no-ops while `IntsOffNest` stays in RAM, so that blits are synchronous and the nesting counter still matches.
 38. As the developer, I want the overrun bit read from the log at `$BD44`, and 0 in live play, so that `FrameSkip` is an input, not a timing accident.
 39. As the developer, I want Paula writes to go to a register sink from the start, so that music and SFX code is ported with the scheduler and nothing is stubbed (ADR 0007).
@@ -124,7 +124,7 @@ The developer's loop becomes: translate a routine, run its Musashi test, run `pa
   - `$BD44` overrun read: the input source's bit.
   - `BlitStart` / `LoaderBlitWait` `BBUSY` spins: return at once.
   - `INTENA` writes: no-op. `IntsOffNest` stays in RAM.
-- **Startup checks:** the main image hash must match a supported release; all 45 runtime packs must unpack exactly, at the `PackTable` size or 2 bytes more. Any failure rejects the disk. After startup, a failed read is fatal and `DiskReadRetry` never loops.
+- **Startup checks:** the main image and the 45 unpacked runtime packs must match the supported release's SHA-256 hashes, and each pack must unpack to its `PackTable` size or 2 bytes more. The packs have no CRC and most single-byte corruptions still unpack to the right size, so the size check alone isn't enough. Any failure rejects the disk. After startup, a failed read is fatal and `DiskReadRetry` never loops.
 - **Copylock:** the key is derived as `NOT $51C4631C` from the main image and seeded at `$60`, `$3A6A` and `SavedVec60`. The `TaskMusic` sum, the `$4F10` key check and the `$4EE4` sum are translated 1:1 when their routines are. None of this is masked.
 - **Paula sink:** the register model from ADR 0007, no mixer. It also records an ordered write log, used by the Musashi tests.
 
@@ -154,7 +154,7 @@ The developer's loop becomes: translate a routine, run its Musashi test, run `pa
 ### Parity runner
 
 - A separate `parity <log> <refdir>` executable next to the tests, linking the game core and the trace reader. It never ships.
-- Mask, computed per compared frame: live task blocks' `+$E..+$111` (walk `TaskListMain`, `TaskListVbl`, `TaskList3` in the port's RAM); the supervisor stack below `$3632(a6)` down to the lowest supervisor `sp` (to be measured; listed as open); the track buffer from its first allocation until an allocator hook sees a block overlapping it.
+- Mask, computed per compared frame: live task blocks' `+$E..+$111` (walk `TaskListMain`, `TaskListVbl`, `TaskList3` in the port's RAM); the supervisor stack below `$3632(a6)` down to the lowest supervisor `sp` (to be measured; listed as open); the track buffer from its first allocation until an allocator hook sees a block overlapping it; `VblRegSave` (`$208E0`..`$20917`, `$1458(a6)`), where `VblHandler` saves the interrupted registers, which the port doesn't have.
 - Report: frame, tier, last good tier-2 frame, then runs of differing bytes as `Symbol+off: expected … actual …`, using `re/symbols.txt` (the nearest preceding symbol). Stops at the first differing frame. Always ends with the coverage line. Exit codes: 0 parity, 1 difference or untranslated stop, 2 harness error (bad log, missing trace, ADF hash mismatch).
 - **Boot-path check:** a separate mode that compares the core's own boot (ADF → first `VblHandler` entry) with `chip_0.bin` minus a residue mask. The mask starts with `$3E6C`..`$3E75`, and the rest is found by inspection. It is expected to fail until the boot path is translated, and is reported as such.
 

@@ -53,7 +53,9 @@ void CoreStop(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(StopReason, sizeof StopReason, fmt, ap);
     va_end(ap);
-    if (!Running) { /* not inside a task: nothing to unwind to */
+    /* ponytail: outside a task there's nothing to park, so it exits; add a
+       setjmp in CoreStep once a translated routine outside a task can stop */
+    if (!Running) {
         fprintf(stderr, "%s\n", StopReason);
         exit(1);
     }
