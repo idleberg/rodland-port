@@ -20,6 +20,9 @@ FetchContent_Declare(minicoro
   DOWNLOAD_NO_EXTRACT TRUE)
 FetchContent_MakeAvailable(minicoro)
 
+add_library(rodland_reflog STATIC src/reflog.c src/sha256.c)
+target_include_directories(rodland_reflog PUBLIC src)
+
 add_library(rodland_core STATIC src/core.c src/sched.c src/paula.c)
 target_include_directories(rodland_core PUBLIC src)
 # SYSTEM: minicoro's own warnings aren't ours to fix
@@ -40,3 +43,8 @@ add_test(NAME sched COMMAND test_sched)
 add_executable(test_paula tests/test_paula.c)
 target_link_libraries(test_paula PRIVATE rodland_core)
 add_test(NAME paula COMMAND test_paula)
+
+add_executable(test_reflog tests/test_reflog.c)
+target_link_libraries(test_reflog PRIVATE rodland_reflog)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_reflog_trace)
+add_test(NAME reflog COMMAND test_reflog ${CMAKE_BINARY_DIR}/test_reflog_trace)

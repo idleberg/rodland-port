@@ -1,0 +1,331 @@
+#include "reflog.h"
+
+#include "sha256.h"
+
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fail(char err[REFLOG_ERR_LEN], const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, REFLOG_ERR_LEN, fmt, ap);
+    va_end(ap);
+    return -1;
+}
+
+/* A whole token of hex digits no larger than max. */
+static int hex(const char *tok, uint32_t max, uint32_t *out)
+{
+    if (!tok || !*tok || strspn(tok, "0123456789abcdefABCDEF") != strlen(tok) || strlen(tok) > 8)
+        return -1;
+    unsigned long v = strtoul(tok, NULL, 16);
+    if (v > max)
+        return -1;
+    *out = (uint32_t)v;
+    return 0;
+}
+
+/* Makes room in *p for item n of size sz; capacity doubles at each power of two. */
+static int grow(void *p, uint32_t n, size_t sz)
+{
+    if (n & (n - 1))
+        return 0;
+    void *q = realloc(*(void **)p, (n ? (size_t)n * 2 : 1) * sz);
+    if (!q)
+        return -1;
+    *(void **)p = q;
+    return 0;
+}
+
+/* Header values: set once, not empty, and fit. */
+static int set_text(char *dst, size_t cap, const char *rest)
+{
+    if (dst[0] || !rest || !*rest || strlen(rest) >= cap)
+        return -1;
+    strcpy(dst, rest);
+    return 0;
+}
+
+static int parse_frame(InputLog *log, char *rest)
+{
+    uint32_t v[3];
+    char *tok = strtok(rest, " ");
+    for (int i = 0; i < 3; i++) {
+        if (hex(tok, i == 2 ? 1 : 0xFF, &v[i]))
+            return -1;
+        tok = strtok(NULL, " ");
+    }
+    InputFrame *fr = &log->frames[log->nframes];
+    memset(fr, 0, sizeof *fr);
+    fr->joy1 = (uint8_t)v[0], fr->joy0 = (uint8_t)v[1], fr->ovr = (uint8_t)v[2];
+    for (; tok; tok = strtok(NULL, " ")) {
+        uint32_t k;
+        if (fr->nkeys == INPUT_MAX_KEYS || hex(tok, 0xFF, &k))
+            return -1;
+        fr->keys[fr->nkeys++] = (uint8_t)k;
+    }
+    return 0;
+}
+
+int inputlog_read(FILE *f, InputLog *log, char err[REFLOG_ERR_LEN])
+{
+    memset(log, 0, sizeof *log);
+    char line[512];
+    for (unsigned no = 1; fgets(line, sizeof line, f); no++) {
+        size_t len = strcspn(line, "\r\n");
+        if (line[len] == '\0' && !feof(f)) {
+            inputlog_free(log);
+            return fail(err, "line %u: too long", no);
+        }
+        line[len] = '\0';
+        char *sp = strchr(line, ' ');
+        char *rest = sp ? sp + 1 : NULL;
+        if (sp)
+            *sp = '\0';
+
+        const char *why = NULL;
+        char gap[48];
+        uint32_t frame = 0, vbls = 0;
+        if (strcmp(line, "ADF") == 0) {
+            if (set_text(log->adf_sha256, sizeof log->adf_sha256, rest) || strlen(rest) != 64 ||
+                strspn(rest, "0123456789abcdef") != 64)
+                why = "ADF needs a lowercase hex SHA-256, given once";
+        } else if (strcmp(line, "FSUAE") == 0) {
+            if (set_text(log->fsuae, sizeof log->fsuae, rest))
+                why = "FSUAE needs a version, given once";
+        } else if (strcmp(line, "REC") == 0) {
+            if (set_text(log->rec, sizeof log->rec, rest))
+                why = "REC needs a name, given once";
+        } else if (strcmp(line, "F") == 0) {
+            char *tail = rest ? strchr(rest, ' ') : NULL;
+            if (tail)
+                *tail++ = '\0';
+            if (hex(rest, 0xFFFFFFFF, &frame))
+                why = "bad frame number";
+            else if (frame != log->nframes) {
+                snprintf(gap, sizeof gap, "frame %X, expected %X", frame, log->nframes);
+                why = gap;
+            } else if (grow(&log->frames, log->nframes, sizeof *log->frames))
+                why = "out of memory";
+            else if (!tail || parse_frame(log, tail))
+                why = "F needs <frame> <joy1> <joy0> <ovr 0|1> [<key>...], keys at most 16";
+            else
+                log->nframes++;
+        } else if (strcmp(line, "L") == 0) {
+            char *a = rest ? strtok(rest, " ") : NULL, *b = a ? strtok(NULL, " ") : NULL;
+            if (hex(a, 0xFFFFFFFF, &frame) || hex(b, 0xFFFFFFFF, &vbls) || strtok(NULL, " "))
+                why = "L needs <frame> <vbls>";
+            else if (frame >= log->nframes || (log->nloads && frame < log->loads[log->nloads - 1].frame))
+                why = "L frame out of order";
+            else if (grow(&log->loads, log->nloads, sizeof *log->loads))
+                why = "out of memory";
+            else
+                log->loads[log->nloads++] = (InputLoad){frame, vbls};
+        } else if (line[0]) {
+            why = "unknown line";
+        }
+        if (why) {
+            inputlog_free(log);
+            return fail(err, "line %u: %s", no, why);
+        }
+    }
+    if (!log->adf_sha256[0] || !log->fsuae[0] || !log->rec[0]) {
+        inputlog_free(log);
+        return fail(err, "header needs ADF, FSUAE and REC lines");
+    }
+    return 0;
+}
+
+int inputlog_write(FILE *f, const InputLog *log)
+{
+    fprintf(f, "ADF %s\nFSUAE %s\nREC %s\n", log->adf_sha256, log->fsuae, log->rec);
+    uint32_t l = 0;
+    for (uint32_t i = 0; i < log->nframes; i++) {
+        const InputFrame *fr = &log->frames[i];
+        fprintf(f, "F %X %02X %02X %X", i, fr->joy1, fr->joy0, fr->ovr);
+        for (int k = 0; k < fr->nkeys; k++)
+            fprintf(f, " %02X", fr->keys[k]);
+        fputc('\n', f);
+        for (; l < log->nloads && log->loads[l].frame == i; l++)
+            fprintf(f, "L %X %X\n", log->loads[l].frame, log->loads[l].vbls);
+    }
+    return ferror(f) ? -1 : 0;
+}
+
+void inputlog_free(InputLog *log)
+{
+    free(log->frames);
+    free(log->loads);
+    memset(log, 0, sizeof *log);
+}
+
+int inputlog_check_adf(const InputLog *log, const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN])
+{
+    uint8_t h[32];
+    char got[65];
+    sha256(adf, len, h);
+    for (int i = 0; i < 32; i++)
+        snprintf(got + 2 * i, 3, "%02x", h[i]);
+    if (strcmp(got, log->adf_sha256) == 0)
+        return 0;
+    return fail(err, "ADF SHA-256 is %s, the log was recorded on %s", got, log->adf_sha256);
+}
+
+const InputFrame *input_frame(const InputSource *src, uint32_t frame)
+{
+    return frame < src->log->nframes ? &src->log->frames[frame] : NULL;
+}
+
+long input_load_vbls(InputSource *src, uint32_t frame)
+{
+    if (src->next_load >= src->log->nloads || src->log->loads[src->next_load].frame != frame)
+        return -1;
+    return (long)src->log->loads[src->next_load++].vbls;
+}
+
+int trace_write_frame(FILE *txt, uint32_t frame, uint32_t pc, int settled)
+{
+    return fprintf(txt, "%X %X %d\n", frame, pc, settled ? 1 : 0) < 0 ? -1 : 0;
+}
+
+void trace_chip_path(const char *dir, uint32_t frame, char *buf, size_t len)
+{
+    snprintf(buf, len, "%s/chip_%X.bin", dir, frame);
+}
+
+void trace_close(Trace *t)
+{
+    free(t->pc);
+    free(t->settled);
+    if (t->vars)
+        fclose(t->vars);
+    memset(t, 0, sizeof *t);
+}
+
+static int trace_fail(Trace *t, char err[REFLOG_ERR_LEN], const char *what, unsigned no)
+{
+    trace_close(t);
+    return fail(err, "trace.txt line %u: %s", no, what);
+}
+
+int trace_open(Trace *t, const char *dir, char err[REFLOG_ERR_LEN])
+{
+    memset(t, 0, sizeof *t);
+    if (strlen(dir) >= sizeof t->dir)
+        return fail(err, "trace dir path too long");
+    strcpy(t->dir, dir);
+
+    char path[600], line[128];
+    snprintf(path, sizeof path, "%s/trace.txt", dir);
+    FILE *txt = fopen(path, "r");
+    if (!txt)
+        return fail(err, "can't open %s", path);
+    unsigned no = 1;
+    for (; fgets(line, sizeof line, txt); no++) {
+        char *a = strtok(line, " \r\n"), *b = a ? strtok(NULL, " \r\n") : NULL;
+        char *c = b ? strtok(NULL, " \r\n") : NULL;
+        uint32_t frame, pc, settled;
+        if (hex(a, 0xFFFFFFFF, &frame) || hex(b, 0xFFFFFFFF, &pc) || hex(c, 1, &settled) ||
+            strtok(NULL, " \r\n") || frame != t->nframes) {
+            fclose(txt);
+            return trace_fail(t, err, "needs <frame> <pc> <settled 0|1>, frames from 0 without gaps", no);
+        }
+        if (grow(&t->pc, t->nframes, sizeof *t->pc) || grow(&t->settled, t->nframes, 1)) {
+            fclose(txt);
+            return trace_fail(t, err, "out of memory", no);
+        }
+        t->pc[t->nframes] = pc;
+        t->settled[t->nframes++] = (uint8_t)settled;
+    }
+    fclose(txt);
+
+    snprintf(path, sizeof path, "%s/vars.bin", dir);
+    t->vars = fopen(path, "rb");
+    /* ponytail: long offsets cap vars.bin at 2 GB on Windows (~47 min of frames) */
+    if (!t->vars || fseek(t->vars, 0, SEEK_END) || ftell(t->vars) != (long)t->nframes * (long)TIER1_LEN) {
+        trace_close(t);
+        return fail(err, "%s must hold %u frames of $%X bytes", path, t->nframes, TIER1_LEN);
+    }
+    return 0;
+}
+
+int trace_settled(const Trace *t, uint32_t frame)
+{
+    return frame < t->nframes && t->settled[frame];
+}
+
+int trace_tier1(Trace *t, uint32_t frame, uint8_t out[TIER1_LEN])
+{
+    if (frame >= t->nframes || fseek(t->vars, (long)frame * (long)TIER1_LEN, SEEK_SET))
+        return -1;
+    return fread(out, 1, TIER1_LEN, t->vars) == TIER1_LEN ? 0 : -1;
+}
+
+int trace_has_chip(const Trace *t, uint32_t frame)
+{
+    char path[600];
+    trace_chip_path(t->dir, frame, path, sizeof path);
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    int whole = fseek(f, 0, SEEK_END) == 0 && ftell(f) == (long)CHIP_LEN;
+    fclose(f);
+    return whole;
+}
+
+static int is_settled_routine(const char *name)
+{
+    return strcmp(name, "Yield") == 0 || strcmp(name, "MainLoop") == 0 ||
+           strncmp(name, "RunTaskList", 11) == 0;
+}
+
+int settled_load(Settled *s, FILE *symbols, char err[REFLOG_ERR_LEN])
+{
+    memset(s, 0, sizeof *s);
+    uint32_t *addrs = NULL, n = 0;
+    int yield = 0, mainloop = 0, runlist = 0;
+    char line[256], name[128];
+    while (fgets(line, sizeof line, symbols)) {
+        unsigned long a;
+        if (line[0] == '#' || sscanf(line, "%lx %127s", &a, name) != 2)
+            continue;
+        if (grow(&addrs, n, sizeof *addrs)) {
+            free(addrs);
+            return fail(err, "out of memory");
+        }
+        addrs[n++] = (uint32_t)a;
+        if (!is_settled_routine(name))
+            continue;
+        if (s->n == (int)(sizeof s->lo / sizeof s->lo[0])) {
+            free(addrs);
+            return fail(err, "too many Yield, MainLoop or RunTaskList* symbols");
+        }
+        s->lo[s->n++] = (uint32_t)a;
+        yield |= strcmp(name, "Yield") == 0;
+        mainloop |= strcmp(name, "MainLoop") == 0;
+        runlist |= strncmp(name, "RunTaskList", 11) == 0;
+    }
+    for (int i = 0; i < s->n; i++) {
+        s->hi[i] = s->lo[i];
+        for (uint32_t j = 0; j < n; j++)
+            if (addrs[j] > s->lo[i] && (s->hi[i] == s->lo[i] || addrs[j] < s->hi[i]))
+                s->hi[i] = addrs[j];
+    }
+    free(addrs);
+    if (!yield || !mainloop || !runlist)
+        return fail(err, "symbols need Yield, MainLoop and RunTaskList*");
+    for (int i = 0; i < s->n; i++)
+        if (s->hi[i] == s->lo[i])
+            return fail(err, "no symbol after $%X to end its range", s->lo[i]);
+    return 0;
+}
+
+int settled_pc(const Settled *s, uint32_t pc)
+{
+    for (int i = 0; i < s->n; i++)
+        if (pc >= s->lo[i] && pc < s->hi[i])
+            return 1;
+    return 0;
+}

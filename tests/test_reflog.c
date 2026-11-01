@@ -1,0 +1,221 @@
+#undef NDEBUG /* the checks must run in every build type */
+#include "reflog.h"
+#include "sha256.h"
+
+#include <assert.h>
+#include <string.h>
+
+static FILE *text(const char *s)
+{
+    FILE *f = tmpfile();
+    assert(f);
+    fputs(s, f);
+    rewind(f);
+    return f;
+}
+
+static int read_text(const char *s, InputLog *log, char *err)
+{
+    FILE *f = text(s);
+    int r = inputlog_read(f, log, err);
+    fclose(f);
+    return r;
+}
+
+#define HEADER "ADF " \
+               "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n" \
+               "FSUAE 3.2.35\nREC rodland.rec\n"
+
+static void test_log_round_trip(void)
+{
+    const char *src = HEADER
+        "F 0 00 00 0\n"
+        "F 1 01 80 1 45 C5\n"
+        "L 1 1C\n"
+        "F 2 00 08 0\n"
+        "L 2 3\n"
+        "L 2 4\n";
+    InputLog log;
+    char err[REFLOG_ERR_LEN];
+    assert(read_text(src, &log, err) == 0);
+    assert(log.nframes == 3 && log.nloads == 3);
+    assert(strcmp(log.fsuae, "3.2.35") == 0 && strcmp(log.rec, "rodland.rec") == 0);
+    assert(log.frames[1].joy1 == 0x01 && log.frames[1].joy0 == 0x80 && log.frames[1].ovr == 1);
+    assert(log.frames[1].nkeys == 2 && log.frames[1].keys[0] == 0x45 && log.frames[1].keys[1] == 0xC5);
+    assert(log.loads[0].frame == 1 && log.loads[0].vbls == 0x1C);
+
+    FILE *f = tmpfile();
+    assert(inputlog_write(f, &log) == 0);
+    rewind(f);
+    InputLog back;
+    assert(inputlog_read(f, &back, err) == 0);
+    fclose(f);
+    assert(back.nframes == log.nframes && back.nloads == log.nloads);
+    assert(strcmp(back.adf_sha256, log.adf_sha256) == 0);
+    assert(strcmp(back.fsuae, log.fsuae) == 0 && strcmp(back.rec, log.rec) == 0);
+    assert(memcmp(back.frames, log.frames, log.nframes * sizeof *log.frames) == 0);
+    assert(memcmp(back.loads, log.loads, log.nloads * sizeof *log.loads) == 0);
+    inputlog_free(&back);
+
+    InputSource in = {&log, 0};
+    assert(input_frame(&in, 2)->joy0 == 0x08);
+    assert(input_frame(&in, 3) == NULL);
+    assert(input_load_vbls(&in, 1) == 0x1C);
+    assert(input_load_vbls(&in, 1) == -1); /* next load is frame 2's */
+    inputlog_free(&log);
+}
+
+static void expect_error(const char *src, const char *want)
+{
+    InputLog log;
+    char err[REFLOG_ERR_LEN] = "";
+    assert(read_text(src, &log, err) == -1);
+    assert(log.frames == NULL && log.nframes == 0);
+    if (!strstr(err, want)) {
+        fprintf(stderr, "error \"%s\" doesn't contain \"%s\"\n", err, want);
+        assert(0);
+    }
+}
+
+static void test_malformed_lines_name_the_line(void)
+{
+    expect_error(HEADER "F 0 00 00 2\n", "line 4:");    /* ovr isn't a bit */
+    expect_error(HEADER "F 0 100 00 0\n", "line 4:");   /* joy1 over a byte */
+    expect_error(HEADER "F 0 00 00\n", "line 4:");      /* missing ovr */
+    expect_error(HEADER "F 0 00 00 0 4G\n", "line 4:"); /* bad key */
+    expect_error(HEADER "F 0 00 00 0\nL 0\n", "line 5:");
+    expect_error(HEADER "F 0 00 00 0\nL 1 3\n", "line 5:"); /* load in a frame not yet logged */
+    expect_error(HEADER "F 0 00 00 0\nX 1\n", "line 5:");
+    expect_error("ADF 1234\n", "line 1:");
+    expect_error(HEADER "REC other.rec\nF 0 00 00 0\n", "line 4:"); /* header given twice */
+    expect_error("FSUAE 3.2.35\nREC a.rec\nF 0 00 00 0\n", "header");
+}
+
+static void test_frame_gap_fails(void)
+{
+    expect_error(HEADER "F 0 00 00 0\nF 1 00 00 0\nF 3 00 00 0\n", "line 6: frame 3, expected 2");
+    expect_error(HEADER "F 1 00 00 0\n", "line 4:");
+}
+
+static void test_adf_hash_mismatch_is_reported(void)
+{
+    InputLog log;
+    char err[REFLOG_ERR_LEN];
+    assert(read_text(HEADER "F 0 00 00 0\n", &log, err) == 0);
+    /* HEADER holds the SHA-256 of nothing */
+    assert(inputlog_check_adf(&log, (const uint8_t *)"", 0, err) == 0);
+    assert(inputlog_check_adf(&log, (const uint8_t *)"abc", 3, err) == -1);
+    assert(strstr(err, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    inputlog_free(&log);
+}
+
+/* FIPS 180-2 vector; 56 bytes, so the padding spills into a second block */
+static void test_sha256_two_block_padding(void)
+{
+    static const uint8_t want[32] = {
+        0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8, 0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e, 0x60, 0x39,
+        0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67, 0xf6, 0xec, 0xed, 0xd4, 0x19, 0xdb, 0x06, 0xc1};
+    const char *msg = "abcd" "bcde" "cdef" "defg" "efgh" "fghi" "ghij"
+                      "hijk" "ijkl" "jklm" "klmn" "lmno" "mnop" "nopq";
+    uint8_t got[32];
+    sha256((const uint8_t *)msg, strlen(msg), got);
+    assert(memcmp(got, want, 32) == 0);
+}
+
+/* Three frames: 0 and 2 settled, a whole tier 2 dump at frame 2 and a
+   truncated one at frame 1. Each tier 1
+   slice is filled with its frame number plus one. */
+static void make_trace_dir(const char *dir)
+{
+    char path[600];
+    snprintf(path, sizeof path, "%s/trace.txt", dir);
+    FILE *txt = fopen(path, "w");
+    snprintf(path, sizeof path, "%s/vars.bin", dir);
+    FILE *vars = fopen(path, "wb");
+    assert(txt && vars);
+    static const uint32_t pc[3] = {0x5124, 0xAED6, 0x440E};
+    static uint8_t slice[TIER1_LEN];
+    for (uint32_t i = 0; i < 3; i++) {
+        assert(trace_write_frame(txt, i, pc[i], i != 1) == 0);
+        memset(slice, (int)i + 1, sizeof slice);
+        assert(fwrite(slice, 1, sizeof slice, vars) == sizeof slice);
+    }
+    fclose(txt);
+    fclose(vars);
+    trace_chip_path(dir, 2, path, sizeof path);
+    FILE *chip = fopen(path, "wb");
+    assert(chip && fseek(chip, CHIP_LEN - 1, SEEK_SET) == 0 && fputc(0, chip) == 0);
+    fclose(chip);
+    trace_chip_path(dir, 1, path, sizeof path);
+    chip = fopen(path, "wb");
+    assert(chip);
+    fclose(chip);
+}
+
+static void test_reads_trace_dir(const char *dir)
+{
+    make_trace_dir(dir);
+
+    Trace t;
+    char err[REFLOG_ERR_LEN];
+    assert(trace_open(&t, dir, err) == 0);
+    assert(t.nframes == 3);
+    assert(trace_settled(&t, 0) && !trace_settled(&t, 1) && trace_settled(&t, 2));
+    assert(!trace_settled(&t, 3));
+
+    static uint8_t got[TIER1_LEN];
+    assert(trace_tier1(&t, 1, got) == 0);
+    assert(got[0] == 2 && got[TIER1_LEN - 1] == 2);
+    assert(trace_tier1(&t, 2, got) == 0);
+    assert(got[0] == 3 && got[TIER1_LEN - 1] == 3);
+    assert(trace_tier1(&t, 3, got) == -1);
+
+    assert(!trace_has_chip(&t, 0) && !trace_has_chip(&t, 1) && trace_has_chip(&t, 2));
+    trace_close(&t);
+
+    char path[600];
+    snprintf(path, sizeof path, "%s/vars.bin", dir);
+    FILE *vars = fopen(path, "ab"); /* one byte too many for three frames */
+    fputc(0, vars);
+    fclose(vars);
+    assert(trace_open(&t, dir, err) == -1);
+    assert(strstr(err, "vars.bin"));
+}
+
+static void test_settled_rule(void)
+{
+    FILE *sym = text("# address name kind\n"
+                     "0000440C MainLoop data\n"
+                     "00004412 TaskGameFlow code\n"
+                     "0000510A RunTaskListMain code\n"
+                     "00005112 RunTaskListVbl code\n"
+                     "00005122 Yield code\n"
+                     "0000512E TaskExit code\n");
+    Settled s;
+    char err[REFLOG_ERR_LEN];
+    assert(settled_load(&s, sym, err) == 0);
+    fclose(sym);
+    assert(settled_pc(&s, 0x440C) && settled_pc(&s, 0x4410));
+    assert(!settled_pc(&s, 0x4412) && !settled_pc(&s, 0x440A));
+    assert(settled_pc(&s, 0x510A) && settled_pc(&s, 0x5118) && settled_pc(&s, 0x512C));
+    assert(!settled_pc(&s, 0x512E) && !settled_pc(&s, 0xAED6));
+
+    sym = text("00005122 Yield code\n0000512E TaskExit code\n");
+    assert(settled_load(&s, sym, err) == -1);
+    assert(strstr(err, "MainLoop"));
+    fclose(sym);
+}
+
+/* argv[1]: an empty directory for the synthetic trace */
+int main(int argc, char **argv)
+{
+    assert(argc == 2);
+    test_reads_trace_dir(argv[1]);
+    test_settled_rule();
+    test_log_round_trip();
+    test_malformed_lines_name_the_line();
+    test_frame_gap_fails();
+    test_adf_hash_mismatch_is_reported();
+    test_sha256_two_block_padding();
+    return 0;
+}

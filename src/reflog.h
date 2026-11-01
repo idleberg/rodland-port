@@ -1,0 +1,105 @@
+/* The input log a reference run is replayed from, and the reference trace
+   parity compares against (spec: port loop and verification harness). */
+#ifndef RODLAND_REFLOG_H
+#define RODLAND_REFLOG_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#define REFLOG_ERR_LEN 160
+
+/* Input log: line-oriented hex text.
+     ADF <sha256>
+     FSUAE <version>
+     REC <name>
+     F <frame> <joy1> <joy0> <ovr> [<key>...]   one per frame, from 0
+     L <frame> <vbls>                           one per DiskIo call */
+
+/* ponytail: fixed cap on key codes per frame, raise it if a log hits it */
+#define INPUT_MAX_KEYS 16
+
+typedef struct {
+    uint8_t joy1, joy0; /* JoyPort1, JoyPort0 */
+    uint8_t ovr;        /* INTREQR VERTB as read at $BD44 */
+    uint8_t nkeys;
+    uint8_t keys[INPUT_MAX_KEYS]; /* raw codes, as the level-2 handler decoded them */
+} InputFrame;
+
+typedef struct {
+    uint32_t frame; /* the frame DiskIo was entered in */
+    uint32_t vbls;  /* VblHandler entries until it returned */
+} InputLoad;
+
+typedef struct {
+    char adf_sha256[65]; /* lowercase hex */
+    char fsuae[64];
+    char rec[256];
+    InputFrame *frames;
+    uint32_t nframes;
+    InputLoad *loads;
+    uint32_t nloads;
+} InputLog;
+
+/* Returns 0, or -1 with the line number and reason in err. On failure the
+   log is left empty. */
+int inputlog_read(FILE *f, InputLog *log, char err[REFLOG_ERR_LEN]);
+int inputlog_write(FILE *f, const InputLog *log);
+void inputlog_free(InputLog *log);
+
+/* 0 if the ADF's SHA-256 is the one in the header, else -1 with both in err. */
+int inputlog_check_adf(const InputLog *log, const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN]);
+
+/* The core reads input only through this. Live input will come behind the
+   same calls. */
+typedef struct {
+    const InputLog *log;
+    uint32_t next_load;
+} InputSource;
+
+/* NULL past the end of the log. */
+const InputFrame *input_frame(const InputSource *src, uint32_t frame);
+/* The next DiskIo call's VBL count, or -1 if the log has no more loads or
+   the next one was logged for a different frame (the replay is out of step). */
+long input_load_vbls(InputSource *src, uint32_t frame);
+
+/* Reference trace, under work/ref/<run>/:
+     trace.txt          <frame> <interrupted pc> <settled>, hex, one per frame from 0
+     vars.bin           tier 1 per frame at a fixed TIER1_LEN stride
+     chip_<frame>.bin   tier 2, full chip, frame in hex */
+#define TIER1_START 0x1F488u
+#define TIER1_END 0x23000u
+#define TIER1_LEN (TIER1_END - TIER1_START)
+#define CHIP_LEN 0x80000u
+
+typedef struct {
+    char dir[512];
+    uint32_t nframes;
+    uint32_t *pc;
+    uint8_t *settled;
+    FILE *vars;
+} Trace;
+
+int trace_write_frame(FILE *txt, uint32_t frame, uint32_t pc, int settled);
+void trace_chip_path(const char *dir, uint32_t frame, char *buf, size_t len);
+
+/* Reads trace.txt and checks vars.bin holds one tier 1 slice per frame.
+   Returns 0, or -1 with the reason in err. */
+int trace_open(Trace *t, const char *dir, char err[REFLOG_ERR_LEN]);
+void trace_close(Trace *t);
+int trace_settled(const Trace *t, uint32_t frame); /* 0 past the end */
+int trace_tier1(Trace *t, uint32_t frame, uint8_t out[TIER1_LEN]); /* 0, or -1 */
+int trace_has_chip(const Trace *t, uint32_t frame); /* a whole CHIP_LEN dump */
+
+/* Settled rule: the interrupted PC is inside Yield, MainLoop or RunTaskList*.
+   A routine's range runs from its symbol to the next symbol's address. */
+typedef struct {
+    uint32_t lo[8], hi[8];
+    int n;
+} Settled;
+
+/* Reads re/symbols.txt. Returns 0, or -1 with the reason in err. */
+int settled_load(Settled *s, FILE *symbols, char err[REFLOG_ERR_LEN]);
+int settled_pc(const Settled *s, uint32_t pc);
+
+#endif

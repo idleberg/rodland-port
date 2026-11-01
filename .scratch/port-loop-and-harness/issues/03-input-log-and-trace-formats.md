@@ -1,6 +1,6 @@
 # Input log and reference trace: readers and writers
 
-Status: ready-for-agent
+Status: resolved
 Blocked by:
 
 Spec: [Port loop and verification harness](../spec.md), § Input log format, § Reference trace format, user stories 10–25. Ticket [05](../../runtime-model/issues/05-reference-emulator-and-log.md), [13](../../runtime-model/issues/13-parity-comparison-granularity.md).
