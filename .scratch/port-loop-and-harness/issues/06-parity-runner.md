@@ -1,6 +1,6 @@
 # Parity runner and frame-0 start
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 04, 05
 
 Spec: [Port loop and verification harness](../spec.md), § Parity runner, § Startup state for parity, user stories 42–54.
