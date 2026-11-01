@@ -1,0 +1,61 @@
+/* The parity compare: one port RAM state against one reference frame, minus
+   the parity mask. Shared by the parity runner and the Musashi tests. Steps
+   nothing. */
+#ifndef RODLAND_PARITY_H
+#define RODLAND_PARITY_H
+
+#include "reflog.h"
+
+/* Exit codes. An untranslated stop is PARITY_DIFF too. */
+enum { PARITY_OK = 0, PARITY_DIFF = 1, PARITY_ERROR = 2 };
+
+/* re/symbols.txt, sorted by address, for naming differences. */
+typedef struct {
+    uint32_t addr;
+    char name[64];
+} Symbol;
+
+typedef struct {
+    Symbol *sym;
+    uint32_t n;
+} Symbols;
+
+int symbols_load(Symbols *s, FILE *symbols, char err[REFLOG_ERR_LEN]);
+void symbols_free(Symbols *s);
+
+/* Sets mask[a] for each chip address the compare skips: +$E..+$111 of every
+   block linked into TaskListMain, TaskListVbl or TaskList3 (heads too), the
+   supervisor stack, and the track buffer [track, track + track_len). Reads
+   the lists from port, a CHIP_LEN image. */
+void parity_mask(const uint8_t *port, uint32_t track, uint32_t track_len, uint8_t mask[CHIP_LEN]);
+
+/* Prints each run of unmasked differences in [start, start + len) as
+   "Symbol+off: expected .. actual ..". port and expected hold that range.
+   Returns the number of differing bytes; with out NULL, only counts. */
+uint32_t parity_diff(FILE *out, const Symbols *syms, const uint8_t *port, const uint8_t *expected,
+                     uint32_t start, uint32_t len, const uint8_t *mask);
+
+/* One reference run's compares and coverage. Zero it, then set the fields
+   above the line. */
+typedef struct {
+    Trace *trace;
+    const Symbols *syms;
+    FILE *out;
+    uint32_t track, track_len; /* 0 length: no track buffer to mask */
+    /* ---- */
+    uint32_t compared, gap, longest_gap;
+    int has_good_chip;
+    uint32_t last_good_chip;
+} Parity;
+
+/* Compares port (CHIP_LEN) against the reference at frame: tier 2 if the
+   trace has that frame's chip dump, else tier 1. Unsettled frames are only
+   counted. Call once per frame, in order. On a difference prints the report
+   and returns PARITY_DIFF; PARITY_ERROR if the trace can't be read. */
+int parity_frame(Parity *p, const uint8_t *port, uint32_t frame);
+
+/* Prints the coverage line, and a warning if an unsettled gap ran above 500
+   frames. Returns status. */
+int parity_finish(Parity *p, int status);
+
+#endif

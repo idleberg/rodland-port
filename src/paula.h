@@ -6,7 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Register offsets from $DFF000; channel n's block is at AUD0 + n * $10. */
+/* Register offsets from $DFF000; channel n's block is at AUD0 + n * $10.
+   ponytail: unprefixed Amiga names, prefix with PAULA_ if they clash with the
+   Musashi glue or another header. */
 #define DMACON 0x096
 #define INTENA 0x09A
 #define INTREQ 0x09C

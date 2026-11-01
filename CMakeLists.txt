@@ -48,3 +48,11 @@ add_executable(test_reflog tests/test_reflog.c)
 target_link_libraries(test_reflog PRIVATE rodland_reflog)
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_reflog_trace)
 add_test(NAME reflog COMMAND test_reflog ${CMAKE_BINARY_DIR}/test_reflog_trace)
+
+add_library(rodland_parity STATIC src/parity.c)
+target_link_libraries(rodland_parity PUBLIC rodland_reflog)
+
+add_executable(test_parity tests/test_parity.c)
+target_link_libraries(test_parity PRIVATE rodland_parity)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_parity_trace)
+add_test(NAME parity COMMAND test_parity ${CMAKE_BINARY_DIR}/test_parity_trace)

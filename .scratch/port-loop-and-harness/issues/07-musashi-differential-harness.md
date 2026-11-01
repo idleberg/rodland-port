@@ -24,3 +24,7 @@ Spec: [Port loop and verification harness](../spec.md), § Musashi differential 
 - Both self-tests pass with `out/main.bin` present, and skip without it.
 - A deliberately wrong `RandomNext` translation fails with a report that names `RandomSeed`.
 - Musashi doesn't appear in any shipping target's link.
+
+## Comments
+
+From 02: `src/paula.h` defines the custom-chip offsets unprefixed (`DMACON`, `INTENA`, `INTREQ`, `AUD0*`, `DMAF_*`). If the Musashi glue or any header it pulls in defines the same names, prefix the sink's with `PAULA_`.
