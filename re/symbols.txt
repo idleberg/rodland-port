@@ -52,6 +52,8 @@
 00004A74 TaskRender code
 00004AA8 TaskCopperSwap code
 00004AE2 FireEdge code
+00004EE4 TaskCodeSum code
+00004F10 CopylockKeyCheck code
 00004F26 HardwareInit code
 00004F56 MemInit code
 00004F6E AllocMemClear code
@@ -157,6 +159,8 @@
 0001F4FE LastKeyCode data
 0001F500 FreeListHigh data
 0001F508 FreeListChip data
+00020538 CopperListOther data
+0002053C CopperList data
 00020548 TaskListMain data
 0002065E TaskListVbl data
 00020774 TaskList3 data

@@ -169,8 +169,9 @@ Source: `.scratch/runtime-model/issues/09-runtime-loader.md`, `.scratch/runtime-
 - Loads only happen in `TaskGameFlow` between screens; VBL tasks and `TickCount` keep running during them.
 - High scores: sector `$6DF` (ADF `$DBE00`), 10 × 16 bytes. `HiScoreLoad` (`$C8E6`) reads it; `HiScoreSave` (`$C872`) **writes** it back.
 - `TaskMusic` adds its code sum to `$149E(a6)` = `BankPtrs[0]`, which `BankLoad` overwrites when bank 0 finishes loading.
-- `$4F10`: adds `(SavedVec60 XOR $51C4631C) + 1` to `BankPtrs[0]`, which is 0 for the real key `$AE3B9CE3` (= `NOT $51C4631C`). The key is also stored at `$3A6A`, the long before `Start`.
-- `$4EE4`: sums `$100`..`$BD04` (`rol.w #1` + `add.w`) into `$10B4(a6)`. Copylock leaves 10 ciphertext bytes changed at `$3E6C`..`$3E75`, inside this range.
+- `CopylockKeyCheck` (`$4F10`): adds `(SavedVec60 XOR $51C4631C) + 1` to `BankPtrs[0]`, which is 0 for the real key `$AE3B9CE3` (= `NOT $51C4631C`). The key is also stored at `$3A6A`, the long before `Start`.
+- `TaskCodeSum` (`$4EE4`): a VBL task (prio 0, spawned by `TaskGameFlow` at `$447C`). It sums `$100`..`$BD04` (`rol.w #1` + `add.w`) one word per `YieldN(3)`, so after about `$5E03` × 3 ≈ 72,000 frames (24 minutes) it adds the 16-bit sum to `CopperList` (`$2053C`, `$10B4(a6)`), then exits through `TaskExit`. On a genuine boot's RAM the sum is 0: master1's `chip_0` gives `$0000`, with the key at `$3A6A` and the 10 Copylock ciphertext bytes at `$3E6C`..`$3E75` inside the range. On the clean `out/main.bin` it is `$3C32`, which would knock the copper list pointer off.
+- `CopperList` / `CopperListOther` (`$10B4` / `$10B0(a6)`): the two copper lists at `Vars+$492` (`$1F91A`) and `Vars+$88` (`$1F510`), set at `$BB26`. `TaskCopperSwap` swaps them every tick and writes `CopperList + 8` to `COP1LC`, which is why `$2053C` alternates between `$1F91A` and `$1F510` at every frame boundary. Readers at `$5576`, `$55A4`, `$C0E8` and `$C17C` edit the list through `CopperList`.
 
 ## Parity runner
 

@@ -31,3 +31,7 @@ Run on 2026-10-31. Static search of `out/main.bin` for `$149E(a6)`, plus a 3000-
 - **Readers of `BankPtrs`:** a bank lookup at `$B404` (masks the index, reads the slot, skips 0) and three `lea $149E(a6),a1` near `BankLoad` (`$B43E`, `$B468`, `$B498`). All treat the slot as a bank pointer.
 
 Decision: **reproduce, don't mask.** The port seeds the derived key at all three places, translates the three sums 1:1, and adds nothing to the parity mask. Starting from the frame-0 dump gives it the ciphertext bytes. The boot-path check's residue mask includes `$3E6C`..`$3E75`. If the checksum window ever mismatches, the parity report names `BankPtrs+0` on that frame.
+
+## Comments
+
+**2026-11-09, correction (port-loop-and-harness ticket 13).** `$10B4(a6)` (`$2053C`) is not a checksum slot. It is `CopperList`, the copper list pointer that `TaskCopperSwap` swaps every tick. The third sum is `TaskCodeSum` (`$4EE4`), a VBL task that adds the sum into `CopperList` once, after about 72,000 frames (one word per `YieldN(3)`). On genuine RAM the sum is 0 (master1 `chip_0`: `$0000`; clean `main.bin`: `$3C32`), so the add changes nothing. The decision still holds: translate all three sums 1:1, add no mask. `TaskCodeSum` needs its 1:1 coroutine translation, and runs shorter than 24 minutes never reach the add.
