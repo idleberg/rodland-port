@@ -1,6 +1,6 @@
 # Re-capture master1 and check coverage
 
-Status: ready-for-human
+Status: done
 Blocked by: 11
 
 Spec: [Port loop and verification harness](../spec.md), user story 51 (coverage line).
@@ -23,5 +23,13 @@ The input log must not change: the rule only affects the trace and which frames 
 
 ## Acceptance
 
-- [ ] The two runs are byte-identical, and the fixture is unchanged.
-- [ ] The settled count is higher than 16, and the new count, the longest unsettled gap and the number of tier 2 dumps are recorded under `## Answer`.
+- [x] The two runs are byte-identical, and the fixture is unchanged.
+- [x] The settled count is higher than 16, and the new count, the longest unsettled gap and the number of tier 2 dumps are recorded under `## Answer`.
+
+## Answer
+
+Re-captured on 2026-11-09 with the ticket 11 rule (`TaskHud` loop settled), last vsync 2621. `diff -r work/ref/master1 work/ref/master1b` says identical, and `input.log` is byte-equal to `tests/fixtures/master1.log`.
+
+- **Settled:** 454/1706 frames (was 16).
+- **Longest unsettled gap:** 421 frames (was 471).
+- **Tier 2 dumps:** 32 (was 13), `chip_0` .. `chip_6A5`.
