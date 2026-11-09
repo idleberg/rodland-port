@@ -278,7 +278,7 @@ int trace_has_chip(const Trace *t, uint32_t frame)
 static int is_settled_routine(const char *name)
 {
     return strcmp(name, "Yield") == 0 || strcmp(name, "MainLoop") == 0 ||
-           strncmp(name, "RunTaskList", 11) == 0;
+           strcmp(name, "TaskHud") == 0 || strncmp(name, "RunTaskList", 11) == 0;
 }
 
 int settled_load(Settled *s, FILE *symbols, char err[REFLOG_ERR_LEN])
@@ -300,7 +300,7 @@ int settled_load(Settled *s, FILE *symbols, char err[REFLOG_ERR_LEN])
             continue;
         if (s->n == (int)(sizeof s->lo / sizeof s->lo[0])) {
             free(addrs);
-            return fail(err, "too many Yield, MainLoop or RunTaskList* symbols");
+            return fail(err, "too many Yield, MainLoop, TaskHud or RunTaskList* symbols");
         }
         s->lo[s->n++] = (uint32_t)a;
         yield |= strcmp(name, "Yield") == 0;

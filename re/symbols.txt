@@ -81,6 +81,16 @@
 00005FBE MapPackFreeStale code
 00005FCE MapPackLoadPending code
 00005FE0 MapPackFree code
+0000AED0 TaskHud code
+0000AF04 HudDrawLevel code
+0000AF82 HudDrawScores code
+0000AF8C HudDrawScore code
+0000AFF8 HudDrawLives code
+0000B002 HudDrawLivesOne code
+0000B070 HudDrawExtras code
+0000B07A HudDrawExtra code
+0000B0F0 HudDrawPaused code
+0000B14C HudDrawCheat code
 0000B19E PlayersInit code
 0000B1EA PlayerInit code
 0000B23E TaskPlayer code

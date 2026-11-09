@@ -63,5 +63,5 @@ One read from the disk by the game. The task that asked for it blocks, but frame
 _Avoid_: disk access, loading screen
 
 **Settled frame**:
-A frame whose VBL interrupted the original while it was idle in the scheduler, not in the middle of a computation. Only settled frames are compared for parity.
+A frame whose VBL interrupted the original between task steps (in the scheduler, or in `TaskHud`'s loop of yields and draw calls), not in the middle of a computation. Only settled frames are compared for parity.
 _Avoid_: stable frame, clean frame

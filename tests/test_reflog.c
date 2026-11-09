@@ -200,6 +200,15 @@ static void test_settled_rule(void)
     assert(settled_pc(&s, 0x510A) && settled_pc(&s, 0x5118) && settled_pc(&s, 0x512C));
     assert(!settled_pc(&s, 0x512E) && !settled_pc(&s, 0xAED6));
 
+    /* TaskHud's loop is only bsr Yield, bsr HudDraw*, bra: every PC in it is between steps */
+    sym = text("0000440C MainLoop data\n00004412 TaskGameFlow code\n"
+               "0000510A RunTaskListMain code\n00005122 Yield code\n0000512E TaskExit code\n"
+               "0000AED0 TaskHud code\n0000AF04 HudDrawLevel code\n");
+    assert(settled_load(&s, sym, err) == 0);
+    fclose(sym);
+    assert(settled_pc(&s, 0xAED0) && settled_pc(&s, 0xAED6) && settled_pc(&s, 0xAF02));
+    assert(!settled_pc(&s, 0xAECE) && !settled_pc(&s, 0xAF04));
+
     sym = text("00005122 Yield code\n0000512E TaskExit code\n");
     assert(settled_load(&s, sym, err) == -1);
     assert(strstr(err, "MainLoop"));

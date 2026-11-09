@@ -93,8 +93,10 @@ int trace_settled(const Trace *t, uint32_t frame); /* 0 past the end */
 int trace_tier1(Trace *t, uint32_t frame, uint8_t out[TIER1_LEN]); /* 0, or -1 */
 int trace_has_chip(const Trace *t, uint32_t frame); /* a whole CHIP_LEN dump */
 
-/* Settled rule: the interrupted PC is inside Yield, MainLoop or RunTaskList*.
-   A routine's range runs from its symbol to the next symbol's address. */
+/* Settled rule: the interrupted PC is inside Yield, MainLoop, RunTaskList* or
+   TaskHud (whose loop is only bsr Yield / bsr HudDraw*, so it is always between
+   steps; TaskHud is optional). A routine's range runs from its symbol to the
+   next symbol's address. */
 typedef struct {
     uint32_t lo[8], hi[8];
     int n;
