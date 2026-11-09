@@ -48,8 +48,8 @@ static void test_supervisor_stack_and_track_buffer_are_masked(void)
     memset(port, 0, sizeof port);
     lists(port, TaskListMain, BLOCK0);
     parity_mask(port, 0x70000, 0x3300, mask);
-    /* $3632(a6) is $22ABA; DemoIndex ends at $229BC */
-    assert(!mask[0x229BB] && mask[0x229BC] && mask[0x22AB9] && !mask[0x22ABA]);
+    /* $3632(a6) is $22ABA; the lowest sp measured in master1 is $22A90 */
+    assert(!mask[0x229BC] && !mask[0x22A8F] && mask[0x22A90] && mask[0x22AB9] && !mask[0x22ABA]);
     assert(!mask[0x6FFFF] && mask[0x70000] && mask[0x732FF] && !mask[0x73300]);
 }
 
@@ -176,7 +176,7 @@ static void test_unsettled_frames_are_counted_not_compared(const char *dir)
     FILE *out = tmpfile();
     Parity p = start(dir, out);
     memset(port, 0, sizeof port);
-    port[0x22A00] = 1; /* supervisor stack: masked in both tiers */
+    port[0x22AA0] = 1; /* supervisor stack: masked in both tiers */
     assert(parity_frame(&p, port, 0) == PARITY_OK);
     port[0x20C28] = 1; /* frame 1 is unsettled */
     assert(parity_frame(&p, port, 1) == PARITY_OK);

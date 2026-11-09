@@ -13,9 +13,10 @@
 #define STACK_LO 0xEu
 #define STACK_HI 0x112u
 
-/* ponytail: the lowest supervisor sp isn't measured yet; this is the end of
-   DemoIndex, the last variable below the stack. Raise it once measured. */
-#define SUPER_SP_LOW 0x229BCu
+/* Lowest supervisor sp, measured in master1 (ticket 09): SUPER_SP_TOP - $2A.
+   No margin: a deeper run shows up as named stack bytes below it, so lower
+   it then. */
+#define SUPER_SP_LOW 0x22A90u
 
 /* VblRegSave, $1458(a6): VblHandler saves the interrupted d0-a5 there. The
    port has no registers to save. */

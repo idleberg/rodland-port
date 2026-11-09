@@ -62,7 +62,7 @@ Recorded and captured on 2026-11-09 (`master1`, `master1b`). `diff -r` says the 
 
 **Coverage.** 1706 frames (`$0`..`$6A9`), 16 settled, longest unsettled gap 471 frames (below the 500 warning). 19 `L` lines, 4 frames with key codes, no overrun bits, 13 tier 2 dumps (`chip_0` .. `chip_674`). So parity can compare only 16/1706 frames on this run.
 
-**Lowest supervisor `sp` (ticket 06): `$22A90`**, which is `SUPER_SP_TOP - $2A` (`$3608(a6)`). Taken as the lowest non-zero byte between `DemoIndex`'s end (`$229BC`) and `$22ABA`. Everything below it stays zero in every tier 1 slice and in every tier 2 dump. The floor is already there at frame 0 and never goes lower; the lowest byte that changes after frame 0 is `$22AA0`. `SUPER_SP_LOW` in `src/parity.c` still holds the placeholder `$229BC`.
+**Lowest supervisor `sp` (ticket 06): `$22A90`**, which is `SUPER_SP_TOP - $2A` (`$3608(a6)`). Taken as the lowest non-zero byte between `DemoIndex`'s end (`$229BC`) and `$22ABA`. Everything below it stays zero in every tier 1 slice and in every tier 2 dump. The floor is already there at frame 0 and never goes lower; the lowest byte that changes after frame 0 is `$22AA0`. `SUPER_SP_LOW` in `src/parity.c` was set from this in ticket 10.
 
 **Copy-protection window (ticket 12).**
 - `BankPtrs[0]` (`$20926`) is 0 in every frame `$0`..`$50` and becomes the heap pointer `$0003C580` at frame `$51` (81), right after the `L 50` load. It holds that value to the end. No frame boundary in the window shows a non-zero checksum: either `TaskMusic`'s add comes to 0, or it doesn't run at a `$BD08` hit before the load. Tier 2 shows the same thing: `chip_0` has 0, `chip_1D5` has the pointer.

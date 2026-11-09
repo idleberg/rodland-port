@@ -191,5 +191,5 @@ Known limit: a frame-0 dump taken mid-computation (unsettled) has stale `+$E` fo
 - Track buffer: masked from when `DiskTrackBuf` (`$1562(a6)`) is first seen non-zero at a compare, until `AllocHook` sees `AllocMem` hand out a block that overlaps it. `DiskMotorOff` (`$E8D8`) frees it and clears the pointer, leaving its MFM behind. A new `DiskRead` allocation re-arms it at the next compare.
 - `VblRegSave` (`$208E0`..`$20917`): always masked, in `parity_mask`.
 - Slow RAM: `slow_first.bin` and `slow_last.bin` in the reference dir must be equal when present; otherwise it's a harness error (exit 2).
-- Lowest supervisor `sp`: **still to measure** from a reference dump (ticket 09). Until then `SUPER_SP_LOW` in `parity.c` stays the `DemoIndex` end placeholder.
+- Lowest supervisor `sp`: `$22A90` (`$3608(a6)`), measured in master1 (ticket 09). `SUPER_SP_LOW` in `parity.c` masks `$22A90`..`$22AB9` with no margin; if a later run goes deeper, parity names stack bytes below `$22A90`, and that's the signal to lower it.
 - Boot-path check (`parity --boot <refdir>`): residue so far is `$3E6C`..`$3E75`. `CoreBoot` stops at `Start` (`$3A6E`) until the boot path is translated.

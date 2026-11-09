@@ -13,7 +13,7 @@ Spec: [Port loop and verification harness](../spec.md), § Parity runner, § Sta
 - **`VblRegSave` mask:** `$208E0`..`$20917`, always. `VblHandler` saves the interrupted task's `d0`-`a5` there, inside tier 1, and the port has no registers to save (found in ticket 05, see `re/notes.md`).
 - **Slow RAM:** check that the first and last slow RAM dumps are equal, and fail loudly if they aren't.
 - **Boot-path check:** a mode that boots from the ADF to the first `VblHandler` entry and compares the result with `chip_0.bin` minus a residue mask that starts with `$3E6C`..`$3E75`. It's expected to stop as untranslated for now.
-- **Lowest supervisor `sp`:** measure it from a reference dump when one exists. Until then the ticket 04 placeholder stays, and the measurement is flagged as still to do.
+- **Lowest supervisor `sp`:** measure it from a reference dump when one exists. Measured as `$22A90` in master1 (ticket 09) and set in ticket 10.
 
 ## Acceptance
 

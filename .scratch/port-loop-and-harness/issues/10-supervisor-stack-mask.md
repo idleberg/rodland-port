@@ -1,6 +1,6 @@
 # Set the supervisor stack mask from master1
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 
 
 Spec: [Port loop and verification harness](../spec.md), § Parity runner (mask). Measured in ticket [09](09-record-master-run.md).
@@ -13,7 +13,7 @@ If a later run goes deeper, parity reports the stack bytes below `$22A90` by nam
 
 ## Acceptance
 
-- [ ] The mask covers `$22A90`..`$22AB9` and not `$22A8F`; a unit test checks both edges.
-- [ ] Nothing between `DemoIndex`'s end and `$22A90` is masked any more.
-- [ ] `re/notes.md` (§ Parity runner) and ticket 06's wording no longer say the value is still to measure.
-- [ ] `mise run test` passes.
+- [x] The mask covers `$22A90`..`$22AB9` and not `$22A8F`; a unit test checks both edges.
+- [x] Nothing between `DemoIndex`'s end and `$22A90` is masked any more.
+- [x] `re/notes.md` (§ Parity runner) and ticket 06's wording no longer say the value is still to measure.
+- [x] `mise run test` passes.
