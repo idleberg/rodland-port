@@ -7,3 +7,6 @@ out/
 work/
 build/
 mise.local.toml
+
+# Input log fixtures hold no game bytes; overrides a global *.log ignore
+!tests/fixtures/*.log
