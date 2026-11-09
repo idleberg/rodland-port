@@ -334,7 +334,7 @@ int main(int argc, char **argv)
     p.fsuae = getenv("FSUAE") ? getenv("FSUAE") : "fs-uae";
     fsuae_version(p.fsuae);
     char rec[PATH_MAX], adf[PATH_MAX], dir[PATH_LEN], path[PATH_LEN + 32];
-    const char *adf_path = getenv("ADF") ? getenv("ADF") : "fixtures/Rodland (1991)(Sales Curve)[cr CSL].adf";
+    const char *adf_path = getenv("ADF") ? getenv("ADF") : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf";
     if (!realpath(argv[1], rec))
         die("can't open %s", argv[1]);
     if (!realpath(adf_path, adf))

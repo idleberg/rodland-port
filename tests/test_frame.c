@@ -241,7 +241,7 @@ int main(int argc, char **argv)
     test_pause_freezes_tick();
     test_disk_io_runs_logged_vbls();
     test_overrun_sets_frame_skip();
-    test_fixture_disk(argc > 1 ? argv[1] : "fixtures/Rodland (1991)(Sales Curve)[cr CSL].adf");
+    test_fixture_disk(argc > 1 ? argv[1] : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf");
     test_untranslated_stops(); /* a stop is final until a reseed */
     test_dump_task_resumes_in_wait_ticks();
     puts("ok");

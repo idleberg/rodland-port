@@ -1,12 +1,12 @@
 # Rodland (Amiga) → native C/SDL3 port: plan
 
 ## Context
-The goal is a native macOS/Windows build of Rodland, reimplemented in C from the reversed 68000 code, using data read from the user's own ADF (`fixtures/Rodland (1991)(Sales Curve)[cr CSL].adf`). Vocabulary is in [GLOSSARY.md](GLOSSARY.md) and the hard-to-reverse decisions are in [docs/adr/](docs/adr/):
+The goal is a native macOS/Windows build of Rodland, reimplemented in C from the reversed 68000 code, using data read from the user's own ADF (`rom/Rodland (1991)(Sales Curve)[cr CSL].adf`). Vocabulary is in [GLOSSARY.md](GLOSSARY.md) and the hard-to-reverse decisions are in [docs/adr/](docs/adr/):
 
 | ADR | Decision |
 |---|---|
 | 0001 | Parity with the original first. Changes beyond it only afterwards, behind a flag. |
-| 0002 | No game bytes in the repo. They live in the gitignored `fixtures/`, `out/` and `work/`. |
+| 0002 | No game bytes in the repo. They live in the gitignored `rom/`, `out/` and `work/`. |
 | 0003 | Game state lives in a flat 512 KB emulated RAM array at the original addresses. |
 | 0004 | Drawing goes through a minimal display hardware model: bitplanes, the blitter modes used, sprites, copper palette changes. |
 | 0005 | Per-routine differential tests on Musashi (test harness only). FS-UAE replay is the end-to-end check. |
