@@ -1,6 +1,6 @@
 # The frame model accounts for the original's CPU time between loads
 
-Status: ready-for-agent
+Status: done
 Blocked by: 
 
 Spec: [Port routines until parity covers master1](../spec.md). Blocks 02.
@@ -35,7 +35,16 @@ Chosen over a CPU cost model (a lot of work, approximate) and an ADR-0008-style 
 
 ## Acceptance
 
-- [ ] The decision recorded as an ADR.
-- [ ] `tools/oracle.c` against `work/ref/master1` compares clean through `$46E`.
-- [ ] Parity's first difference or stop for master1 is at or after `$46E` (ticket 02's acceptance).
-- [ ] `mise run test` passes.
+- [x] The decision recorded as an ADR.
+- [ ] `tools/oracle.c` against `work/ref/master1` compares clean through `$46E`. Moved to 08: the CPU-time drift is closed, and what's left at `$452` and `$458` is freed track buffer MFM.
+- [ ] Parity's first difference or stop for master1 is at or after `$46E` (ticket 02's acceptance). Moved to 08, for the same reason.
+- [x] `mise run test` passes.
+
+## Comments
+
+Done as ADR 0009. Sync points are addresses in `TaskGameFlow`'s callers, not routine entries: the fades and `BlitQueueWait` branch back to their own entry each step, and the `$34F8` clear at `$D302` comes before `jsr WaitTicksAbortable`. The set is `$4684`, `$BA5A`, `$D542`, `$4E18`, `$48F4` and `$BC68`, picked by capturing 22 candidates and dropping each in turn in the oracle. Each one is explained in `re/notes.md` (Sync points between loads).
+
+- Log: master1 was re-captured and the fixture updated. It has 21 `S` lines, and `L 213 0 2D` became `L 213 0`, because a load's `busy` is now 0 when a sync point comes before its settled frame (`$4684` in `$23D`). Trace, vars and dumps are unchanged.
+- Oracle: it matches master1's tier 1 at every settled frame through `$46E`, and its dumps through `$28A`. At `$452` and `$458` only freed track buffer MFM is left (ticket 08).
+- Parity: the first difference is `$452` tier 2 (last good tier 2 frame `$28A`), the same MFM. Before this ticket it was `$1CC`.
+- Capture: FS-UAE's replay went wrong from frame 2 with ten sync breakpoints on top of capture's four. Each set of five or six tried replayed exactly.

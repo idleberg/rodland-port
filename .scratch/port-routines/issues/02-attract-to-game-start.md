@@ -1,6 +1,6 @@
 # Parity covers master1's attract and menu frames
 
-Status: ready-for-agent
+Status: done
 Blocked by: 07, 08
 
 Spec: [Port routines until parity covers master1](../spec.md).
@@ -11,7 +11,7 @@ Run the loop until every settled frame before `$46E` (where `InGame` is first se
 
 ## Acceptance
 
-- [ ] Parity's first difference or stop is at or after frame `$46E`. Blocked by 07: against master1 it stops at `$1CC`; against the oracle's own run it stops at `$46A`.
+- [x] Parity's first difference or stop is at or after frame `$46E`. Reached with 07's sync points and 08's residue mask.
 - [x] Every translated routine has a Musashi differential test, and `mise run test` passes.
 - [x] `## Comments` lists each routine in order, with the parity stop after it.
 
@@ -24,3 +24,4 @@ Run the loop until every settled frame before `$46E` (where `InGame` is first se
 - The title song: notes (`VoiceNoteOn`), `ChannelAlloc`, `ChannelStop`, `VoiceUpdate`'s period and volume, commands `$80` loop, `$8F`/`$90` release, `$91` transpose, `$92` tempo, `$93` instrument. The `INTREQ` ack in `ChannelAlloc` is a no-op seam, like `IntsOff`'s `INTENA`: parity now stops at frame $1F2, `untranslated: TaskPlayer join at $B260`.
 - `TaskPlayer`'s join, `PlayerGame` ($B266), `PlayerLife` up to `InGame`: parity now stops at frame $46A, `untranslated: routine at $BF24` (`TaskRender` in game), coverage 184/1137 frames compared. Against `work/ref/master1` it stops at `$1CC` (ticket 07).
 - Tests (`tests/test_routines.c`): `HiScoreInit`, `HiScoreNew`, `TaskLoading` from master1's `$458` (animation loop, sprite draws, exit), `BankFreeUnused` freeing bank 2, the title song's notes, `TaskPlayer`'s join, `Attract` from `$105`, and `GameFlowMain` ($44AE) from frame 0 to `InGame` (story picture with fire held across pages, level 0's setup). The flow tests run both schedulers (`RunTaskListVbl`/`Main` on Musashi and in the port) with `TaskRender` and `TaskCopperSwap`. Each was checked by breaking the translation on purpose. Branches that don't run before `InGame` stop as untranslated, including `SpriteDraw`'s top clip and extra-word paths.
+- With 07 (sync points) and 08 (residue mask), no new translation was needed. Against `work/ref/master1`, parity now stops at frame $46E, `untranslated: routine at $BF24` (`TaskRender` in game), coverage 107/1706 frames compared. The port's "didn't settle in 64 passes" lines are `TaskHud`'s endless redraw loop (ADR 0008), not a difference.
