@@ -116,7 +116,7 @@ add_custom_command(OUTPUT ${MUSASHI_GEN}/m68kops.c ${MUSASHI_GEN}/m68kops.h
   COMMAND m68kmake ${MUSASHI_GEN} ${musashi_SOURCE_DIR}/m68k_in.c
   DEPENDS m68kmake ${musashi_SOURCE_DIR}/m68k_in.c)
 add_library(musashi STATIC ${musashi_SOURCE_DIR}/m68kcpu.c ${MUSASHI_GEN}/m68kops.c
-  ${musashi_SOURCE_DIR}/softfloat/softfloat.c)
+  ${musashi_SOURCE_DIR}/m68kdasm.c ${musashi_SOURCE_DIR}/softfloat/softfloat.c)
 target_include_directories(musashi SYSTEM PUBLIC ${musashi_SOURCE_DIR} ${MUSASHI_GEN})
 # Musashi's own warnings aren't ours to fix
 if(MSVC)
@@ -127,6 +127,13 @@ else()
   target_compile_options(musashi PRIVATE -w)
   target_link_libraries(musashi PUBLIC m)
 endif()
+
+# RE tools on Musashi, never shipped: the original under the port's frame
+# model (what it runs, and whether parity is reachable), and a disassembler.
+add_executable(oracle tools/oracle.c)
+target_link_libraries(oracle PRIVATE rodland_parity rodland_core musashi)
+add_executable(dis68k tools/dis68k.c)
+target_link_libraries(dis68k PRIVATE musashi)
 
 add_library(rodland_diff STATIC tests/diff.c)
 target_include_directories(rodland_diff PUBLIC tests)

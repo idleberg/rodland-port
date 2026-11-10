@@ -1,0 +1,288 @@
+/* oracle <log> <refdir> <last frame> [<pcs out>]: runs the original game on
+   Musashi from <refdir>/chip_0.bin under the port's frame model, to frame
+   <last frame> (hex), and compares it with every chip_<frame>.bin on the way
+   like parity does. It answers two questions before translating: what the
+   original executes in those frames (<pcs out>: one executed address a line,
+   hex), and whether a correct translation could reach parity at all, or the
+   harness's timing has to change first.
+
+   The port's frame model: a frame is the keyboard events, VblHandler (IRQ 3,
+   to its rte), then main-list passes ($440C) until two in a row yield at the
+   same sites, at most 64. The VBL only comes between steps, or inside
+   DiskIo. The seams are the port's: DiskIo copies sectors from the ADF and
+   runs input_load_vbls frames, ReadJoysticks writes the logged bytes, $BD44
+   reads the logged overrun, blits go through the port's blitter model.
+
+   Run from the repo root (symbols from re/symbols.txt), the ADF from $ADF,
+   else the fixture path. Exit 0 if every compare matched. Never shipped. */
+#include "blit.h"
+#include "m68k.h"
+#include "parity.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MEM 0x80000u
+#define ADF_LEN 901120u
+#define TRACK_LEN 0x3300u
+#define MAIN_LOOP 0x440Cu
+#define YIELD 0x5122u
+#define DISK_IO 0xE934u
+#define READ_JOYSTICKS 0xB828u
+#define MAX_PASSES 64
+/* An address Musashi reads as bra.s *: where the CPU waits out a load. */
+#define PARK 0xF00100u
+
+static uint8_t Mem[MEM], Ref[MEM], Mask[MEM], Ran[MEM];
+static uint8_t Adf[ADF_LEN];
+static Blitter Blit;
+static int Intena = 0xC020, Vertb;
+static const InputFrame *Cur;
+static InputSource Src;
+static uint32_t Frame;
+static uint64_t Sites;
+
+static uint32_t reg(m68k_register_t r) { return m68k_get_reg(NULL, r); }
+
+static void die(const char *what, unsigned addr)
+{
+    fprintf(stderr, "oracle: frame %X: %s $%06X at pc $%X\n", (unsigned)Frame, what, addr, reg(M68K_REG_PPC));
+    exit(2);
+}
+
+static void irq(void) { m68k_set_irq(Vertb && (Intena & 0x4000) && (Intena & 0x20) ? 3 : 0); }
+
+static unsigned Read(unsigned a, unsigned n)
+{
+    if (a >= PARK && a < PARK + 4)
+        return n == 2 ? 0x60FE : 0x60FE60FE;
+    if (a + n <= MEM) {
+        unsigned v = 0;
+        for (unsigned i = 0; i < n; i++)
+            v = v << 8 | Mem[a + i];
+        return v;
+    }
+    if ((a & ~1u) == 0xDFF002) /* DMACONR: BBUSY clear, blits are instant */
+        return 0;
+    if ((a & ~1u) == 0xDFF01E) /* INTREQR at $BD44 */
+        return Cur && Cur->ovr ? 0x20 : 0;
+    die("read", a);
+    return 0;
+}
+
+/* Custom registers: the blitter, INTENA and INTREQ; the rest (copper,
+   colours, audio) are taken and dropped. CIA writes are dropped too. */
+static void Write(unsigned a, unsigned v, unsigned n)
+{
+    if (a + n <= MEM) {
+        for (unsigned i = n; i--; v >>= 8)
+            Mem[a + i] = (uint8_t)v;
+        return;
+    }
+    if ((a & 0xFFF000u) == 0xDFF000u && n >= 2) {
+        for (unsigned i = 0; i < n; i += 2) {
+            uint16_t r = (uint16_t)((a + i) & 0xFFE), w = (uint16_t)(v >> (8 * (n - 2 - i)));
+            if (blit_write(&Blit, Mem, r, w))
+                continue;
+            if (r == 0x09A)
+                Intena = w & 0x8000 ? Intena | (w & 0x7FFF) : Intena & ~w;
+            else if (r == 0x09C && !(w & 0x8000) && (w & 0x20))
+                Vertb = 0;
+            irq();
+        }
+        return;
+    }
+    if ((a & 0xFFE000u) == 0xBFC000u)
+        return;
+    die("write", a);
+}
+
+unsigned int m68k_read_memory_8(unsigned int a) { return Read(a, 1); }
+unsigned int m68k_read_memory_16(unsigned int a) { return Read(a, 2); }
+unsigned int m68k_read_memory_32(unsigned int a) { return Read(a, 4); }
+void m68k_write_memory_8(unsigned int a, unsigned int v) { Write(a, v, 1); }
+void m68k_write_memory_16(unsigned int a, unsigned int v) { Write(a, v, 2); }
+void m68k_write_memory_32(unsigned int a, unsigned int v) { Write(a, v, 4); }
+
+static void rts(void)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    m68k_set_reg(M68K_REG_PC, Read(sp, 4));
+    m68k_set_reg(M68K_REG_A7, sp + 4);
+}
+
+static void step(uint32_t *budget)
+{
+    uint32_t pc = reg(M68K_REG_PC);
+    if (pc < MEM)
+        Ran[pc] = 1;
+    if (!--*budget)
+        die("no end in sight", pc);
+    m68k_execute(1); /* any count below an instruction's cycles runs exactly one */
+}
+
+/* Returns the number of differing bytes, after printing them. */
+static uint32_t compare(const char *refdir, const Symbols *syms)
+{
+    char path[600];
+    trace_chip_path(refdir, Frame, path, sizeof path);
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    size_t got = fread(Ref, 1, MEM, f);
+    fclose(f);
+    if (got != MEM)
+        return 0;
+    /* ponytail: the track buffer is masked while DiskTrackBuf points at it;
+       the runner's freed-buffer rule (runner.c) isn't copied here */
+    uint32_t track = Read(0x209EA, 4);
+    parity_mask(Mem, track, track ? TRACK_LEN : 0, Mask);
+    printf("frame %X: compare with chip_%X.bin\n", (unsigned)Frame, (unsigned)Frame);
+    uint32_t n = parity_diff(stdout, syms, Mem, Ref, 0, MEM, Mask);
+    printf("frame %X: %u bytes differ\n", (unsigned)Frame, (unsigned)n);
+    return n;
+}
+
+/* The port's VblFrame: key events, then VblHandler to its rte. */
+static void vbl(void)
+{
+    Cur = input_frame(&Src, Frame);
+    for (int i = 0; Cur && i < Cur->nkeys; i++) { /* KeyboardInt from $B908 on */
+        uint8_t code = Cur->keys[i];
+        int16_t key = (int8_t)code;
+        Write(0x1F4FE, (uint16_t)key, 2); /* LastKeyCode */
+        uint32_t at = 0x1F4E2u + (uint32_t)((key & 0x7F) >> 3); /* KeyMatrix */
+        uint8_t bit = (uint8_t)(1 << (key & 7));
+        Mem[at] = code & 0x80 ? Mem[at] & ~bit : Mem[at] | bit;
+    }
+    uint32_t pc0 = reg(M68K_REG_PC), sp0 = reg(M68K_REG_A7), budget = 5000000;
+    Vertb = 1;
+    irq();
+    for (int taken = 0;;) {
+        uint32_t pc = reg(M68K_REG_PC);
+        taken |= !Vertb; /* acked: the handler is running */
+        if (taken && pc == pc0 && reg(M68K_REG_A7) == sp0)
+            break;
+        if (pc == READ_JOYSTICKS) {
+            Write(0x1F4FA, Cur ? Cur->joy1 : 0, 2);
+            Write(0x1F4FC, Cur ? Cur->joy0 : 0, 2);
+            rts();
+            continue;
+        }
+        step(&budget);
+    }
+    Frame++;
+}
+
+/* The port's DiskIo, then its VBLs. */
+static void disk_io(void)
+{
+    uint32_t sector = reg(M68K_REG_D1) & 0xFFFF, count = reg(M68K_REG_D2) & 0xFFFF;
+    uint32_t flags = reg(M68K_REG_D3) & 0xFFFF, dest = reg(M68K_REG_A0), bad = !count || sector + count > 0x6E0;
+    long vbls = input_load_vbls(&Src, Frame - 1);
+    printf("frame %X: DiskIo sector %X count %X to $%X flags %X: %ld VBLs\n", (unsigned)(Frame - 1),
+           (unsigned)sector, (unsigned)count, (unsigned)dest, (unsigned)flags, vbls);
+    if (vbls < 0) {
+        printf("frame %X: no DiskIo load logged for this frame or later\n", (unsigned)(Frame - 1));
+        exit(1);
+    }
+    if (!bad) {
+        if ((flags & 0xFF) != 1)
+            for (uint32_t i = 0; i < count * 512; i++)
+                Mem[(dest + i) & (MEM - 1)] = Adf[sector * 512 + i];
+        Write(0x1F4F2, (sector + count - 1) / 11, 2); /* DiskHeadPos */
+    }
+    m68k_set_reg(M68K_REG_D0, bad ? 0x1E : 0);
+    rts();
+    while (vbls--)
+        vbl();
+}
+
+/* One main-list pass, from $440C back to it. */
+static void pass(void)
+{
+    uint32_t budget = 20000000;
+    step(&budget);
+    for (uint32_t pc; (pc = reg(M68K_REG_PC)) != MAIN_LOOP;) {
+        if (pc == YIELD) {
+            uint32_t a5 = reg(M68K_REG_A5);
+            if (a5 != 0x20548 && a5 != 0x2065E && a5 != 0x20774) /* a task's, not the dispatcher's */
+                Sites = (Sites ^ Read(reg(M68K_REG_A7), 4) ^ a5) * 0x100000001B3u;
+        }
+        if (pc == DISK_IO) {
+            disk_io();
+            continue;
+        }
+        step(&budget);
+    }
+}
+
+static void read_file(const char *path, uint8_t *to, size_t len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f || fread(to, 1, len, f) != len) {
+        fprintf(stderr, "oracle: can't read %s\n", path);
+        exit(2);
+    }
+    fclose(f);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 4 || argc > 5) {
+        fputs("usage: oracle <log> <refdir> <last frame> [<pcs out>]\n", stderr);
+        return 2;
+    }
+    char err[REFLOG_ERR_LEN], path[600];
+    static InputLog log;
+    static Symbols syms;
+    FILE *f = fopen(argv[1], "r");
+    if (!f || inputlog_read(f, &log, err)) {
+        fprintf(stderr, "oracle: %s: %s\n", argv[1], f ? err : "can't open");
+        return 2;
+    }
+    fclose(f);
+    if (!(f = fopen("re/symbols.txt", "r")) || symbols_load(&syms, f, err)) {
+        fputs("oracle: can't load re/symbols.txt (run from the repo root)\n", stderr);
+        return 2;
+    }
+    fclose(f);
+    read_file(getenv("ADF") ? getenv("ADF") : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf", Adf, ADF_LEN);
+    trace_chip_path(argv[2], 0, path, sizeof path);
+    read_file(path, Mem, MEM);
+    Src = (InputSource){&log, 0};
+    uint32_t last = (uint32_t)strtoul(argv[3], NULL, 16), differ = 0;
+
+    m68k_init();
+    m68k_set_cpu_type(M68K_CPU_TYPE_68000);
+    m68k_pulse_reset();
+    /* chip_0 is taken at VblHandler entry with every main task parked at a
+       yield (or with the stale sp a mid-draw TaskHud leaves), so the main
+       loop starts afresh, in supervisor mode on MainInit's stack. */
+    m68k_set_reg(M68K_REG_SR, 0x2000);
+    m68k_set_reg(M68K_REG_A7, SUPER_SP_TOP);
+    m68k_set_reg(M68K_REG_A6, 0x1F488); /* Vars */
+    m68k_set_reg(M68K_REG_PC, MAIN_LOOP);
+    while (Frame <= last) {
+        differ += compare(argv[2], &syms) != 0;
+        vbl();
+        uint64_t prev = 0;
+        for (int p = 1; p <= MAX_PASSES; p++) {
+            Sites = 0;
+            pass();
+            if (p > 1 && Sites == prev)
+                break;
+            prev = Sites;
+        }
+    }
+    if (argc == 5) {
+        if (!(f = fopen(argv[4], "w")))
+            return 2;
+        for (uint32_t a = 0; a < MEM; a++)
+            if (Ran[a])
+                fprintf(f, "%X\n", (unsigned)a);
+        fclose(f);
+    }
+    return differ ? 1 : 0;
+}

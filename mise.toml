@@ -47,3 +47,13 @@ run = "tail -c +257 work/ref_c0.bin | head -c $(wc -c < out/main.bin) | cmp - ou
 description = "Replay a recording: capture [--late] <rec> <run> <last vsync> writes work/ref/<run>/"
 depends = ["build"]
 run = "build/rodland-capture"
+
+[tasks.oracle]
+description = "Run the original on Musashi under the port's frame model: oracle <log> <refdir> <last frame> [<pcs out>]"
+depends = ["build"]
+run = "build/oracle"
+
+[tasks.dis]
+description = "Disassemble: dis <file> <load addr> <start> <end> [<pcs>], e.g. out/main.bin 100 4A74 4AA8"
+depends = ["build"]
+run = "build/dis68k"

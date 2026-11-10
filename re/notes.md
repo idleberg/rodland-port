@@ -193,7 +193,7 @@ Known limit: a frame-0 dump taken mid-computation (unsettled) has stale `+$E` fo
 
 The port does no CPU time: `Unpack`, the bank setup after a load (`FrameInit`'s masks, `MirrorPlane`) and `TaskHud`'s text are instant. In master1 those keep the main list busy for many frames: the first load is entered in frame 3 where the port gets there in frame 2, and frames `$EF`..`$104` are all spent in `Unpack` and `MirrorPlane` after the fifth load. So `DiskIo` stands in for that time too (`input_load_vbls`): entered early, it first runs VBLs up to the logged entry frame, then the logged `vbls`, then `busy`, the VBLs from the return to the next settled frame (capture derives it from the settled flags, `capture_busy`). The loading task's work then happens at once, just before the settled frame the reference compares.
 
-Checked with a Musashi run of the original from `chip_0` under the port's frame model (VBL only between steps or inside `DiskIo`, up to 64 main passes): it reached `chip_105` with no unmasked difference once both rules were in.
+Checked with `tools/oracle.c` (`mise run oracle`), a Musashi run of the original from `chip_0` under the port's frame model (VBL only between steps or inside `DiskIo`, up to 64 main passes): it reached `chip_105` with no unmasked difference once both rules were in.
 
 ### Masks and checks the runner adds
 
