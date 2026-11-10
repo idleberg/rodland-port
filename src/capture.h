@@ -39,9 +39,11 @@ int capture_hit(Capture *c, uint32_t pc, uint8_t joy1, uint8_t joy0);
 int capture_key(Capture *c, uint8_t code); /* decoded at $B908 */
 void capture_overrun(Capture *c, int vertb); /* INTREQR VERTB as $BD44 read it */
 int capture_load(Capture *c, uint32_t frame, uint32_t vbls); /* a DiskIo call */
+int capture_sync(Capture *c, uint32_t frame, uint32_t addr); /* a sync point reached */
 
 /* Sets each load's busy count (see reflog.h) from the settled flags, one
-   per log->nframes. */
+   per log->nframes: 0 when another load or a sync point comes before the
+   settled frame. */
 void capture_busy(const uint8_t *settled, InputLog *log);
 
 /* Marks the frames that get a tier 2 dump: frame 0 (settled or not), the first settled frame

@@ -97,12 +97,24 @@ int capture_load(Capture *c, uint32_t frame, uint32_t vbls)
     return 0;
 }
 
+int capture_sync(Capture *c, uint32_t frame, uint32_t addr)
+{
+    if (reflog_grow(&c->log.syncs, c->log.nsyncs, sizeof *c->log.syncs))
+        return -1;
+    c->log.syncs[c->log.nsyncs++] = (InputSync){frame, addr};
+    return 0;
+}
+
 void capture_busy(const uint8_t *settled, InputLog *log)
 {
     for (uint32_t i = 0; i < log->nloads; i++) {
         InputLoad *ld = &log->loads[i];
         uint32_t from = ld->frame + ld->vbls + 1, at = from;
         uint32_t end = i + 1 < log->nloads ? log->loads[i + 1].frame : log->nframes;
+        /* a sync point reached first does the waiting (ADR 0009) */
+        for (uint32_t s = 0; s < log->nsyncs; s++)
+            if (log->syncs[s].frame >= from && log->syncs[s].frame < end)
+                end = log->syncs[s].frame;
         while (at < end && at < log->nframes && !settled[at])
             at++;
         /* a load entered before the main list settles waits out the gap

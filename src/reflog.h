@@ -15,10 +15,14 @@
      REC <name>
      F <frame> <joy1> <joy0> <ovr> [<key>...]   one per frame, from 0
      L <frame> <vbls> [<busy>]                  one per DiskIo call
+     S <frame> <addr>                           one per sync point reached
 
    busy: the VBLs after the load's return during which the original's main
    list was still computing (Unpack, bank setup), up to its next settled
-   frame. 0 (and left out) when another load comes first. */
+   frame. 0 (and left out) when another load or a sync point comes first.
+
+   S: the frame the main list reached a sync point in (ADR 0009), in order.
+   A log with no S lines has no syncs. */
 
 /* ponytail: fixed cap on key codes per frame, raise it if a log hits it */
 #define INPUT_MAX_KEYS 16
@@ -37,6 +41,17 @@ typedef struct {
 } InputLoad;
 
 typedef struct {
+    uint32_t frame; /* the frame the main list reached addr in */
+    uint32_t addr;  /* one of SyncPoints */
+} InputSync;
+
+/* The sync points: addresses in TaskGameFlow's code just after a stretch of
+   CPU time the port doesn't model, each reached once per pass through it
+   (ADR 0009). Capture breaks on them; the core and the oracle wait there. */
+extern const uint32_t SyncPoints[];
+extern const int NSyncPoints;
+
+typedef struct {
     char adf_sha256[65]; /* lowercase hex */
     char fsuae[64];
     char rec[256];
@@ -44,6 +59,8 @@ typedef struct {
     uint32_t nframes;
     InputLoad *loads;
     uint32_t nloads;
+    InputSync *syncs;
+    uint32_t nsyncs;
 } InputLog;
 
 /* Returns 0, or -1 with the line number and reason in err. On failure the
@@ -60,6 +77,7 @@ int inputlog_check_adf(const InputLog *log, const uint8_t *adf, size_t len, char
 typedef struct {
     const InputLog *log;
     uint32_t next_load;
+    uint32_t next_sync;
 } InputSource;
 
 /* NULL past the end of the log. */
@@ -69,6 +87,11 @@ const InputFrame *input_frame(const InputSource *src, uint32_t frame);
    then the load's vbls and busy. -1 if the log has no more loads or the next
    one was logged for an earlier frame (the replay is out of step). */
 long input_load_vbls(InputSource *src, uint32_t frame);
+/* The VBLs the main list, reaching sync point addr in frame, runs before
+   going on: up to the logged frame. 0 if the log has no syncs at all; -1 if
+   the next logged sync is another point's, an earlier frame's, or there's
+   none left (out of step). */
+long input_sync_vbls(InputSource *src, uint32_t frame, uint32_t addr);
 
 /* Reference trace, under work/ref/<run>/:
      trace.txt          <frame> <interrupted pc> <settled>, hex, one per frame from 0

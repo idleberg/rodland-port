@@ -125,6 +125,17 @@ int inputlog_read(FILE *f, InputLog *log, char err[REFLOG_ERR_LEN])
                 why = "out of memory";
             else
                 log->loads[log->nloads++] = (InputLoad){frame, vbls, busy};
+        } else if (strcmp(line, "S") == 0) {
+            char *a = rest ? strtok(rest, " ") : NULL, *b = a ? strtok(NULL, " ") : NULL;
+            uint32_t addr;
+            if (hex(a, 0xFFFFFFFF, &frame) || hex(b, 0xFFFFFF, &addr) || strtok(NULL, " "))
+                why = "S needs <frame> <addr>";
+            else if (frame >= log->nframes || (log->nsyncs && frame < log->syncs[log->nsyncs - 1].frame))
+                why = "S frame out of order";
+            else if (reflog_grow(&log->syncs, log->nsyncs, sizeof *log->syncs))
+                why = "out of memory";
+            else
+                log->syncs[log->nsyncs++] = (InputSync){frame, addr};
         } else if (line[0]) {
             why = "unknown line";
         }
@@ -143,7 +154,7 @@ int inputlog_read(FILE *f, InputLog *log, char err[REFLOG_ERR_LEN])
 int inputlog_write(FILE *f, const InputLog *log)
 {
     fprintf(f, "ADF %s\nFSUAE %s\nREC %s\n", log->adf_sha256, log->fsuae, log->rec);
-    uint32_t l = 0;
+    uint32_t l = 0, s = 0;
     for (uint32_t i = 0; i < log->nframes; i++) {
         const InputFrame *fr = &log->frames[i];
         fprintf(f, "F %X %02X %02X %X", i, fr->joy1, fr->joy0, fr->ovr);
@@ -157,6 +168,8 @@ int inputlog_write(FILE *f, const InputLog *log)
                 fprintf(f, " %X", ld->busy);
             fputc('\n', f);
         }
+        for (; s < log->nsyncs && log->syncs[s].frame == i; s++)
+            fprintf(f, "S %X %X\n", log->syncs[s].frame, log->syncs[s].addr);
     }
     return ferror(f) ? -1 : 0;
 }
@@ -165,6 +178,7 @@ void inputlog_free(InputLog *log)
 {
     free(log->frames);
     free(log->loads);
+    free(log->syncs);
     memset(log, 0, sizeof *log);
 }
 
@@ -194,6 +208,32 @@ long input_load_vbls(InputSource *src, uint32_t frame)
         return -1;
     src->next_load++;
     return (long)(ld->frame - frame + ld->vbls + ld->busy);
+}
+
+/* The smallest set that brings the oracle in line with master1 through $46E
+   (ADR 0009). FS-UAE's replay stops being deterministic with ten more
+   breakpoints than capture's own four; six is known to work. */
+const uint32_t SyncPoints[] = {
+    0x4684, /* PictureScreen: bsr FadeOut, after PictureLoad's Unpack */
+    0xBA5A, /* PictureBlit: bra BlitQueueAdd, after the plane blits and then() */
+    0xD542, /* PictureShow: bsr PictureShowText, after the page's image */
+    0x4E18, /* LoadingScreen: spawning TaskLoading, after "Loading" is printed */
+    0x48F4, /* LevelPlay: bsr FadeOut, after MapDraw and the level setup */
+    0xBC68, /* FadeIn: bsr WaitFrame, after each step's PaletteRefresh */
+};
+const int NSyncPoints = (int)(sizeof SyncPoints / sizeof *SyncPoints);
+
+long input_sync_vbls(InputSource *src, uint32_t frame, uint32_t addr)
+{
+    if (!src->log->nsyncs)
+        return 0;
+    if (src->next_sync >= src->log->nsyncs)
+        return -1;
+    const InputSync *s = &src->log->syncs[src->next_sync];
+    if (s->addr != addr || s->frame < frame)
+        return -1;
+    src->next_sync++;
+    return (long)(s->frame - frame);
 }
 
 int trace_write_frame(FILE *txt, uint32_t frame, uint32_t pc, int settled)

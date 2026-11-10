@@ -221,6 +221,15 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
     return bad ? 0x1E : 0;
 }
 
+void SyncPoint(uint32_t addr)
+{
+    long vbls = Input ? input_sync_vbls(Input, Frame - 1, addr) : 0;
+    if (vbls < 0)
+        CoreStop("input log: sync at $%X in frame $%X out of step", (unsigned)addr, (unsigned)(Frame - 1));
+    while (vbls-- > 0) /* the main list waits, as in DiskIo */
+        VblFrame();
+}
+
 #define ADF_SIZE 901120u
 #define MAIN_BASE 0x100u
 #define PACK_TABLE 0xF2EEu

@@ -78,7 +78,7 @@ int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FIL
     Parity p;
     memset(&p, 0, sizeof p);
     p.trace = &trace, p.syms = syms, p.out = out;
-    InputSource src = {log, 0};
+    InputSource src = {.log = log};
     CoreSeedRam(chip);
     CoreAttachInput(&src);
     Frame = 0;

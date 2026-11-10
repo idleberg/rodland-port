@@ -168,6 +168,7 @@ static void PictureShow(void)
             PictureShowImage();
             wr32(PictureStrip, rd32(PictureStrip) + 0x2400);
         }
+        SyncPoint(0xD542);
         PictureShowText(page, rd32(entry + 8));
         if (!rd8(AttractAbort))
             WaitTicksAbortable(50); /* $49F0 */
@@ -214,6 +215,7 @@ void Attract(void)
 void PictureScreen(uint16_t n)
 {
     PictureLoad(n);
+    SyncPoint(0x4684);
     FadeOut();
     ScreenClear();
     wr16(FadeDark, 0);
@@ -265,6 +267,7 @@ void LevelPlay(void)
     SpawnTaskVbl(0, 0x116, TaskHurry);
     if (!rd8(ScreenCleared))
         Untranslated("LevelPlay without a fade", 0x490A);
+    SyncPoint(0x48F4);
     FadeOut();
     PaletteSet(rd32(MapPalette));
     QueueClearBoth();

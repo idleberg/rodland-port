@@ -103,6 +103,7 @@ void PictureBlit(uint16_t off, uint16_t width, uint16_t height, uint16_t stride,
     }
     if (then)
         then();
+    SyncPoint(0xBA5A);
     BlitQueueAdd(size, mod, off);
 }
 
@@ -390,6 +391,7 @@ static void FadeInFrom(void)
         if (was <= 0x18)
             break;
         PaletteRefresh();
+        SyncPoint(0xBC68);
         WaitFrame();
     }
     wr16(FadeDark, 0);
@@ -399,6 +401,7 @@ static void FadeInFrom(void)
 void FadeIn(void)
 {
     PaletteRefresh();
+    SyncPoint(0xBC68);
     WaitFrame();
     FadeInFrom();
 }

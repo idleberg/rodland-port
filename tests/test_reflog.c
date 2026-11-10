@@ -58,12 +58,53 @@ static void test_log_round_trip(void)
     assert(memcmp(back.loads, log.loads, log.nloads * sizeof *log.loads) == 0);
     inputlog_free(&back);
 
-    InputSource in = {&log, 0};
+    InputSource in = {.log = &log};
     assert(input_frame(&in, 2)->joy0 == 0x08);
     assert(input_frame(&in, 3) == NULL);
     assert(input_load_vbls(&in, 1) == 0x1C);
     assert(input_load_vbls(&in, 1) == 1 + 3 + 5); /* entered a frame early: waits for frame 2 */
     assert(input_load_vbls(&in, 3) == -1);        /* next load is frame 2's: too late */
+    inputlog_free(&log);
+}
+
+static void test_sync_lines(void)
+{
+    const char *src = HEADER
+        "F 0 00 00 0\n"
+        "S 0 D302\n"
+        "F 1 00 00 0\n"
+        "F 2 00 00 0\n"
+        "L 2 3\n"
+        "S 2 4684\n"
+        "S 2 D302\n";
+    InputLog log;
+    char err[REFLOG_ERR_LEN];
+    assert(read_text(src, &log, err) == 0);
+    assert(log.nsyncs == 3 && log.nloads == 1);
+    assert(log.syncs[1].frame == 2 && log.syncs[1].addr == 0x4684);
+
+    FILE *f = tmpfile();
+    assert(inputlog_write(f, &log) == 0);
+    rewind(f);
+    char back[512];
+    size_t n = fread(back, 1, sizeof back - 1, f);
+    back[n] = '\0';
+    fclose(f);
+    assert(strcmp(back, src) == 0);
+
+    InputSource in = {.log = &log};
+    assert(input_sync_vbls(&in, 0, 0xD302) == 0);  /* arrived in the logged frame */
+    assert(input_sync_vbls(&in, 0, 0xD302) == -1); /* the next sync is $4684's */
+    assert(input_sync_vbls(&in, 1, 0x4684) == 1);  /* a frame early: runs frame 1's VBL */
+    assert(input_sync_vbls(&in, 3, 0xD302) == -1); /* frame 2's sync reached in 3: too late */
+    assert(input_sync_vbls(&in, 2, 0xD302) == 0);
+    assert(input_sync_vbls(&in, 2, 0xD302) == -1); /* none left */
+    inputlog_free(&log);
+
+    /* an old log: no syncs, no waits */
+    assert(read_text(HEADER "F 0 00 00 0\n", &log, err) == 0);
+    in = (InputSource){.log = &log};
+    assert(input_sync_vbls(&in, 0, 0xD302) == 0);
     inputlog_free(&log);
 }
 
@@ -89,6 +130,9 @@ static void test_malformed_lines_name_the_line(void)
     expect_error(HEADER "F 0 00 00 0\nL 0 3 4 5\n", "line 5:"); /* one field too many */
     expect_error(HEADER "F 0 00 00 0\nL 1 3\n", "line 5:"); /* load in a frame not yet logged */
     expect_error(HEADER "F 0 00 00 0\nX 1\n", "line 5:");
+    expect_error(HEADER "F 0 00 00 0\nS 0\n", "line 5:");          /* no address */
+    expect_error(HEADER "F 0 00 00 0\nS 1 D302\n", "line 5:");     /* frame not yet logged */
+    expect_error(HEADER "F 0 00 00 0\nF 1 00 00 0\nS 1 D302\nS 0 D302\n", "line 7:"); /* out of order */
     expect_error("ADF 1234\n", "line 1:");
     expect_error(HEADER "REC other.rec\nF 0 00 00 0\n", "line 4:"); /* header given twice */
     expect_error("FSUAE 3.2.35\nREC a.rec\nF 0 00 00 0\n", "header");
@@ -225,6 +269,7 @@ int main(int argc, char **argv)
     test_reads_trace_dir(argv[1]);
     test_settled_rule();
     test_log_round_trip();
+    test_sync_lines();
     test_malformed_lines_name_the_line();
     test_frame_gap_fails();
     test_adf_hash_mismatch_is_reported();

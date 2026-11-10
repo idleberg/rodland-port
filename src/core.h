@@ -185,6 +185,11 @@ int CoreStep(void);
    on entry and a1 (the track buffer) isn't touched. */
 uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest);
 
+/* A sync point (reflog.h, ADR 0009): the main list reached the original's
+   addr, early since the port does no CPU time, and runs VBLs up to the
+   frame the log has it there. No log: no wait. Out of step: stops. */
+void SyncPoint(uint32_t addr);
+
 /* $EEEC: spins on DMACONR BBUSY. Blits are synchronous in the port, so the
    spin returns at once; BlitStart ($C3A4) drops its spin the same way. */
 static inline void LoaderBlitWait(void) {}

@@ -32,6 +32,7 @@ void LoadingScreen(void)
     wr16(PrintDelay, 0);
     wr32(PrintColours, 0xCEC2);
     PrintString(0x4E42);
+    SyncPoint(0x4E18);
     ObjectSpawn(TaskLoading);
 }
 

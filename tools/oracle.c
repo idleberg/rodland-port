@@ -18,7 +18,8 @@
    to its rte), then main-list passes ($440C) until two in a row yield at the
    same sites, at most 64. The VBL only comes between steps, or inside
    DiskIo. The seams are the port's: DiskIo copies sectors from the ADF and
-   runs input_load_vbls frames, ReadJoysticks writes the logged bytes, $BD44
+   runs input_load_vbls frames, a sync point runs input_sync_vbls frames,
+   ReadJoysticks writes the logged bytes, $BD44
    reads the logged overrun, blits go through the port's blitter model.
 
    Run from the repo root (symbols from re/symbols.txt), the ADF from $ADF,
@@ -240,6 +241,22 @@ static void disk_io(void)
         vbl();
 }
 
+/* The port's sync points (reflog.h): the main list reached one early, so it
+   waits out the frames the original spent getting there. */
+static void sync(uint32_t pc)
+{
+    for (int i = 0; i < NSyncPoints; i++)
+        if (SyncPoints[i] == pc) {
+            long vbls = input_sync_vbls(&Src, Frame - 1, pc);
+            if (vbls < 0) {
+                printf("frame %X: sync at $%X out of step with the log\n", (unsigned)(Frame - 1), (unsigned)pc);
+                exit(1);
+            }
+            while (vbls--)
+                vbl();
+        }
+}
+
 /* One main-list pass, from $440C back to it. */
 static void pass(void)
 {
@@ -255,6 +272,7 @@ static void pass(void)
             disk_io();
             continue;
         }
+        sync(pc); /* then the instruction runs, so it isn't met again */
         step(&budget);
     }
 }
@@ -292,7 +310,7 @@ int main(int argc, char **argv)
     read_file(getenv("ADF") ? getenv("ADF") : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf", Adf, ADF_LEN);
     trace_chip_path(argv[2], 0, path, sizeof path);
     read_file(path, Mem, MEM);
-    Src = (InputSource){&log, 0};
+    Src = (InputSource){.log = &log};
     uint32_t last = (uint32_t)strtoul(argv[3], NULL, 16), differ = 0;
     RefDir = argv[2];
     if (argc == 6) {

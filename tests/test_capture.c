@@ -51,6 +51,8 @@ static void test_frames_line_up(void)
     capture_hit(&c, 0x5124, 0x01, 0x80); /* frame 1; frame 0 read 01/80 */
     capture_hit(&c, 0xAED6, 0x00, 0x08); /* frame 2, inside a load from frame 1 */
     capture_load(&c, 1, 1);
+    capture_sync(&c, 2, 0xD302);
+    capture_sync(&c, 2, 0x4684);
     capture_key(&c, 0xC5);
     capture_hit(&c, 0xAEE6, 0x02, 0x00); /* closes frame 2 only */
 
@@ -60,6 +62,8 @@ static void test_frames_line_up(void)
     assert(f[1].joy1 == 0x00 && f[1].joy0 == 0x08 && f[1].nkeys == 1 && f[1].keys[0] == 0x45);
     assert(f[2].joy1 == 0x02 && f[2].ovr == 0 && f[2].nkeys == 0); /* $C5 is past the end */
     assert(c.log.nloads == 1 && c.log.loads[0].frame == 1 && c.log.loads[0].vbls == 1);
+    assert(c.log.nsyncs == 2 && c.log.syncs[0].frame == 2 && c.log.syncs[0].addr == 0xD302);
+    assert(c.log.syncs[1].addr == 0x4684);
     assert(c.pc[0] == 0x4410 && c.pc[2] == 0xAED6);
     capture_free(&c);
 }
@@ -99,6 +103,17 @@ static void test_counts_busy_frames_after_loads(void)
     settled[90] = 0;
     capture_busy(settled, &log);
     assert(loads[3].busy == 0); /* no settled frame left in the log */
+
+    /* a sync point reached before the settled frame waits instead */
+    settled[90] = 1;
+    InputSync syncs[2] = {{20, 0xD302}, {70, 0x4684}};
+    log.syncs = syncs, log.nsyncs = 2;
+    capture_busy(settled, &log);
+    assert(loads[2].busy == 40 - 34); /* the sync in 20 came before its return */
+    assert(loads[3].busy == 0);       /* returns in 60, sync in 70, settled in 90 */
+    syncs[1].frame = 90;              /* reached in the settled frame itself */
+    capture_busy(settled, &log);
+    assert(loads[3].busy == 90 - 61);
 }
 
 int main(void)

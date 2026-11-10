@@ -311,7 +311,7 @@ static void test_bank_load(const uint8_t *adf)
     static InputFrame frames[2];
     static InputLoad loads[8];
     static InputLog log = {.frames = frames, .nframes = 2, .loads = loads, .nloads = 8};
-    static InputSource src = {&log, 0};
+    static InputSource src = {.log = &log};
     load();
     dirty_free_memory();
     src.next_load = 0;
@@ -386,7 +386,7 @@ static void test_bank_free(void)
 static InputFrame NoFrames[2];
 static InputLoad NoLoads[64];
 static InputLog NoLog = {.frames = NoFrames, .nframes = 2, .loads = NoLoads, .nloads = 64};
-static InputSource NoTime = {&NoLog, 0};
+static InputSource NoTime = {.log = &NoLog};
 
 static void disk_instant(const uint8_t *adf)
 {

@@ -8,8 +8,10 @@
 
 static InputFrame Frames[16];
 static InputLoad Loads[4];
-static InputLog Log = {.frames = Frames, .nframes = 16, .loads = Loads};
+static InputSync Syncs[4];
+static InputLog Log = {.frames = Frames, .nframes = 16, .loads = Loads, .syncs = Syncs};
 static InputSource Src;
+static uint8_t Dump[RAM_SIZE];
 
 static void reset(void)
 {
@@ -17,8 +19,8 @@ static void reset(void)
     MemInit();
     TaskListsInit();
     memset(Frames, 0, sizeof Frames);
-    Log.nloads = 0;
-    Src = (InputSource){&Log, 0};
+    Log.nloads = Log.nsyncs = 0;
+    Src = (InputSource){.log = &Log};
     CoreAttachInput(&Src);
     Frame = 0;
 }
@@ -138,6 +140,44 @@ static void test_disk_io_waits_for_the_logged_frame_and_busy(void)
     assert(Frame == 1 + 2 + 3 + 4 && rd32(TickCount) == Frame);
 }
 
+static void TaskSync(void)
+{
+    SyncPoint(0xD302);
+    for (;;)
+        Yield();
+}
+
+/* Reached in frame 0, logged in frame 3: the original's CPU time, 3 VBLs
+   with the main list waiting. */
+static void test_sync_point_waits_for_the_logged_frame(void)
+{
+    reset();
+    Syncs[0] = (InputSync){3, 0xD302};
+    Log.nsyncs = 1;
+    SpawnTaskMain(0, 0x116, TaskSync);
+    SpawnTaskMain(1, 0x116, TaskMainCount);
+    SpawnTaskVbl(0, 0x116, TaskVblWatch);
+    VblRuns = MainRuns = 0;
+    assert(CoreStep() == STEP_SETTLED);
+    assert(Frame == 1 + 3 && rd32(TickCount) == Frame);
+    assert(MainRunsSeenByVbl[1] == 0 && MainRunsSeenByVbl[3] == 0);
+    assert(Src.next_sync == 1);
+
+    reset(); /* the log's next sync is another point's */
+    Syncs[0] = (InputSync){3, 0x4684};
+    Log.nsyncs = 1;
+    SpawnTaskMain(0, 0x116, TaskSync);
+    assert(CoreStep() == STEP_STOPPED);
+    assert(strstr(CoreStopReason(), "sync at $D302"));
+
+    reset();
+    memcpy(Dump, ram, RAM_SIZE);
+    CoreSeedRam(Dump); /* drops the stop */
+    CoreAttachInput(NULL); /* live play: no wait */
+    SpawnTaskMain(0, 0x116, TaskSync);
+    assert(CoreStep() == STEP_SETTLED && Frame == 1);
+}
+
 static void test_overrun_sets_frame_skip(void)
 {
     reset();
@@ -221,8 +261,6 @@ static void test_untranslated_stops(void)
     assert(CoreStep() == STEP_STOPPED);
 }
 
-static uint8_t Dump[RAM_SIZE];
-
 /* A dump with one VBL task parked in WaitTicks until tick 3, called from
    $4A80: the stack holds WaitTicks's return into itself, the target tick,
    then the caller's return. */
@@ -253,6 +291,7 @@ int main(int argc, char **argv)
     test_pause_freezes_tick();
     test_disk_io_runs_logged_vbls();
     test_disk_io_waits_for_the_logged_frame_and_busy();
+    test_sync_point_waits_for_the_logged_frame();
     test_overrun_sets_frame_skip();
     test_fixture_disk(argc > 1 ? argv[1] : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf");
     test_untranslated_stops(); /* a stop is final until a reseed */

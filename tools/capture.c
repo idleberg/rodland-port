@@ -11,7 +11,8 @@
    Pass 1 writes trace.txt and vars.bin; pass 2 replays again, takes the
    tier 2 dumps and the slow RAM dumps, and checks it saw the same frames.
    input.log comes last, with each load's busy count from pass 1's settled
-   flags. --late accepts a recording that entered the debugger after
+   flags, and an S line for each sync point (reflog.h) the main list
+   reached. --late accepts a recording that entered the debugger after
    VblHandler was installed (a test recording, not a master run). */
 #include "capture.h"
 #include "sha256.h"
@@ -161,6 +162,14 @@ static void emu_quit(void)
     waitpid(emu_pid, NULL, 0);
 }
 
+static int is_sync_point(uint32_t addr)
+{
+    for (int i = 0; i < NSyncPoints; i++)
+        if (SyncPoints[i] == addr)
+            return 1;
+    return 0;
+}
+
 /* --- one replay --- */
 
 typedef struct {
@@ -227,6 +236,8 @@ static void replay(const Pass *p, int pass, Capture *c)
                 emu_cmd("f %x", KEY_DECODED);
                 emu_cmd("f %x", OVERRUN_READ);
                 emu_cmd("f %x", DISK_IO);
+                for (int i = 0; i < NSyncPoints; i++)
+                    emu_cmd("f %x", SyncPoints[i]);
             }
             /* after the recording's end the vsync lines stop: count hits */
             hit_vsync = hit_vsync < 0 || st.vsync > hit_vsync ? st.vsync : hit_vsync + 1;
@@ -270,9 +281,12 @@ static void replay(const Pass *p, int pass, Capture *c)
             disk.ret = be32(m), disk.a7 = st.a7, disk.frame = c->nhits - 1, disk.hits = c->nhits;
             /* toggling a permanent breakpoint would remove it */
             if (disk.ret == VBL_HANDLER || disk.ret == KEY_DECODED || disk.ret == OVERRUN_READ ||
-                disk.ret == DISK_IO)
+                disk.ret == DISK_IO || is_sync_point(disk.ret))
                 die("DiskIo returns to $%X, which already has a breakpoint", disk.ret);
             emu_cmd("f %x", disk.ret);
+        } else if (is_sync_point(st.bp)) {
+            if (capture_sync(c, c->nhits - 1, st.bp))
+                die("out of memory");
         } else if (st.bp && st.bp == disk.ret) {
             if (st.a7 != disk.a7 + 4)
                 die("DiskIo's return address $%X reached with sp $%X, entered with $%X", disk.ret, st.a7, disk.a7);
@@ -411,12 +425,15 @@ int main(int argc, char **argv)
     p.nframes = n, p.tier2 = pick;
     Capture two;
     replay(&p, 2, &two);
-    if (two.log.nframes != n || two.log.nloads != one.log.nloads ||
+    if (two.log.nframes != n || two.log.nloads != one.log.nloads || two.log.nsyncs != one.log.nsyncs ||
         memcmp(two.log.frames, one.log.frames, n * sizeof *one.log.frames) ||
         memcmp(two.log.loads, one.log.loads, one.log.nloads * sizeof *one.log.loads) ||
+        memcmp(two.log.syncs, one.log.syncs, one.log.nsyncs * sizeof *one.log.syncs) ||
         memcmp(two.pc, one.pc, n * sizeof *one.pc))
         die("pass 2 didn't replay pass 1's frames: the replay isn't deterministic");
     capture_busy(flags, &one.log);
+    while (one.log.nsyncs && one.log.syncs[one.log.nsyncs - 1].frame >= n) /* hit in the unclosed last frame */
+        one.log.nsyncs--;
     snprintf(path, sizeof path, "%s/input.log", dir);
     if (!(f = fopen(path, "w")) || inputlog_write(f, &one.log) || fclose(f))
         die("can't write %s", path);
