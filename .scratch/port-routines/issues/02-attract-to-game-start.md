@@ -14,3 +14,7 @@ Run the loop until every settled frame before `$46E` (where `InGame` is first se
 - [ ] Parity's first difference or stop is at or after frame `$46E`.
 - [ ] Every translated routine has a Musashi differential test, and `mise run test` passes.
 - [ ] `## Comments` lists each routine in order, with the parity stop after it.
+
+## Comments
+
+- From ticket 01: parity stops at frame `$106` with "untranslated: HiScoreInit at $C7B8". `GameFlowLoad` and `GameFlowHiScoreResume` in `src/flow.c` both stop there. `tools/oracle.c` runs the original under the port's frame model, and `tools/dis68k.c` disassembles with symbols (`mise run oracle`, `mise run dis`). Run the oracle first to check that a correct translation can reach parity before translating.
