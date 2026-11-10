@@ -80,6 +80,7 @@ void PrintString(uint32_t s);
 void PaletteRefresh(void);
 void FadeOut(void);
 void BlitQueueAdd(uint16_t size, uint16_t mod, uint16_t off);
+void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list);
 void PictureBlit(uint16_t off, uint16_t width, uint16_t height, uint16_t stride, uint32_t src, void (*then)(void));
 void TextToLists(void);
 void TextToScreen(void);
@@ -108,7 +109,9 @@ void DiskReadRetry(uint16_t sector, uint16_t count, uint16_t flags, uint32_t des
 void DiskMotorOff(void);
 uint32_t PackLookup(uint16_t pack, uint16_t *sector, uint16_t *count); /* the unpacked size */
 uint32_t Unpack(uint32_t src);
+uint32_t PackLoad(uint16_t pack, uint32_t at, uint32_t size_at);
 void BankRef(uint16_t bank);
+void BankRefList(const uint16_t *banks, size_t n);
 void BankUnref(uint16_t bank);
 void BankFreeUnused(void);
 void BankLoadPending(void);

@@ -7,10 +7,10 @@
 
 #define CopperListA (Vars + 0x88)   /* $1F510 */
 #define CopperListB (Vars + 0x492)  /* $1F91A */
-#define BlitSource (Vars + 0x10B8)   /* two struct pointers TaskRender restores from */
-#define BlitSource2 (Vars + 0x10BC)
 #define QUEUE 0x1B0u
 
+#define SpriteSkipL (Vars + 0x155E) /* SpriteDraw's bytes cut off at the left */
+#define SpriteSkipR (Vars + 0x1560)
 #define TextScreen (Vars + 0x18C0)
 #define TextBitmap (Vars + 0x18C8) /* 2 planes, $380 apart, 32 bytes a row */
 #define FONT 0x1B04u
@@ -95,7 +95,7 @@ void PictureBlit(uint16_t off, uint16_t width, uint16_t height, uint16_t stride,
     BlitQueueWait();
     uint16_t bytes = width >> 3, mod = (uint16_t)(0x22 - bytes);
     uint16_t size = (uint16_t)(height << 6) | bytes >> 1;
-    uint32_t dst = rd32(Vars + 0x89C) + (uint32_t)(int16_t)off;
+    uint32_t dst = rd32(Screen) + sext16(off);
     for (int plane = 0; plane < 4; plane++, src += stride, dst += 0x1DC0) {
         IntsOff();
         BlitStart(0x09F00000u, 0xFFFFFFFFu, 0, 0, src, dst, 0, 0, 0, mod, size);
@@ -109,47 +109,99 @@ void PictureBlit(uint16_t off, uint16_t width, uint16_t height, uint16_t stride,
 /* $C6BE: BigGlyph draws over the screen into both lists' bitplanes. */
 void TextToLists(void)
 {
-    wr32(Vars + 0x18AC, rd32(Vars + 0x89C));
-    wr32(Vars + 0x18B0, rd32(CopperListB));
-    wr32(Vars + 0x18B4, rd32(CopperListA));
+    wr32(PrintBack, rd32(Screen));
+    wr32(PrintPlanesB, rd32(CopperListB));
+    wr32(PrintPlanesA, rd32(CopperListA));
 }
 
 /* $C6D2: BigGlyph draws into the screen itself. */
 void TextToScreen(void)
 {
-    uint32_t screen = rd32(Vars + 0x89C);
-    wr32(Vars + 0x18AC, screen);
-    wr32(Vars + 0x18B0, screen);
-    wr32(Vars + 0x18B4, screen);
+    uint32_t screen = rd32(Screen);
+    wr32(PrintBack, screen);
+    wr32(PrintPlanesB, screen);
+    wr32(PrintPlanesA, screen);
 }
 
-/* $DB2A: runs of (count, offset, count longs) into both copper lists at
-   +$8+offset, ended by a 0 count. */
-void CopperWrite(uint32_t at)
+/* Runs of (count, offset, count longs), ended by a 0 count, into both
+   copper lists at +8+offset: the longs themselves, or with clear a no-op
+   move to DMACON for each. */
+static void CopperRuns(uint32_t at, int clear)
 {
     uint16_t n;
     while ((n = rd16(at)) != 0) {
-        int16_t off = (int16_t)rd16(at + 2);
-        uint32_t a = CopperListA + 8 + (uint32_t)off, b = CopperListB + 8 + (uint32_t)off;
+        uint32_t off = 8 + sext16(rd16(at + 2)), a = CopperListA + off, b = CopperListB + off;
         for (at += 4; n--; at += 4, a += 4, b += 4) {
-            wr32(a, rd32(at));
-            wr32(b, rd32(at));
+            uint32_t v = clear ? 0x00960000u : rd32(at);
+            wr32(a, v);
+            wr32(b, v);
         }
     }
 }
 
-/* $DB4A: the same runs, each long replaced by a no-op move to DMACON. */
-void CopperClear(uint32_t at)
+/* $DB2A */
+void CopperWrite(uint32_t at) { CopperRuns(at, 0); }
+
+/* $DB4A */
+void CopperClear(uint32_t at) { CopperRuns(at, 1); }
+
+/* $C292: frame f at (x, y), clipped to the play area, queued on list and
+   cookie-cut into its bitplanes. The original takes the window in d2..d5;
+   ObjectDraw, its one caller so far, passes the play area. */
+void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list)
 {
-    uint16_t n;
-    while ((n = rd16(at)) != 0) {
-        int16_t off = (int16_t)rd16(at + 2);
-        uint32_t a = CopperListA + 8 + (uint32_t)off, b = CopperListB + 8 + (uint32_t)off;
-        for (at += 4; n--; at += 4, a += 4, b += 4) {
-            wr32(a, 0x00960000u);
-            wr32(b, 0x00960000u);
-        }
-    }
+    enum { top = 0, bottom = 0xE0, left = 0, right = 0x100 };
+    x = (int16_t)(x - (int16_t)rd16(f + 4));
+    y = (int16_t)(y - (int16_t)rd16(f + 6));
+    int16_t width = (int16_t)rd16(f);
+    if (x >= right || (int16_t)(x + width) <= left)
+        return;
+    int16_t cutl = (int16_t)(left - x), cutr = (int16_t)(width + x - right);
+    if (cutl < 0)
+        cutl = 0;
+    if (cutr < 0)
+        cutr = 0;
+    uint16_t skipl = (uint16_t)(((uint16_t)cutl >> 4) * 2), skipr = (uint16_t)(((uint16_t)cutr >> 4) * 2);
+    wr16(SpriteSkipL, skipl);
+    wr16(SpriteSkipR, skipr);
+    int16_t cutt = (int16_t)(top - y);
+    if (cutt < 0)
+        cutt = 0;
+    int16_t rows = (int16_t)(bottom - y), height = (int16_t)rd16(f + 2);
+    if (rows > height)
+        rows = height;
+    y = (int16_t)(y + cutt);
+    rows = (int16_t)(rows - cutt);
+    if (rows <= 0)
+        return;
+    uint16_t off = (uint16_t)(((x >> 3) & ~1) + (int16_t)(y * 0x22));
+    uint32_t dst = sext16(off) + sext16(skipl);
+    uint16_t row = (uint16_t)(rd16(f + 0x10) * 2);
+    if (cutt)
+        Untranslated("SpriteDraw top clip", 0xC302); /* src += cutt rows */
+    uint32_t src = sext16(skipl);
+    uint32_t mask = src + rd32(f + 8);
+    src += f + 0x16;
+    uint16_t words = (uint16_t)((int16_t)(uint16_t)(row - skipl - skipr) >> 1);
+    uint16_t shift = (uint16_t)(x & 0xF);
+    if (skipr || (int16_t)shift > (int16_t)rd16(f + 0x14))
+        Untranslated("SpriteDraw extra word", 0xC334); /* last word masked, mod -2, a word more */
+    uint32_t masks = 0xFFFFFFFFu;
+    uint16_t smod = (uint16_t)(skipl + skipr);
+    shift = (uint16_t)(shift << 12);
+    uint32_t con = (uint32_t)(shift | 0xFCA) << 16 | shift;
+    uint16_t dmod = (uint16_t)(0x22 - words * 2);
+    uint16_t size = (uint16_t)(((uint16_t)rows << 6) + words);
+    uint16_t plane = rd16(f + 0x12);
+    uint32_t q = rd32(list + 4);
+    wr16(q, size);
+    wr16(q + 2, dmod);
+    wr16(q + 4, (uint16_t)dst);
+    wr16(q + 6, 0);
+    wr32(list + 4, q + 6);
+    dst += rd32(list);
+    for (int p = 0; p < 4; p++, dst += 0x1DC0, src += sext16(plane))
+        BlitStart(con, masks, dst, src, mask, dst, dmod, smod, smod, dmod, size);
 }
 
 /* $C27E */
@@ -170,10 +222,10 @@ void QueueClearBoth(void)
    pointers and modulos are the original's leftovers; the port writes 0. */
 void ScreenClear(void)
 {
-    wr8(Vars + 0x3526, 0xFF);
+    wr8(ScreenCleared, 0xFF);
     BlitQueueWait();
     IntsOff();
-    BlitStart(0x01000000u, 0, 0, 0, 0, rd32(Vars + 0x89C), 0, 0, 0, 0, 0xE011);
+    BlitStart(0x01000000u, 0, 0, 0, 0, rd32(Screen), 0, 0, 0, 0, 0xE011);
     BlitQueueAdd(0x3811, 0, 0);
     IntsOn();
     BlitQueueWait();
@@ -193,11 +245,11 @@ static void ColorRotate(uint32_t at)
 /* $D3CE: every 8th frame, unless $34F8(a6) is negative. */
 static void ColorCycle(void)
 {
-    int16_t n = (int16_t)rd16(Vars + 0x34F8);
+    int16_t n = (int16_t)rd16(ColorCycleCount);
     if (n < 0)
         return;
     n = (n + 1) & 7;
-    wr16(Vars + 0x34F8, (uint16_t)n);
+    wr16(ColorCycleCount, (uint16_t)n);
     if (n)
         return;
     ColorRotate(Vars + 0xF2);
@@ -213,7 +265,7 @@ static void TaskRenderLoop(void)
             BlitQueueRun(rd32(BlitSource), rd32(CopperListOther));
             BlitQueueRun(rd32(BlitSource2), rd32(BlitSource));
         }
-        if (rd8(Vars + 0x34FA))
+        if (rd8(RenderInGame))
             Untranslated("routine", 0xBF24);
         WaitFrame();
     }
@@ -295,8 +347,8 @@ static uint16_t ColorScaleBy(uint16_t c, uint16_t by)
 }
 
 /* $BC7A: towards white by $3506(a6); $BC86: towards black by $3508(a6). */
-static uint16_t ColorTint(uint16_t c) { return (uint16_t)~ColorScaleBy((uint16_t)~c, rd16(Vars + 0x3506)); }
-static uint16_t ColorScale(uint16_t c) { return ColorScaleBy(c, rd16(Vars + 0x3508)); }
+static uint16_t ColorTint(uint16_t c) { return (uint16_t)~ColorScaleBy((uint16_t)~c, rd16(FadeTint)); }
+static uint16_t ColorScale(uint16_t c) { return ColorScaleBy(c, rd16(FadeDark)); }
 
 /* $BAB0: the 16 colours from pal into list's copper moves at +$A+off. */
 static void PaletteWriteList(uint32_t list, uint16_t off, uint32_t pal)
@@ -309,13 +361,13 @@ static void PaletteWriteList(uint32_t list, uint16_t off, uint32_t pal)
 /* $BA94 */
 void PaletteSet(uint32_t pal)
 {
-    wr32(Vars + 0x350A, pal);
+    wr32(PaletteCurrent, pal);
     PaletteWriteList(CopperListA, 0x44, pal);
     PaletteWriteList(CopperListB, 0x44, pal);
 }
 
 /* $BC5E */
-void PaletteRefresh(void) { PaletteSet(rd32(Vars + 0x350A)); }
+void PaletteRefresh(void) { PaletteSet(rd32(PaletteCurrent)); }
 
 /* $BC44: steps $3508(a6) up by $18 a frame to $100, refreshing each time. */
 void FadeOut(void)
@@ -323,9 +375,9 @@ void FadeOut(void)
     do {
         PaletteRefresh();
         WaitFrame();
-        wr16(Vars + 0x3508, (uint16_t)(rd16(Vars + 0x3508) + 0x18));
-    } while (rd16(Vars + 0x3508) < 0x100);
-    wr16(Vars + 0x3508, 0x100);
+        wr16(FadeDark, (uint16_t)(rd16(FadeDark) + 0x18));
+    } while (rd16(FadeDark) < 0x100);
+    wr16(FadeDark, 0x100);
     PaletteRefresh();
 }
 
@@ -333,14 +385,14 @@ void FadeOut(void)
 static void FadeInFrom(void)
 {
     for (;;) {
-        uint16_t was = rd16(Vars + 0x3508);
-        wr16(Vars + 0x3508, (uint16_t)(was - 0x18));
+        uint16_t was = rd16(FadeDark);
+        wr16(FadeDark, (uint16_t)(was - 0x18));
         if (was <= 0x18)
             break;
         PaletteRefresh();
         WaitFrame();
     }
-    wr16(Vars + 0x3508, 0);
+    wr16(FadeDark, 0);
     PaletteRefresh();
 }
 
@@ -468,13 +520,13 @@ static uint8_t ToUpper(uint8_t c) { return c >= 'a' && c <= 'z' ? c & 0x5F : c; 
 static void BigGlyph(uint8_t c, uint16_t col, uint16_t row)
 {
     c = ToUpper(c);
-    uint32_t pat = rd32(Vars + 0x18B8), glyph = FONT;
+    uint32_t pat = rd32(PrintColours), glyph = FONT;
     if (rd8(FontAlt))
         glyph += 0x3E0;
     glyph += (uint32_t)((int8_t)c * 16);
     uint16_t off = (uint16_t)(col + (uint16_t)(row << 3) * 34);
-    uint32_t bg = rd32(Vars + 0x18AC) + (uint32_t)(int16_t)off;
-    uint32_t d1 = rd32(Vars + 0x18B0) + (uint32_t)(int16_t)off, d2 = rd32(Vars + 0x18B4) + (uint32_t)(int16_t)off;
+    uint32_t bg = rd32(PrintBack) + (uint32_t)(int16_t)off;
+    uint32_t d1 = rd32(PrintPlanesB) + (uint32_t)(int16_t)off, d2 = rd32(PrintPlanesA) + (uint32_t)(int16_t)off;
     uint8_t prev = 0xFF;
     for (int y = 0; y < 8; y++, bg += 34, d1 += 34, d2 += 34) {
         uint8_t px = rd8(glyph++), shadow = rd8(glyph++) & prev;
@@ -494,15 +546,15 @@ static void PrintChar(uint8_t c)
     if (c & 0x80) {
         c &= 0x7F;
         if (c & 0x20)
-            wr16(Vars + 0x18A6, c & 0xDF);
+            wr16(PrintRow, c & 0xDF);
         else
-            wr16(Vars + 0x18A4, c);
+            wr16(PrintCol, c);
         return;
     }
-    BigGlyph(c, rd16(Vars + 0x18A4), rd16(Vars + 0x18A6));
-    wr16(Vars + 0x18A4, (uint16_t)(rd16(Vars + 0x18A4) + 1));
-    if (rd16(Vars + 0x18AA))
-        WaitTicks((int16_t)rd16(Vars + 0x18AA));
+    BigGlyph(c, rd16(PrintCol), rd16(PrintRow));
+    wr16(PrintCol, (uint16_t)(rd16(PrintCol) + 1));
+    if (rd16(PrintDelay))
+        WaitTicks((int16_t)rd16(PrintDelay));
 }
 
 /* $C748: a NUL-ended string through PrintChar. With $3523(a6) set, fire
@@ -512,8 +564,8 @@ void PrintString(uint32_t s)
     uint8_t c;
     while ((c = rd8(s++)) != 0) {
         PrintChar(c);
-        if (rd8(Vars + 0x3523) && (rd8(Vars + 0x351C) || FireEdge()))
+        if (rd8(PrintFireCuts) && (rd8(AttractAbort) || FireEdge()))
             break;
     }
-    wr8(Vars + 0x3523, 0);
+    wr8(PrintFireCuts, 0);
 }

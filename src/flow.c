@@ -5,15 +5,21 @@
    TaskCodeSum and TaskPlayer's wait to join. Branches master1 never takes
    stop as untranslated. */
 
-#define HiScores (Vars + 0x34C8) /* list head: +0 next, +4 prev */
-#define Picture (Vars + 0x34E0)  /* PictureLoad's block, 0 if none */
+#define HiScores (Vars + 0x34C8)     /* list head: +0 next, +4 prev */
+#define HiScoreBuf (Vars + 0x34D2)
+#define HiScoreReset (Vars + 0x1886)  /* Del: HiScoreInit saves the fresh table */
+#define PictureEntry (Vars + 0x34D6)  /* the picture's 16 bytes at $D5BE */
+#define PictureSize (Vars + 0x34DC)
+#define Picture (Vars + 0x34E0)       /* PictureLoad's block, 0 if none */
+#define PictureStrip (Vars + 0x34E4)  /* the next page image */
+#define TitlePictureSize (Vars + 0x34E8)
 #define TitlePicture (Vars + 0x34EC)
 
 /* $4C6C: the rest of TitleScreen ($4C5C), after its ScreenClear. */
 static void TitleScreenText(void)
 {
-    wr16(Vars + 0x18AA, 0); /* no delay between characters */
-    wr32(Vars + 0x18B8, 0x4C86);
+    wr16(PrintDelay, 0); /* no delay between characters */
+    wr32(PrintColours, 0x4C86);
     PrintString(0x4CC6);
     FadeIn();
 }
@@ -37,12 +43,12 @@ uint32_t HiScoreNew(void)
 static void HiScoreLoad(void)
 {
     uint32_t buf = AllocMemWait(0x200);
-    wr32(Vars + 0x34D2, buf);
+    wr32(HiScoreBuf, buf);
     if (!DiskRead(0x6DF, 1, 0x8000, buf))
         for (uint32_t e = rd32(HiScores); e != HiScores; e = rd32(e), buf += 16)
             for (uint32_t i = 0; i < 16; i += 4)
                 wr32(e + 8 + i, rd32(buf + i));
-    FreeMem(rd32(Vars + 0x34D2), 0x200);
+    FreeMem(rd32(HiScoreBuf), 0x200);
 }
 
 /* $C7B8: ten entries, 100000 down to 10000, then the disk's. */
@@ -52,7 +58,7 @@ void HiScoreInit(void)
     wr32(HiScores + 4, HiScores);
     for (uint16_t n = 10; n; n--)
         wr32(HiScoreNew() + 0x12, n * 10000u);
-    if (rd8(Vars + 0x1886))
+    if (rd8(HiScoreReset))
         Untranslated("HiScoreSave", 0xC872);
     HiScoreLoad();
 }
@@ -67,25 +73,20 @@ static void HiScoreShow(void)
 /* $D29E: pack 37, kept at TitlePicture. */
 static void TitlePictureLoad(void)
 {
-    uint16_t sector, count;
-    uint32_t size = PackLookup(0x25, &sector, &count);
-    wr32(Vars + 0x34E8, size + 0x110);
-    uint32_t pic = AllocMemWait(size + 0x110);
-    wr32(TitlePicture, pic);
-    DiskReadRetry(sector, count, 0, pic);
+    PackLoad(0x25, TitlePicture, TitlePictureSize);
     DiskMotorOff();
     Unpack(rd32(TitlePicture));
 }
 
 /* $D2D0 */
-static void TitlePictureFree(void) { FreeMem(rd32(TitlePicture), rd32(Vars + 0x34E8)); }
+static void TitlePictureFree(void) { FreeMem(rd32(TitlePicture), rd32(TitlePictureSize)); }
 
 /* $D338: the title's text, drawn straight into the screen. */
 static void TitleText(void)
 {
-    wr16(Vars + 0x18AA, 0);
+    wr16(PrintDelay, 0);
     TextToScreen();
-    wr32(Vars + 0x18B8, 0xD350);
+    wr32(PrintColours, 0xD350);
     PrintString(0xD370);
 }
 
@@ -95,16 +96,16 @@ static void AttractTitle(void)
 {
     if (AnyPlayerActive())
         return;
-    wr16(Vars + 0x18AA, 0);
+    wr16(PrintDelay, 0);
     TextToLists();
     ScreenClear();
     BlitQueueWait();
     PaletteSet(0xD400);
     CopperWrite(0xDB72);
     PictureBlit(0, 0x100, 0xE0, 0x1C00, rd32(TitlePicture), TitleText);
-    wr16(Vars + 0x34F8, 0);
+    wr16(ColorCycleCount, 0);
     WaitTicksAbortable(0x1F4);
-    wr8(Vars + 0x34F8, 0xFF);
+    wr8(ColorCycleCount, 0xFF);
     ScreenClear();
     CopperClear(0xDB72);
 }
@@ -117,30 +118,26 @@ static void PictureLoad(uint16_t n)
     MapPackFreeStale();
     wr32(Picture, 0);
     uint32_t entry = 0xD5BE + n * 16u;
-    wr32(Vars + 0x34D6, entry);
-    if (rd8(Vars + 0x351D) ? FireEdge() : AnyPlayerActive())
+    wr32(PictureEntry, entry);
+    if (rd8(AbortOnFire) ? FireEdge() : AnyPlayerActive())
         return;
-    uint16_t sector, count;
-    uint32_t size = PackLookup(rd16(entry), &sector, &count);
-    wr32(Vars + 0x34DC, size + 0x110);
-    wr32(Picture, AllocMemWait(size + 0x110));
-    DiskReadRetry(sector, count, 0, rd32(Picture));
+    PackLoad(rd16(entry), Picture, PictureSize);
     DiskMotorOff();
     Unpack(rd32(Picture));
 }
 
 /* $D4AC */
-static void PictureFree(void) { FreeMem(rd32(Picture), rd32(Vars + 0x34DC)); }
+static void PictureFree(void) { FreeMem(rd32(Picture), rd32(PictureSize)); }
 
 /* $D564: the next $C0 x $60 picture of the strip at $34E4(a6). */
-static void PictureShowImage(void) { PictureBlit(0x224, 0xC0, 0x60, 0x900, rd32(Vars + 0x34E4), NULL); }
+static void PictureShowImage(void) { PictureBlit(0x224, 0xC0, 0x60, 0x900, rd32(PictureStrip), NULL); }
 
 /* $D57E: page n's text from table, fire cutting it short, in the first font. */
 static void PictureShowText(uint16_t n, uint32_t table)
 {
-    wr32(Vars + 0x18B8, 0xD59E);
-    uint32_t s = rd32(table + (uint32_t)(int16_t)(uint16_t)(n << 2));
-    wr8(Vars + 0x3523, 0xFF);
+    wr32(PrintColours, 0xD59E);
+    uint32_t s = rd32(table + sext16((uint16_t)(n << 2)));
+    wr8(PrintFireCuts, 0xFF);
     wr8(FontAlt, 0);
     PrintString(s);
     wr8(FontAlt, 0xFF);
@@ -152,27 +149,27 @@ static void PictureShow(void)
 {
     if (!rd32(Picture))
         return;
-    wr8(Vars + 0x351C, 0);
-    wr16(Vars + 0x18AA, 4);
+    wr8(AttractAbort, 0);
+    wr16(PrintDelay, 4);
     TextToLists();
-    wr32(Vars + 0x34E4, rd32(Picture));
-    uint32_t entry = rd32(Vars + 0x34D6);
+    wr32(PictureStrip, rd32(Picture));
+    uint32_t entry = rd32(PictureEntry);
     uint16_t images = rd16(entry + 4);
     for (uint16_t page = 0;;) {
         wr8(FireReleased, rd8(entry + 6));
-        if (rd8(Vars + 0x351D) ? FireEdge() : AttractAbortCheck())
+        if (rd8(AbortOnFire) ? FireEdge() : AttractAbortCheck())
             break;
         ScreenClear();
-        PaletteSet(rd32(rd32(entry + 0xC) + (uint32_t)(int16_t)(uint16_t)(page << 2)));
+        PaletteSet(rd32(rd32(entry + 0xC) + sext16((uint16_t)(page << 2))));
         CopperWrite(0xDBBC);
         int image = images & 1;
         images >>= 1;
         if (image) {
             PictureShowImage();
-            wr32(Vars + 0x34E4, rd32(Vars + 0x34E4) + 0x2400);
+            wr32(PictureStrip, rd32(PictureStrip) + 0x2400);
         }
         PictureShowText(page, rd32(entry + 8));
-        if (!rd8(Vars + 0x351C))
+        if (!rd8(AttractAbort))
             WaitTicksAbortable(50); /* $49F0 */
         if (++page >= rd16(entry + 2))
             break;
@@ -198,15 +195,15 @@ void Attract(void)
     BankLoadPending();
     TitlePictureLoad();
     while (!AnyPlayerActive()) {
-        wr16(Vars + 0x397C, 0);
-        if (!rd16(Vars + 0x3530))
-            wr16(Vars + 0x397C, 4);
+        wr16(SongRequest, 0);
+        if (!rd16(DemoIndex))
+            wr16(SongRequest, 4);
         AttractTitle();
         PictureLoad(0);
         HiScoreShow();
         PictureShow();
         PictureFree();
-        wr16(Vars + 0x397C, 0);
+        wr16(SongRequest, 0);
         RunDemo();
     }
     BankUnref(2);
@@ -219,14 +216,14 @@ void PictureScreen(uint16_t n)
     PictureLoad(n);
     FadeOut();
     ScreenClear();
-    wr16(Vars + 0x3508, 0);
+    wr16(FadeDark, 0);
     PaletteRefresh();
     PictureShow();
     PictureFree();
 }
 
 /* $49A2: the song for the level's tens. */
-static void LevelSong(void) { wr16(Vars + 0x397E, rd16(0x49B4 + (uint32_t)(rd16(Vars + 0x352C) / 10) * 2)); }
+static void LevelSong(void) { wr16(SongLevel, rd16(0x49B4 + (uint32_t)(rd16(LevelIndex) / 10) * 2)); }
 
 /* $47EA: refs the level record's two banks. */
 static void LevelBanksRef(uint32_t rec)
@@ -242,12 +239,11 @@ void LevelPlay(void)
         return;
     LoadingScreen();
     LevelBanksRef(LevelRecordSet());
-    uint16_t level = rd16(Vars + 0x352C), first;
+    uint16_t level = rd16(LevelIndex), first;
     MapPackRequest(LevelMapPack(level, &first));
-    wr16(Vars + 0x156A, first);
+    wr16(MapFirstLevel, first);
     static const uint16_t banks[] = {0x14, 0xF, 0x15, 0x13, 0x10};
-    for (size_t i = 0; i < sizeof banks / sizeof *banks; i++)
-        BankRef(banks[i]);
+    BankRefList(banks, sizeof banks / sizeof *banks);
     BankFreeUnused();
     MapPackFreeStale();
     BankLoadPending();
@@ -255,46 +251,46 @@ void LevelPlay(void)
     DiskMotorOff();
     BankMirror(0x14);
     BankMirror(0xF);
-    wr32(Vars + 0x15DA, rd32(Vars + 0x1574) + (uint16_t)(level - rd16(Vars + 0x156A)) * 0xE0u);
-    wr16(Vars + 0x1414, (uint16_t)(rd16(Vars + 0x1414) + 1));
+    wr32(LevelMap, rd32(MapMaps) + (uint16_t)(level - rd16(MapFirstLevel)) * 0xE0u);
+    wr16(LevelCount, (uint16_t)(rd16(LevelCount) + 1));
     WaitFrame();
     WaitFrame();
-    wr8(Vars + 0x3521, 0);
-    wr8(Vars + 0x3522, 0);
+    wr8(LevelOver, 0);
+    wr8(GameQuit, 0);
     MapDraw();
     LevelSetup();
-    wr16(Vars + 0x1884, 0);
+    wr16(Vars + 0x1884, 0); /* both: meaning unknown */
     wr32(Vars + 0x189E, 0);
     SpawnTaskVbl(0, 0x116, TaskLevelEnd);
     SpawnTaskVbl(0, 0x116, TaskHurry);
-    if (!rd8(Vars + 0x3526))
+    if (!rd8(ScreenCleared))
         Untranslated("LevelPlay without a fade", 0x490A);
     FadeOut();
-    PaletteSet(rd32(Vars + 0x157C));
+    PaletteSet(rd32(MapPalette));
     QueueClearBoth();
     FadeIn();
-    wr16(Vars + 0x1882, 0);
+    wr16(Vars + 0x1882, 0); /* meaning unknown */
     wr8(InGame, 0xFF);
-    wr8(Vars + 0x34FA, 0xFF);
+    wr8(RenderInGame, 0xFF);
     if (!rd8(DemoMode)) {
         LevelSong();
-        wr16(Vars + 0x397C, rd16(Vars + 0x397E));
+        wr16(SongRequest, rd16(SongLevel));
     }
     do
         Yield();
-    while (AnyPlayerActive() && !rd8(Vars + 0x3521));
+    while (AnyPlayerActive() && !rd8(LevelOver));
     Untranslated("LevelPlay end", 0x4950);
 }
 
 /* $45A2: levels from 0 until the players are out. */
 static void PlayGame(void)
 {
-    wr16(Vars + 0x352C, 0);
+    wr16(LevelIndex, 0);
     if (rd8(DemoMode))
         Untranslated("PlayGame demo", 0x45AC);
-    wr16(Vars + 0x352E, 0);
+    wr16(Vars + 0x352E, 0); /* both: meaning unknown */
     wr8(Vars + 0x3520, 0);
-    wr8(Vars + 0x351D, 0xFF);
+    wr8(AbortOnFire, 0xFF);
     while (FireEdge()) /* $4AD6 */
         WaitFrame();
     if (!rd8(DemoMode))
@@ -308,7 +304,7 @@ void GameFlowMain(void)
 {
     HiScoreInit();
     for (;;) {
-        wr8(Vars + 0x3524, 0);
+        wr8(JoinBlocked, 0);
         Attract();
         PlayGame();
         Untranslated("GameOver", 0xC93A);
@@ -320,8 +316,7 @@ void GameFlowMain(void)
 static void GameFlowLoad(void)
 {
     static const uint16_t banks[] = {0, 1, 0x11, 0x12, 0x1A};
-    for (size_t i = 0; i < sizeof banks / sizeof *banks; i++)
-        BankRef(banks[i]);
+    BankRefList(banks, sizeof banks / sizeof *banks);
     BankFreeUnused();
     BankLoadPending();
     ScreenClear();
@@ -402,9 +397,9 @@ static void PlayerLife(void)
 {
     do {
         WaitFrame();
-        if (!rd8(Vars + 0x351D))
+        if (!rd8(AbortOnFire))
             Untranslated("PlayerLife out of a level", 0xB33A);
-    } while (!rd8(InGame) || rd8(Vars + 0x3521));
+    } while (!rd8(InGame) || rd8(LevelOver));
     Untranslated("PlayerLife", 0xB2D4);
 }
 
@@ -419,7 +414,7 @@ static void PlayerGame(void)
     wr8(p + 0xA, 0);
     do
         WaitFrame();
-    while (!rd8(Vars + 0x351D));
+    while (!rd8(AbortOnFire));
     p = rd32(CurrentTask + 0x116);
     wr16(p + 0x44, (uint16_t)(rd16(p + 0x44) - 1));
     if (rd16(p + 0x44) & 0x8000)
@@ -433,7 +428,7 @@ static void PlayerGame(void)
 static void TaskPlayerWait(void)
 {
     for (;;) {
-        if (!rd8(Vars + 0x3524)) {
+        if (!rd8(JoinBlocked)) {
             uint32_t p = rd32(CurrentTask + 0x116);
             if (rd8(DemoMode) || PlayerReadInput(p) & 0x80) {
                 wr8(p, 0xFF);

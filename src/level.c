@@ -2,27 +2,35 @@
 
 /* A level's setup, up to InGame: its record, map pack, map and tile blits,
    and the enemies it spawns. The record is $74 bytes, one per level from
-   $267A: +$10/$11 its banks, +$12 six enemy entries, +$2A and +$44 13-word
-   bitmaps, +$5E 11 more. Branches master1's level 0 doesn't take stop as
-   untranslated. */
+   $267A: +$10/$11 its banks, +$12 six enemy entries, then three cell
+   bitmaps, one word a row, bit 15 the leftmost column: +$2A (13 rows), +$44
+   (13) and +$5E (11). What the three are is read from how they're used:
+   probably floors, flower spots and ladder tops. Branches master1's level 0
+   doesn't take stop as untranslated. */
 
-#define LevelRecord (Vars + 0x1566)
-#define MapPack (Vars + 0x1570)
-#define MapTiles (Vars + 0x1578) /* 128 bytes a tile, 4 planes of 16 x 16 */
-#define LevelMap (Vars + 0x15DA) /* 16 x 14 tile numbers */
+#define FloorMap (Vars + 0x3E)      /* 13 rows from +$2A, then $FFFF */
+#define FlowerMap (Vars + 0x20)     /* 13 rows from +$44, then 0 */
+#define LadderMap (Vars + 2)        /* +$5E's rows, each ORed with the two above */
+#define FlowerCells (Vars + 0x1590) /* (col, row) words of FlowerMap's cells, shuffled */
+#define FlowerKind (Vars + 0x15D0)
+#define FlowerCount (Vars + 0x15D2)
+#define CellPairs (Vars + 0x1580)   /* two, 8 bytes each, from the record's +8 and +$C */
+#define TileMasks (Vars + 0x3502)
+#define TILE_GFX 0x1E808u
 
-/* $4DE6: "Loading" in the level picture's palette, while $3526(a6) is set. */
+/* $4DE6: "Loading" in the level picture's palette, if the screen's been
+   cleared. */
 void LoadingScreen(void)
 {
-    if (!rd8(Vars + 0x3526))
+    if (!rd8(ScreenCleared))
         return;
     TextToLists();
     PaletteSet(0x4E22);
     ScreenClear();
-    wr16(Vars + 0x3508, 0);
+    wr16(FadeDark, 0);
     PaletteRefresh();
-    wr16(Vars + 0x18AA, 0);
-    wr32(Vars + 0x18B8, 0xCEC2);
+    wr16(PrintDelay, 0);
+    wr32(PrintColours, 0xCEC2);
     PrintString(0x4E42);
     ObjectSpawn(TaskLoading);
 }
@@ -30,7 +38,7 @@ void LoadingScreen(void)
 /* $5D20 */
 uint32_t LevelRecordSet(void)
 {
-    uint32_t rec = 0x267A + (uint32_t)(int16_t)(uint16_t)(rd16(Vars + 0x352C) * 0x74);
+    uint32_t rec = 0x267A + sext16((uint16_t)(rd16(LevelIndex) * 0x74));
     wr32(LevelRecord, rec);
     return rec;
 }
@@ -48,37 +56,34 @@ uint16_t LevelMapPack(uint16_t level, uint16_t *first)
 }
 
 /* $5FB2 */
-void MapPackRequest(uint16_t pack) { wr16(Vars + 0x156E, pack); }
+void MapPackRequest(uint16_t pack) { wr16(MapPackWanted, pack); }
 
 /* $5FBE: frees the loaded map pack if another one is asked for. */
 void MapPackFreeStale(void)
 {
-    uint16_t loaded = rd16(Vars + 0x156C);
-    if (loaded && loaded != rd16(Vars + 0x156E))
+    uint16_t loaded = rd16(MapPackLoaded);
+    if (loaded && loaded != rd16(MapPackWanted))
         Untranslated("MapPackFree", 0x5FE0);
 }
 
-/* $5EF4: +0 the number of maps, the palette at +$C, then the maps ($E0
-   bytes each) from +$2C, then the tiles. */
+/* $5EF4: +0 the number of maps, the palette at +$C, then the maps from
+   +$2C, then the tiles. */
 static void MapPackLoad(void)
 {
-    uint16_t pack = rd16(Vars + 0x156E), sector, count;
-    wr16(Vars + 0x156C, pack);
-    uint32_t size = PackLookup(pack, &sector, &count);
-    uint32_t at = AllocMemWait(size + 0x110);
-    wr32(MapPack, at);
-    DiskReadRetry(sector, count, 0, at);
+    uint16_t pack = rd16(MapPackWanted);
+    wr16(MapPackLoaded, pack);
+    uint32_t at = PackLoad(pack, MapPack, 0);
     Unpack(at);
-    wr32(Vars + 0x157C, at + 0xC);
-    wr32(Vars + 0x1574, at + 0x2C);
+    wr32(MapPalette, at + 0xC);
+    wr32(MapMaps, at + 0x2C);
     wr32(MapTiles, at + 0x2C + rd16(at) * 0xE0u);
 }
 
 /* $5FCE: loads the map pack asked for, if it isn't the one loaded. */
 void MapPackLoadPending(void)
 {
-    uint16_t pack = rd16(Vars + 0x156E);
-    if (pack && pack != rd16(Vars + 0x156C))
+    uint16_t pack = rd16(MapPackWanted);
+    if (pack && pack != rd16(MapPackLoaded))
         MapPackLoad();
 }
 
@@ -93,21 +98,24 @@ static void TileCopy(uint32_t tile, uint32_t to)
     IntsOn();
 }
 
+/* The tile graphics map cell (col, row) shows. */
+static uint32_t CellTile(uint16_t cell) { return rd32(MapTiles) + sext16((uint16_t)(rd8(rd32(LevelMap) + sext16(cell)) << 7)); }
+
 /* $BE9E: the 16 x 14 map into a copper list struct's bitplanes. */
 static void MapDrawList(uint32_t list)
 {
-    uint32_t to = rd32(list), map = rd32(LevelMap);
-    for (int row = 0; row < 14; row++, to += 0x200)
-        for (int col = 0; col < 16; col++, to += 2)
-            TileCopy(rd32(MapTiles) + (uint32_t)(int16_t)(uint16_t)(rd8(map++) << 7), to);
+    uint32_t to = rd32(list);
+    for (uint16_t row = 0; row < 14; row++, to += 0x200)
+        for (uint16_t col = 0; col < 16; col++, to += 2)
+            TileCopy(CellTile((uint16_t)(row * 16 + col)), to);
 }
 
 /* $BE8E: into both blit sources, once if they're the same. */
 void MapDraw(void)
 {
-    MapDrawList(rd32(Vars + 0x10B8));
-    if (rd32(Vars + 0x10BC) != rd32(Vars + 0x10B8))
-        MapDrawList(rd32(Vars + 0x10BC));
+    MapDrawList(rd32(BlitSource));
+    if (rd32(BlitSource2) != rd32(BlitSource))
+        MapDrawList(rd32(BlitSource2));
 }
 
 /* $C006: tile gfx through mask over the map tile bg, into the screen. */
@@ -117,51 +125,48 @@ static void TileBlit(uint32_t to, uint32_t bg, uint32_t gfx, uint32_t mask)
         BlitStart(0x0FCA0000u, 0xFFFFFFFFu, bg, gfx, mask, to, 0, 0, 0, 0x20, 0x401);
 }
 
-/* $BF5E: tile (from the gfx at $1E808, masks at $3502(a6)) over map cell
-   (col, row) of the screen at $89C(a6). */
+/* $BF5E: tile (graphics at TILE_GFX, masks at TileMasks) over map cell
+   (col, row) of the screen. */
 static void TileDraw(uint16_t col, uint16_t row, uint16_t tile)
 {
-    uint16_t cell = (uint16_t)((row << 4) + col);
-    uint32_t bg = rd32(MapTiles) +
-                  (uint32_t)(int16_t)(uint16_t)(rd8(rd32(LevelMap) + (uint32_t)(int16_t)cell) << 7);
+    uint32_t bg = CellTile((uint16_t)((row << 4) + col));
     uint16_t off = (uint16_t)((col + (uint16_t)((uint16_t)((row << 4) + row) << 4)) * 2);
     IntsOff();
-    uint32_t to = rd32(Vars + 0x89C) + (uint32_t)(int16_t)off;
+    uint32_t to = rd32(Screen) + sext16(off);
     tile = (uint16_t)(tile << 5);
     if (tile & 0x8000)
         Untranslated("TileDraw blank", 0xBFB8);
-    uint32_t mask = rd32(Vars + 0x3502) + (uint32_t)(int16_t)tile;
-    uint32_t gfx = 0x1E808 + (uint32_t)(int16_t)(uint16_t)(tile << 2);
-    TileBlit(to, bg, gfx, mask);
+    TileBlit(to, bg, TILE_GFX + sext16((uint16_t)(tile << 2)), rd32(TileMasks) + sext16(tile));
     IntsOn();
 }
 
-/* $60E0: tiles $12..$14 down the column, rows counted from the bottom. */
-static void TileColumn(uint16_t col, uint16_t row)
+/* $60E0: tiles $12..$14 down from the cell, rows counted from the bottom. */
+static void LadderDraw(uint16_t col, uint16_t row)
 {
     row = (uint16_t)(10 - row);
     for (uint16_t i = 0; i < 3; i++)
         TileDraw(col, (uint16_t)(row + i), (uint16_t)(0x12 + i));
 }
 
-/* $6002: the record's 13 words at +$2A to $3E(a6), ended by $FFFF. */
-static void LevelCopyA(uint32_t rec)
+/* 13 words from the record to Vars, and an end word. */
+static void RowsCopy(uint32_t from, uint32_t to, uint16_t end)
 {
     for (uint32_t i = 0; i < 13 * 2; i += 2)
-        wr16(Vars + 0x3E + i, rd16(rec + 0x2A + i));
-    wr16(Vars + 0x3E + 26, 0xFFFF);
+        wr16(to + i, rd16(from + i));
+    wr16(to + 26, end);
 }
 
-/* $601E: the bitmap at +$44 to $20(a6), and its set cells as (col, row)
-   pairs at $1590(a6), shuffled. */
-static void LevelCopyB(uint32_t rec)
+/* $6002 */
+static void LevelFloors(uint32_t rec) { RowsCopy(rec + 0x2A, FloorMap, 0xFFFF); }
+
+/* $601E: the bitmap at +$44, and its set cells as (col, row) pairs,
+   shuffled. */
+static void LevelFlowers(uint32_t rec)
 {
-    wr16(Vars + 0x15D2, 0x10);
-    wr16(Vars + 0x15D0, (uint16_t)(rd16(Vars + 0x352C) % 6 * 3));
-    for (uint32_t i = 0; i < 13 * 2; i += 2)
-        wr16(Vars + 0x20 + i, rd16(rec + 0x44 + i));
-    wr16(Vars + 0x20 + 26, 0);
-    uint32_t to = Vars + 0x1590, bits = rec + 0x44;
+    wr16(FlowerCount, 0x10);
+    wr16(FlowerKind, (uint16_t)(rd16(LevelIndex) % 6 * 3));
+    RowsCopy(rec + 0x44, FlowerMap, 0);
+    uint32_t to = FlowerCells, bits = rec + 0x44;
     for (int16_t row = 12; row >= 0; row--, bits += 2) {
         uint16_t w = rd16(bits);
         for (int16_t col = 15; col >= 0; col--, w = (uint16_t)(w << 1))
@@ -171,26 +176,26 @@ static void LevelCopyB(uint32_t rec)
                 to += 4;
             }
     }
-    for (uint32_t a = Vars + 0x1590, i = 0; i < 16; i++, a += 4) {
-        uint32_t b = Vars + 0x1590 + (RandomNext() & 0x3C), t = rd32(a);
+    for (uint32_t a = FlowerCells, i = 0; i < 16; i++, a += 4) {
+        uint32_t b = FlowerCells + (RandomNext() & 0x3C), t = rd32(a);
         wr32(a, rd32(b));
         wr32(b, t);
     }
 }
 
-/* $6090: the bitmap at +$5E drawn as tile columns, and each row ORed with
-   its two neighbours above into 2(a6). */
-static void LevelCopyC(uint32_t rec)
+/* $6090: the bitmap at +$5E drawn as ladders, three cells tall, and each
+   row ORed with the two above. */
+static void LevelLadders(uint32_t rec)
 {
     uint32_t bits = rec + 0x5E;
     for (int16_t row = 10; row >= 0; row--, bits += 2) {
         uint16_t w = rd16(bits);
         for (int16_t col = 15; col >= 0; col--, w = (uint16_t)(w << 1))
             if (w & 0x8000)
-                TileColumn((uint16_t)col, (uint16_t)row);
+                LadderDraw((uint16_t)col, (uint16_t)row);
     }
     uint16_t a = 0, b = 0;
-    uint32_t to = Vars + 2;
+    uint32_t to = LadderMap;
     for (int i = 0; i < 11; i++, to += 2) {
         uint16_t w = rd16(rec + 0x5E + 2u * (uint32_t)i);
         wr16(to, (uint16_t)(w | a | b));
@@ -202,61 +207,58 @@ static void LevelCopyC(uint32_t rec)
     wr16(to + 4, 0);
 }
 
-/* $5D6C: the record's longs at +8 and +$C, each a pair of cells or
-   negative for none. */
-static void LevelPairs(uint32_t rec)
+/* $5D82: a pair of cells, or none when negative (master1's level 0). */
+static void LevelCellPair(uint32_t from, uint32_t to)
 {
-    static const uint16_t from[] = {8, 0xC}, to[] = {0x1580, 0x1588};
-    for (int i = 0; i < 2; i++) {
-        if (!(rd32(rec + from[i]) & 0x80000000u))
-            Untranslated("LevelPairs", 0x5D84);
-        wr32(Vars + to[i], 0);
-        wr32(Vars + to[i] + 4, 0);
-    }
+    if (!(rd32(from) & 0x80000000u))
+        Untranslated("LevelCellPair", 0x5D84);
+    wr32(to, 0);
+    wr32(to + 4, 0);
 }
 
-/* $5D34: optional objects at +2/+3; master1's level 0 has none. */
-static void LevelOptional(uint32_t rec)
+/* $5D6C */
+static void LevelCellPairs(uint32_t rec)
+{
+    LevelCellPair(rec + 8, CellPairs);
+    LevelCellPair(rec + 0xC, CellPairs + 8);
+}
+
+/* $5D34 (+2/+3) and $5DE0 (+4/+6): objects master1's level 0 has none of. */
+static void LevelExtras(uint32_t rec)
 {
     if (!(rd8(rec + 2) & 0x80) || !(rd8(rec + 3) & 0x80))
-        Untranslated("LevelOptional", 0x5D4C);
-}
-
-/* $5DE0: optional objects at +4/+6; none in level 0 either. */
-static void LevelOptional2(uint32_t rec)
-{
+        Untranslated("LevelExtras", 0x5D4C);
     if (!(rd16(rec + 4) & 0x8000) || !(rd16(rec + 6) & 0x8000))
-        Untranslated("LevelOptional2", 0x5DF0);
+        Untranslated("LevelExtras", 0x5DF0);
 }
 
-/* $5E3C: one enemy entry: x, y, type, path. */
+/* $5E3C: one enemy entry: x, y, kind, path. */
 static void EnemySpawn(uint32_t e)
 {
     if (rd8(e) & 0x80)
         return;
     IntsOff();
-    uint8_t type = rd8(e + 2);
+    uint8_t kind = rd8(e + 2);
     uint32_t o = ObjectSpawn(TaskEnemy);
-    wr8(o + 0x146, type);
-    uint16_t path = (uint16_t)(rd8(e + 3) * 2);
-    wr32(o + 0x158, 0x266C + (uint32_t)(int16_t)rd16(0x266C + path));
+    wr8(o + OBJ_FRAME, kind);
+    wr32(o + OBJ_PATH, 0x266C + sext16(rd16(0x266C + rd8(e + 3) * 2u)));
     uint16_t x = (uint16_t)((int16_t)(int8_t)rd8(e) << 4);
-    wr16(o + 0x122, x);
-    wr16(o + 0x164, x);
+    wr16(o + OBJ_X, x);
+    wr16(o + OBJ_HOME_X, x);
     if (x <= 0x80)
-        wr8(o + 0x145, rd8(o + 0x145) | 1);
+        wr8(o + OBJ_FLAGS, rd8(o + OBJ_FLAGS) | 1);
     uint16_t y = (uint16_t)((int16_t)(int8_t)rd8(e + 1) << 4);
-    wr16(o + 0x126, y);
-    wr16(o + 0x166, y);
-    wr16(Vars + 0x15D4, (uint16_t)(rd16(Vars + 0x15D4) + 1));
+    wr16(o + OBJ_Y, y);
+    wr16(o + OBJ_HOME_Y, y);
+    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) + 1));
     IntsOn();
 }
 
 /* $5E1A */
 static void EnemiesSpawn(uint32_t rec)
 {
-    wr16(Vars + 0x15D4, 0);
-    wr16(Vars + 0x15D6, 0);
+    wr16(EnemiesLeft, 0);
+    wr16(Vars + 0x15D6, 0); /* meaning unknown */
     for (uint32_t e = rec + 0x12, n = 0; n < 6; n++, e += 4)
         EnemySpawn(e);
 }
@@ -265,11 +267,10 @@ static void EnemiesSpawn(uint32_t rec)
 void LevelSetup(void)
 {
     uint32_t rec = rd32(LevelRecord);
-    LevelCopyA(rec);
-    LevelCopyB(rec);
-    LevelCopyC(rec);
-    LevelPairs(rec);
-    LevelOptional(rec);
-    LevelOptional2(rec);
+    LevelFloors(rec);
+    LevelFlowers(rec);
+    LevelLadders(rec);
+    LevelCellPairs(rec);
+    LevelExtras(rec);
     EnemiesSpawn(rec);
 }

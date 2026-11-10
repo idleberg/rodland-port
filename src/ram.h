@@ -26,6 +26,9 @@ static inline void wr32(uint32_t a, uint32_t v)
     wr16(a + 2, (uint16_t)v);
 }
 
+/* A word as adda.w and (d16,An) use it: sign-extended to 32 bits. */
+static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w; }
+
 /* Names from re/symbols.txt. Vars is a6 everywhere in the original. */
 #define Vars 0x1F488u
 #define FreeListHigh 0x1F500u /* $78(a6): blocks at $80000 and up */
@@ -58,10 +61,49 @@ static inline void wr32(uint32_t a, uint32_t v)
 #define DemoMode 0x229A2u
 #define FireReleased 0x229A3u
 #define AttractAbort 0x229A4u
-#define AbortOnFire 0x229A5u
+#define AbortOnFire 0x229A5u /* $351D(a6): set for a whole game, from PlayGame on */
 #define InGame 0x229A6u
 #define RandomSeed 0x229B0u
 #define MusicOff 0x22E0Au
+
+/* More of Vars, named as a6 offsets. */
+#define Screen (Vars + 0x89Cu)             /* the screen's bitplanes, 4 planes $1DC0 apart, 34 bytes a row */
+#define BlitSource (Vars + 0x10B8u)        /* two copper list structs TaskRender restores from */
+#define BlitSource2 (Vars + 0x10BCu)
+#define ObjectEpoch (Vars + 0x140Cu)       /* bumped to end every object watching it (ObjectSpawn's default) */
+#define EnemyEpoch (Vars + 0x1412u)        /* the same for enemies; QuitGame bumps it */
+#define LevelCount (Vars + 0x1414u)        /* bumped as each level starts */
+#define LevelRecord (Vars + 0x1566u)       /* this level's $74-byte record */
+#define MapFirstLevel (Vars + 0x156Au)     /* the loaded map pack's first level */
+#define MapPackLoaded (Vars + 0x156Cu)     /* pack index, 0 for none */
+#define MapPackWanted (Vars + 0x156Eu)
+#define MapPack (Vars + 0x1570u)           /* its block */
+#define MapMaps (Vars + 0x1574u)           /* its maps, $E0 bytes each */
+#define MapTiles (Vars + 0x1578u)          /* its tiles, 128 bytes each: 4 planes of 16 x 16 */
+#define MapPalette (Vars + 0x157Cu)
+#define EnemiesLeft (Vars + 0x15D4u)
+#define LevelMap (Vars + 0x15DAu)          /* this level's 16 x 14 tile numbers */
+#define PrintCol (Vars + 0x18A4u)          /* PrintString's cursor, in characters */
+#define PrintRow (Vars + 0x18A6u)
+#define PrintDelay (Vars + 0x18AAu)        /* ticks between PrintString's characters */
+#define PrintBack (Vars + 0x18ACu)         /* BigGlyph reads the background here */
+#define PrintPlanesB (Vars + 0x18B0u)      /* and draws into these two */
+#define PrintPlanesA (Vars + 0x18B4u)
+#define PrintColours (Vars + 0x18B8u)      /* BigGlyph's plane pattern, 4 bytes a row */
+#define ColorCycleCount (Vars + 0x34F8u)   /* 0..7, negative stops ColorCycle */
+#define RenderInGame (Vars + 0x34FAu)      /* TaskRender's in-game work on */
+#define FadeTint (Vars + 0x3506u)          /* towards white, 0..$100 */
+#define FadeDark (Vars + 0x3508u)          /* towards black, 0..$100 */
+#define PaletteCurrent (Vars + 0x350Au)
+#define LevelOver (Vars + 0x3521u)
+#define GameQuit (Vars + 0x3522u)          /* set by QuitGame */
+#define PrintFireCuts (Vars + 0x3523u)     /* PrintString stops on fire; cleared after */
+#define JoinBlocked (Vars + 0x3524u)       /* TaskPlayer waits while it's set */
+#define ScreenCleared (Vars + 0x3526u)     /* set by ScreenClear */
+#define LevelIndex (Vars + 0x352Cu)        /* 0-based */
+#define DemoIndex (Vars + 0x3530u)         /* 0..3 */
+#define SongRequest (Vars + 0x397Cu)
+#define SongLevel (Vars + 0x397Eu)         /* this level's song */
 
 /* Task block, $116 bytes; a list head is a block too. */
 #define TASK_NEXT 0x0
@@ -69,5 +111,27 @@ static inline void wr32(uint32_t a, uint32_t v)
 #define TASK_SP 0xE
 #define TASK_PRIO 0x112
 #define TASK_SIZE 0x114
+
+/* Object block, $18C bytes: a VBL task (ObjectSpawn) with these past the
+   task fields. +$15C, +$160 and +$169 are copied or cleared with the rest,
+   meaning unknown. */
+#define OBJ_WATCH 0x8          /* long: the word it watches */
+#define OBJ_WATCHED 0xC        /* that word at spawn; the object ends when it moves */
+#define OBJ_PARENT 0x116
+#define OBJ_CHILDREN 0x11A
+#define OBJ_SIBLING 0x11E
+#define OBJ_X 0x122            /* 16.16 */
+#define OBJ_Y 0x126            /* 16.16 */
+#define OBJ_DX 0x12A
+#define OBJ_FLAGS 0x145        /* bit 0 mirrored, 1 keeps its priority, 2 hidden, 5/6 other draws */
+#define OBJ_FRAME 0x146        /* word: bank, then frame */
+#define OBJ_ANIM 0x148         /* cursor into frame bytes, $FF loops */
+#define OBJ_ANIM_START 0x14C
+#define OBJ_ANIM_LEFT 0x150    /* ticks to the next frame */
+#define OBJ_ANIM_TICKS 0x154   /* ticks a frame */
+#define OBJ_PATH 0x158
+#define OBJ_HOME_X 0x164
+#define OBJ_HOME_Y 0x166
+#define OBJ_KIND 0x16A
 
 #endif

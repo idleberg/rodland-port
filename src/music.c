@@ -6,7 +6,6 @@
    untranslated. */
 
 #define SongCurrent (Vars + 0x397A)
-#define SongRequest (Vars + 0x397C)
 #define MusicVolume (Vars + 0x3980)
 #define MusicTempoAcc (Vars + 0x366E)
 #define MusicTempo (Vars + 0x3670)
@@ -79,6 +78,7 @@ static void MusicSetSong(uint16_t song)
    byte) and +$96 transpose (high byte), +$98 volume, +$9A priority, +$9C
    owner, +$9E side, +$B6 the channel, +$BA instrument, +$BE its zone. */
 #define V_CHANNEL 0xB6
+#define Channel(n) (Vars + 0x3636 + (n) * 0xEu)
 
 /* A word write to channel register base + off, as the original's (a4). */
 static void ChannelReg(uint32_t base, uint16_t off, uint16_t value)
@@ -115,8 +115,8 @@ static uint32_t ChannelTake(uint32_t a, uint32_t b, uint16_t prio, uint16_t owne
 /* $E866: side 0 left, 1 right, 2 left then right, 3 right then left. */
 static uint32_t ChannelAlloc(uint16_t prio, uint16_t owner, uint16_t side)
 {
-#define LEFT ChannelTake(Vars + 0x3636, Vars + 0x3660, prio, owner)
-#define RIGHT ChannelTake(Vars + 0x3644, Vars + 0x3652, prio, owner)
+#define LEFT ChannelTake(Channel(0), Channel(3), prio, owner)
+#define RIGHT ChannelTake(Channel(1), Channel(2), prio, owner)
     uint32_t ch;
     switch (side) {
     case 0: return LEFT;
@@ -259,7 +259,7 @@ static void VoiceUpdate(uint32_t v)
     ChannelReg(regs, 8, (uint16_t)((uint16_t)(vol * rd16(MusicVolume)) >> 8));
     if (rd8(v + 6)) {
         uint16_t loop = rd16(zone + 6);
-        uint32_t at = rd32(zone) + (uint32_t)(int16_t)(uint16_t)((rd16(zone + 4) - loop) * 2);
+        uint32_t at = rd32(zone) + sext16((uint16_t)((rd16(zone + 4) - loop) * 2));
         ChannelReg(regs, 4, loop);
         ChannelReg(regs, 0, (uint16_t)(at >> 16));
         ChannelReg(regs, 2, (uint16_t)at);

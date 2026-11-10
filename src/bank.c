@@ -123,6 +123,28 @@ static uint32_t BankLoad(uint16_t pack)
     return bank;
 }
 
+/* The shape TitlePictureLoad ($D29E), PictureLoad ($D440) and MapPackLoad
+   ($5EF4) share: pack into a new block of its size + $110, that size kept
+   at size_at (if not 0), the block at at, then read. Not unpacked. */
+uint32_t PackLoad(uint16_t pack, uint32_t at, uint32_t size_at)
+{
+    uint16_t sector, count;
+    uint32_t size = PackLookup(pack, &sector, &count);
+    if (size_at)
+        wr32(size_at, size + 0x110);
+    uint32_t blk = AllocMemWait(size + 0x110);
+    wr32(at, blk);
+    DiskReadRetry(sector, count, 0, blk);
+    return blk;
+}
+
+/* BankRef for each of n banks, in order. */
+void BankRefList(const uint16_t *banks, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        BankRef(banks[i]);
+}
+
 /* $B426 */
 void BankRef(uint16_t bank) { wr16(BankRefs + (uint16_t)(bank * 2), (uint16_t)(rd16(BankRefs + (uint16_t)(bank * 2)) + 1)); }
 
@@ -144,7 +166,7 @@ static void BankFree(uint16_t pack, uint32_t bank)
     uint16_t sector, count;
     uint32_t size = PackLookup(pack, &sector, &count);
     for (uint32_t f = bank + 0x80; f < bank + size;
-         f += 0x16 + (uint32_t)(int16_t)(uint16_t)(rd16(f + 0x12) * 4))
+         f += 0x16 + sext16((uint16_t)(rd16(f + 0x12) * 4)))
         FrameFree(f);
     FreeMem(bank, size + 0x80 + 0x110);
 }

@@ -3,7 +3,6 @@
 /* TaskHud ($AED0) and its six draws. Every draw masks VERTB (IntsOffNest)
    and most switch to the second font for its length. */
 
-#define LevelIndex (Vars + 0x352C)
 #define HUD_COLOURS 0xC55Au
 /* player record fields */
 #define P_OUT 0x3     /* no lives drawn */

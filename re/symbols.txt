@@ -104,10 +104,10 @@
 00005FBE MapPackFreeStale code
 00005FCE MapPackLoadPending code
 00005FE0 MapPackFree code
-00006002 LevelCopyA code
-0000601E LevelCopyB code
-00006090 LevelCopyC code
-000060E0 TileColumn code
+00006002 LevelFloors code
+0000601E LevelFlowers code
+00006090 LevelLadders code
+000060E0 LadderDraw code
 000082BE TaskEnemy code
 00009A82 TaskHurry code
 00009AC8 TaskLevelEnd code
