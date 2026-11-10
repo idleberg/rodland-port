@@ -33,6 +33,19 @@ void symbols_free(Symbols *s);
    [track, track + track_len). Reads the lists from port, a CHIP_LEN image. */
 void parity_mask(const uint8_t *port, uint32_t track, uint32_t track_len, uint8_t mask[CHIP_LEN]);
 
+/* Freed track buffers' bytes as the port held them when an allocation took
+   the buffer over (ADR 0010). The new owner leaves some unwritten, and there
+   the original still has its MFM, which the port never writes. Each byte
+   stays masked while the port holds the value it had then. Zero it to start. */
+typedef struct {
+    uint8_t held[CHIP_LEN], val[CHIP_LEN];
+} Residue;
+
+/* Records [addr, addr + len) from port, a CHIP_LEN image. */
+void residue_take(Residue *r, const uint8_t *port, uint32_t addr, uint32_t len);
+/* Sets mask[a] for each recorded byte port still holds. */
+void residue_mask(const Residue *r, const uint8_t *port, uint8_t mask[CHIP_LEN]);
+
 /* Prints each run of unmasked differences in [start, start + len) as
    "Symbol+off: expected .. actual ..". port and expected hold that range.
    Returns the number of differing bytes; with out NULL, only counts. */
@@ -46,6 +59,7 @@ typedef struct {
     const Symbols *syms;
     FILE *out;
     uint32_t track, track_len; /* 0 length: no track buffer to mask */
+    const Residue *residue;    /* NULL: none */
     /* ---- */
     uint32_t compared, gap, longest_gap;
     int has_good_chip;

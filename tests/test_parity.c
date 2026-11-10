@@ -53,6 +53,21 @@ static void test_supervisor_stack_and_track_buffer_are_masked(void)
     assert(!mask[0x6FFFF] && mask[0x70000] && mask[0x732FF] && !mask[0x73300]);
 }
 
+/* A freed track buffer's bytes stay masked until the port writes them. */
+static void test_freed_track_buffer_residue_is_masked(void)
+{
+    static Residue r;
+    memset(&r, 0, sizeof r);
+    memset(port, 0, sizeof port);
+    lists(port, TaskListMain, BLOCK0);
+    port[0x70010] = 0x5A;
+    residue_take(&r, port, 0x70000, 0x3300);
+    port[0x70001] = 0x12; /* the new owner writes this one */
+    parity_mask(port, 0, 0, mask);
+    residue_mask(&r, port, mask);
+    assert(!mask[0x6FFFF] && mask[0x70000] && !mask[0x70001] && mask[0x70010] && mask[0x732FF] && !mask[0x73300]);
+}
+
 static void test_vbl_register_save_is_masked(void)
 {
     memset(port, 0, sizeof port);
@@ -263,6 +278,7 @@ int main(int argc, char **argv)
     assert(argc == 2);
     test_live_block_stack_is_masked();
     test_supervisor_stack_and_track_buffer_are_masked();
+    test_freed_track_buffer_residue_is_masked();
     test_vbl_register_save_is_masked();
     test_text_scratch_is_masked();
     test_adjacent_differences_merge_into_named_run();

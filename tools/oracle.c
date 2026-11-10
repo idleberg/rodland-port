@@ -52,6 +52,7 @@ static InputSource Src;
 static uint32_t Frame;
 static uint64_t Sites;
 static uint32_t Track; /* masked, as in runner.c */
+static Residue Res;
 static const char *OutDir, *RefDir;
 static FILE *OutTrace, *OutVars;
 static int Boundary; /* the next VBL starts a step, not one inside DiskIo */
@@ -132,8 +133,10 @@ static void step(uint32_t *budget)
         Ran[pc] = 1;
     if (pc == 0x4FCE) { /* AllocMem takes a0, d0 bytes: no longer the old track buffer */
         uint32_t a = reg(M68K_REG_A0), n = reg(M68K_REG_D0);
-        if (Track && a < Track + TRACK_LEN && Track < a + n)
+        if (Track && a < Track + TRACK_LEN && Track < a + n) {
+            residue_take(&Res, Mem, Track, TRACK_LEN);
             Track = 0;
+        }
     }
     if (!--*budget)
         die("no end in sight", pc);
@@ -156,6 +159,7 @@ static uint32_t compare(const char *refdir, const Symbols *syms)
     if (Read(0x209EA, 4))
         Track = Read(0x209EA, 4);
     parity_mask(Mem, Track, Track ? TRACK_LEN : 0, Mask);
+    residue_mask(&Res, Mem, Mask);
     printf("frame %X: compare with chip_%X.bin\n", (unsigned)Frame, (unsigned)Frame);
     uint32_t n = parity_diff(stdout, syms, Mem, Ref, 0, MEM, Mask);
     printf("frame %X: %u bytes differ\n", (unsigned)Frame, (unsigned)n);

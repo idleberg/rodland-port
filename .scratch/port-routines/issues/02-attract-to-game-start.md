@@ -1,7 +1,7 @@
 # Parity covers master1's attract and menu frames
 
 Status: ready-for-agent
-Blocked by: 07
+Blocked by: 07, 08
 
 Spec: [Port routines until parity covers master1](../spec.md).
 

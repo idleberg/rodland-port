@@ -8,15 +8,20 @@
 
 /* The track buffer is masked from the first DiskRead through it (or from a
    compare that finds DiskTrackBuf set, for a dump taken with one) until an
-   allocation overlaps it: DiskMotorOff frees it with its MFM left in place. */
+   allocation overlaps it: DiskMotorOff frees it with its MFM left in place.
+   Then each byte stays masked while the port holds the value it had then
+   (Residue, ADR 0010). */
 static uint32_t Track;
+static Residue Res;
 
 static void TrackRead(uint32_t track) { Track = track; }
 
 static void TrackAlloc(uint32_t addr, uint32_t size)
 {
-    if (Track && addr < Track + TRACK_LEN && Track < addr + size)
+    if (Track && addr < Track + TRACK_LEN && Track < addr + size) {
+        residue_take(&Res, ram, Track, TRACK_LEN);
         Track = 0;
+    }
 }
 
 static int read_chip0(const char *refdir, uint8_t chip[CHIP_LEN], FILE *out)
@@ -77,7 +82,8 @@ int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FIL
 
     Parity p;
     memset(&p, 0, sizeof p);
-    p.trace = &trace, p.syms = syms, p.out = out;
+    p.trace = &trace, p.syms = syms, p.out = out, p.residue = &Res;
+    memset(&Res, 0, sizeof Res);
     InputSource src = {.log = log};
     CoreSeedRam(chip);
     CoreAttachInput(&src);

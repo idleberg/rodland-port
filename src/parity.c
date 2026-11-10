@@ -64,6 +64,20 @@ void parity_mask(const uint8_t *port, uint32_t track, uint32_t track_len, uint8_
     mask_range(mask, track, track_len);
 }
 
+void residue_take(Residue *r, const uint8_t *port, uint32_t addr, uint32_t len)
+{
+    for (uint32_t i = 0; i < len; i++) {
+        uint32_t a = (addr + i) & (CHIP_LEN - 1);
+        r->held[a] = 1, r->val[a] = port[a];
+    }
+}
+
+void residue_mask(const Residue *r, const uint8_t *port, uint8_t mask[CHIP_LEN])
+{
+    for (uint32_t a = 0; a < CHIP_LEN; a++)
+        mask[a] |= r->held[a] && port[a] == r->val[a];
+}
+
 static int by_addr(const void *a, const void *b)
 {
     uint32_t x = ((const Symbol *)a)->addr, y = ((const Symbol *)b)->addr;
@@ -192,6 +206,8 @@ int parity_frame(Parity *p, const uint8_t *port, uint32_t frame)
     }
 
     parity_mask(port, p->track, p->track_len, mask);
+    if (p->residue)
+        residue_mask(p->residue, port, mask);
     if (parity_diff(NULL, p->syms, port + start, chip, start, len, mask)) {
         fprintf(p->out, "frame %X, tier %d, last good tier 2 frame ", frame, tier);
         if (p->has_good_chip)

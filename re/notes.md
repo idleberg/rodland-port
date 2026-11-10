@@ -206,7 +206,7 @@ Checked with `tools/oracle.c` (`mise run oracle`), a Musashi run of the original
 | `$48F4` | `LevelPlay`, `bsr FadeOut` | `MapDraw` (`$453`..`$455`) and the level setup |
 | `$BC68` | `FadeIn`, `bsr WaitFrame` | `PaletteRefresh`, once a step: one of level 1's steps takes 2 frames (`$462`..`$464`) |
 
-Candidates that turned out not to be needed: `$D302` (`$BA5A` already lands the title's clear in `$1CA`), `$4896` and the `BankMirror` calls, `$4904`, and the `$D4FC`/`$D54A`/`$D55A` page points. With these the oracle matches master1's tier 1 at every settled frame through `$46E`, and its dumps up to `$28A`. At `$452` and `$458` what's left is MFM in the two freed track buffers (`$3FF88`, live `$1F5`..`$214`, and `$550D0`, `$2AE`..`$44A`): a block allocated over one leaves bytes unwritten, so the original's MFM shows through where the port has zeros. The track buffer mask ends at the overlapping allocation, so it doesn't cover them.
+Candidates that turned out not to be needed: `$D302` (`$BA5A` already lands the title's clear in `$1CA`), `$4896` and the `BankMirror` calls, `$4904`, and the `$D4FC`/`$D54A`/`$D55A` page points. With these the oracle matches master1's tier 1 at every settled frame through `$46E`, and its dumps up to `$28A`. At `$452` and `$458` what's left is MFM in the two freed track buffers (`$3FF88`, live `$1F5`..`$214`, and `$550D0`, `$2AE`..`$44A`): a block allocated over one leaves bytes unwritten, so the original's MFM shows through where the port has zeros. The residue mask (ADR 0010) covers them, and the oracle compares clean through `$46E`.
 
 Capture breakpoints: with all ten first candidates (fourteen breakpoints with capture's own) FS-UAE's replay left master1 at frame 2; each set of five or six tried replayed exactly. Keep the set small.
 
@@ -214,7 +214,7 @@ Capture breakpoints: with all ten first candidates (fourteen breakpoints with ca
 
 ### Masks and checks the runner adds
 
-- Track buffer: masked from the first `DiskRead` through it (`DiskReadHook`), or from a compare that finds `DiskTrackBuf` (`$1562(a6)`) set, until `AllocHook` sees `AllocMem` hand out a block that overlaps it. `DiskMotorOff` (`$E8D8`) frees it and clears the pointer, leaving its MFM behind. The oracle applies the same rule.
+- Track buffer: masked from the first `DiskRead` through it (`DiskReadHook`), or from a compare that finds `DiskTrackBuf` (`$1562(a6)`) set, until `AllocHook` sees `AllocMem` hand out a block that overlaps it. `DiskMotorOff` (`$E8D8`) frees it and clears the pointer, leaving its MFM behind. At that allocation `residue_take` records the port's bytes in the buffer, and each stays masked while the port still holds it: the new owner leaves some unwritten (ADR 0010). The oracle applies the same rule.
 - `VblRegSave` (`$208E0`..`$20917`): always masked, in `parity_mask`.
 - Slow RAM: `slow_first.bin` and `slow_last.bin` in the reference dir must be equal when present; otherwise it's a harness error (exit 2).
 - Lowest supervisor `sp`: `$22A90` (`$3608(a6)`), measured in master1 (ticket 09). `SUPER_SP_LOW` in `parity.c` masks `$22A90`..`$22AB9` with no margin; if a later run goes deeper, parity names stack bytes below `$22A90`, and that's the signal to lower it.
