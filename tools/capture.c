@@ -8,9 +8,10 @@
    The debugger is driven over FS-UAE's stdin and stdout: each command is
    written once the previous prompt has been read.
 
-   Pass 1 writes input.log, trace.txt and vars.bin; pass 2 replays again,
-   takes the tier 2 dumps and the slow RAM dumps, and checks it saw the same
-   frames. --late accepts a recording that entered the debugger after
+   Pass 1 writes trace.txt and vars.bin; pass 2 replays again, takes the
+   tier 2 dumps and the slow RAM dumps, and checks it saw the same frames.
+   input.log comes last, with each load's busy count from pass 1's settled
+   flags. --late accepts a recording that entered the debugger after
    VblHandler was installed (a test recording, not a master run). */
 #include "capture.h"
 #include "sha256.h"
@@ -369,7 +370,8 @@ int main(int argc, char **argv)
     snprintf(path, sizeof path, "%s/t1", dir);
     mkdir_p(path);
 
-    /* pass 1: input log, trace.txt, tier 1 */
+    /* pass 1: input log, trace.txt, tier 1; the log is written once the
+       settled flags give each load's busy count */
     Capture one;
     replay(&p, 1, &one);
     uint32_t n = one.log.nframes;
@@ -378,10 +380,6 @@ int main(int argc, char **argv)
     memcpy(one.log.adf_sha256, head.adf_sha256, sizeof head.adf_sha256);
     memcpy(one.log.fsuae, head.fsuae, sizeof head.fsuae);
     memcpy(one.log.rec, head.rec, sizeof head.rec);
-    snprintf(path, sizeof path, "%s/input.log", dir);
-    if (!(f = fopen(path, "w")) || inputlog_write(f, &one.log) || fclose(f))
-        die("can't write %s", path);
-
     uint8_t *flags = malloc(n), *pick = malloc(n), *slice = malloc(TIER1_LEN);
     if (!flags || !pick || !slice)
         die("out of memory");
@@ -418,6 +416,10 @@ int main(int argc, char **argv)
         memcmp(two.log.loads, one.log.loads, one.log.nloads * sizeof *one.log.loads) ||
         memcmp(two.pc, one.pc, n * sizeof *one.pc))
         die("pass 2 didn't replay pass 1's frames: the replay isn't deterministic");
+    capture_busy(flags, &one.log);
+    snprintf(path, sizeof path, "%s/input.log", dir);
+    if (!(f = fopen(path, "w")) || inputlog_write(f, &one.log) || fclose(f))
+        die("can't write %s", path);
 
     uint32_t nsettled = 0, ndumps = 0;
     for (uint32_t k = 0; k < n; k++)

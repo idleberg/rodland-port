@@ -61,6 +61,16 @@ static void test_vbl_register_save_is_masked(void)
     assert(!mask[0x208DF] && mask[0x208E0] && mask[0x20917] && !mask[0x20918]);
 }
 
+/* ADR 0008: whichever HUD draw ran last */
+static void test_text_scratch_is_masked(void)
+{
+    memset(port, 0, sizeof port);
+    lists(port, TaskListMain, BLOCK0);
+    parity_mask(port, 0, 0, mask);
+    assert(!mask[0x20D43] && mask[0x20D44] && mask[0x20D4F] && !mask[0x20D50]);
+    assert(!mask[0x22995] && mask[0x22996] && mask[0x229A1] && !mask[0x229A2]); /* DemoMode */
+}
+
 static FILE *text(const char *s)
 {
     FILE *f = tmpfile();
@@ -254,6 +264,7 @@ int main(int argc, char **argv)
     test_live_block_stack_is_masked();
     test_supervisor_stack_and_track_buffer_are_masked();
     test_vbl_register_save_is_masked();
+    test_text_scratch_is_masked();
     test_adjacent_differences_merge_into_named_run();
     test_unsettled_frames_are_counted_not_compared(argv[1]);
     test_difference_stops_with_report(argv[1]);

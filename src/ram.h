@@ -35,18 +35,26 @@ static inline void wr32(uint32_t a, uint32_t v)
 #define JoyPort1 0x1F4FAu
 #define JoyPort0 0x1F4FCu
 #define LastKeyCode 0x1F4FEu
+#define CopperListOther 0x20538u /* $10B0(a6): the list being drawn */
+#define CopperList 0x2053Cu      /* $10B4(a6): the list shown */
 #define TaskListMain 0x20548u
 #define TaskListVbl 0x2065Eu
 #define TaskList3 0x20774u
 #define TaskCount 0x2088Au
 #define TickCount 0x20890u
 #define IntsOffNest 0x2089Eu
+#define BankPtrs 0x20926u /* $149E(a6): 32 longs */
 #define DiskTrackBuf 0x209EAu /* $1562(a6): DiskRead's $3300-byte buffer, 0 when freed */
 #define FrameSkip 0x20920u
 #define SavedVec60 0x20922u
 #define Player1 0x20C28u
 #define Player2 0x20C78u
 #define Paused 0x20D13u
+#define FontAlt 0x20D0Fu /* $1887(a6): set, the second font */
+#define TextCol 0x20D44u /* TextState, $18BC(a6): its bit 0 a "lead with a space" flag */
+#define TextRow 0x20D46u
+#define TextColours 0x20D4Cu
+#define TextBuf 0x22996u
 #define DemoMode 0x229A2u
 #define FireReleased 0x229A3u
 #define AttractAbort 0x229A4u

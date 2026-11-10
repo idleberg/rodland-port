@@ -29,7 +29,7 @@ void symbols_free(Symbols *s);
 
 /* Sets mask[a] for each chip address the compare skips: +$E..+$111 of every
    block linked into TaskListMain, TaskListVbl or TaskList3 (heads too), the
-   supervisor stack, VblRegSave, and the track buffer
+   supervisor stack, VblRegSave, the text routines' scratch, and the track buffer
    [track, track + track_len). Reads the lists from port, a CHIP_LEN image. */
 void parity_mask(const uint8_t *port, uint32_t track, uint32_t track_len, uint8_t mask[CHIP_LEN]);
 

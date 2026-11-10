@@ -40,6 +40,10 @@ int capture_key(Capture *c, uint8_t code); /* decoded at $B908 */
 void capture_overrun(Capture *c, int vertb); /* INTREQR VERTB as $BD44 read it */
 int capture_load(Capture *c, uint32_t frame, uint32_t vbls); /* a DiskIo call */
 
+/* Sets each load's busy count (see reflog.h) from the settled flags, one
+   per log->nframes. */
+void capture_busy(const uint8_t *settled, InputLog *log);
+
 /* Marks the frames that get a tier 2 dump: frame 0 (settled or not), the first settled frame
    at or after each 50-frame mark, and the first settled frame after each
    DiskIo return. pick holds log->nframes entries. */

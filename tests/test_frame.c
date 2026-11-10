@@ -111,7 +111,7 @@ static void TaskVblWatch(void)
 static void test_disk_io_runs_logged_vbls(void)
 {
     reset();
-    Loads[0] = (InputLoad){0, 3};
+    Loads[0] = (InputLoad){0, 3, 0};
     Log.nloads = 1;
     SpawnTaskMain(0, 0x116, TaskLoad);
     SpawnTaskMain(1, 0x116, TaskMainCount);
@@ -124,6 +124,18 @@ static void test_disk_io_runs_logged_vbls(void)
     assert(MainRuns >= 2);
     assert(rd16(IntsOffNest) == 0);
     assert(Src.next_load == 1);
+}
+
+/* Entered in frame 0 for a load logged in frame 2: two frames of the
+   original's CPU time first, then 3 VBLs of load and 4 busy ones. */
+static void test_disk_io_waits_for_the_logged_frame_and_busy(void)
+{
+    reset();
+    Loads[0] = (InputLoad){2, 3, 4};
+    Log.nloads = 1;
+    SpawnTaskMain(0, 0x116, TaskLoad);
+    assert(CoreStep() == STEP_SETTLED);
+    assert(Frame == 1 + 2 + 3 + 4 && rd32(TickCount) == Frame);
 }
 
 static void test_overrun_sets_frame_skip(void)
@@ -240,6 +252,7 @@ int main(int argc, char **argv)
     test_restless_task_hits_cap();
     test_pause_freezes_tick();
     test_disk_io_runs_logged_vbls();
+    test_disk_io_waits_for_the_logged_frame_and_busy();
     test_overrun_sets_frame_skip();
     test_fixture_disk(argc > 1 ? argv[1] : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf");
     test_untranslated_stops(); /* a stop is final until a reseed */

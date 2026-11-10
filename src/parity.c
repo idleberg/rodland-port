@@ -23,6 +23,14 @@
 #define VBL_REG_SAVE 0x208E0u
 #define VBL_REG_SAVE_LEN 0x38u
 
+/* The text routines' scratch (ADR 0008): cursor, screen offset and font at
+   $18BC..$18C7(a6), and the $350E(a6) text buffer up to DemoMode. Which HUD
+   draw left them is set by CPU time in the original. */
+#define TEXT_STATE 0x20D44u
+#define TEXT_STATE_LEN 0xCu
+#define TEXT_BUF 0x22996u
+#define TEXT_BUF_LEN 0xCu
+
 static uint32_t be32(const uint8_t *m, uint32_t a)
 {
     a &= CHIP_LEN - 1;
@@ -51,6 +59,8 @@ void parity_mask(const uint8_t *port, uint32_t track, uint32_t track_len, uint8_
     }
     mask_range(mask, SUPER_SP_LOW, SUPER_SP_TOP - SUPER_SP_LOW);
     mask_range(mask, VBL_REG_SAVE, VBL_REG_SAVE_LEN);
+    mask_range(mask, TEXT_STATE, TEXT_STATE_LEN);
+    mask_range(mask, TEXT_BUF, TEXT_BUF_LEN);
     mask_range(mask, track, track_len);
 }
 

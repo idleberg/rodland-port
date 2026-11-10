@@ -11,6 +11,8 @@
    directly is replaced by the seams decided in the runtime model. */
 
 Paula paula;
+Blitter blitter;
+uint32_t Cop1lc;
 uint32_t Frame;
 int MainPasses;
 
@@ -19,6 +21,19 @@ static const uint8_t *Adf;
 static uint32_t CopylockKey;
 
 void CoreAttachInput(InputSource *src) { Input = src; }
+
+#define COP1LCH 0x080
+#define COP1LCL 0x082
+
+void CustomWrite(uint16_t reg, uint16_t value)
+{
+    if (reg == COP1LCH)
+        Cop1lc = (uint32_t)value << 16 | (Cop1lc & 0xFFFF);
+    else if (reg == COP1LCL)
+        Cop1lc = (Cop1lc & 0xFFFF0000u) | value;
+    else if (!blit_write(&blitter, ram, reg, value) && !paula_write(&paula, reg, value))
+        CoreStop("custom write $%03X = $%04X: no model", reg, value);
+}
 
 static const InputFrame *FrameInput(void)
 {
@@ -191,7 +206,7 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
     int bad = !count || sector + count > 0x6E0; /* returns $1E before any seek */
     long vbls = Input ? input_load_vbls(Input, Frame - 1) : bad ? 0 : NominalVbls(sector, count);
     if (vbls < 0)
-        CoreStop("input log: no DiskIo load logged for frame $%X", (unsigned)(Frame - 1));
+        CoreStop("input log: no DiskIo load logged for frame $%X or later", (unsigned)(Frame - 1));
     if (!bad) {
         if (!Adf)
             CoreStop("DiskIo: no ADF loaded");

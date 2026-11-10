@@ -23,7 +23,8 @@ FetchContent_MakeAvailable(minicoro)
 add_library(rodland_reflog STATIC src/reflog.c src/sha256.c)
 target_include_directories(rodland_reflog PUBLIC src)
 
-add_library(rodland_core STATIC src/core.c src/sched.c src/paula.c src/frame.c)
+add_library(rodland_core STATIC src/core.c src/sched.c src/paula.c src/blit.c src/frame.c src/gfx.c src/hud.c
+  src/music.c src/bank.c src/flow.c)
 target_include_directories(rodland_core PUBLIC src)
 target_link_libraries(rodland_core PUBLIC rodland_disk rodland_reflog)
 # SYSTEM: minicoro's own warnings aren't ours to fix
@@ -44,6 +45,10 @@ add_test(NAME sched COMMAND test_sched)
 add_executable(test_frame tests/test_frame.c)
 target_link_libraries(test_frame PRIVATE rodland_core)
 add_test(NAME frame COMMAND test_frame WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+add_executable(test_blit tests/test_blit.c)
+target_link_libraries(test_blit PRIVATE rodland_core)
+add_test(NAME blit COMMAND test_blit)
 
 add_executable(test_paula tests/test_paula.c)
 target_link_libraries(test_paula PRIVATE rodland_core)
@@ -131,3 +136,8 @@ add_executable(test_diff tests/test_diff.c)
 target_link_libraries(test_diff PRIVATE rodland_diff)
 add_test(NAME diff COMMAND test_diff WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(diff PROPERTIES SKIP_REGULAR_EXPRESSION "skip: ")
+
+add_executable(test_routines tests/test_routines.c)
+target_link_libraries(test_routines PRIVATE rodland_diff)
+add_test(NAME routines COMMAND test_routines WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(routines PROPERTIES SKIP_REGULAR_EXPRESSION "skip: ")

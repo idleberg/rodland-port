@@ -118,11 +118,11 @@ static void test_untranslated_task_stops(void)
     uint32_t blk = AllocMem(0x116);
     wr32(TaskListVbl, blk), wr32(TaskListVbl + 4, blk);
     wr32(blk, TaskListVbl), wr32(blk + 4, TaskListVbl);
-    wr32(blk + 0x10E, 0x4A74);
+    wr32(blk + 0x10E, 0xC05E); /* a VBL task MainInit spawns, not translated yet */
     wr32(blk + TASK_SP, blk + 0x10E);
     write_file("chip_0.bin", ram, CHIP_LEN);
     assert(run() == PARITY_DIFF);
-    expect_text("frame 0: untranslated: resume point at $4A74\n");
+    expect_text("frame 0: untranslated: resume point at $C05E\n");
     expect_text("coverage: 1/3 frames compared");
 }
 

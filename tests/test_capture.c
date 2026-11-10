@@ -70,11 +70,35 @@ static void test_picks_tier2_frames(void)
 {
     uint8_t settled[130] = {0}, pick[130];
     settled[3] = settled[52] = settled[60] = settled[120] = 1;
-    InputLoad load = {55, 4}; /* returns inside frame 59 */
+    InputLoad load = {55, 4, 0}; /* returns inside frame 59 */
     InputLog log = {.nframes = 130, .loads = &load, .nloads = 1};
     capture_tier2(settled, &log, pick);
     for (int i = 0; i < 130; i++)
         assert(pick[i] == (i == 0 || i == 3 || i == 52 || i == 60 || i == 120));
+}
+
+/* After a return, the main list is busy until the next settled frame,
+   unless another load is entered first. */
+static void test_counts_busy_frames_after_loads(void)
+{
+    uint8_t settled[100] = {0};
+    settled[2] = settled[40] = settled[41] = settled[90] = 1;
+    /* returns in 9: busy 10..39; returns in 20: the next load comes first;
+       returns in 60, never settles before the log ends... */
+    InputLoad loads[4] = {{5, 4, 0}, {15, 5, 0}, {30, 3, 0}, {50, 10, 0}};
+    InputLog log = {.nframes = 100, .loads = loads, .nloads = 4};
+    capture_busy(settled, &log);
+    assert(loads[0].busy == 0);           /* load 2 entered in 15, before 40 */
+    assert(loads[1].busy == 0);           /* load 3 entered in 30, before 40 */
+    assert(loads[2].busy == 40 - 34);     /* returns in 33: 34..39 */
+    assert(loads[3].busy == 90 - 61);     /* returns in 60: 61..89 */
+    InputLoad edge[2] = {{30, 3, 0}, {40, 1, 0}}; /* the next load entered in settled frame 40 */
+    InputLog log2 = {.nframes = 100, .loads = edge, .nloads = 2};
+    capture_busy(settled, &log2);
+    assert(edge[0].busy == 40 - 34); /* its dump comes before that load */
+    settled[90] = 0;
+    capture_busy(settled, &log);
+    assert(loads[3].busy == 0); /* no settled frame left in the log */
 }
 
 int main(void)
@@ -82,5 +106,6 @@ int main(void)
     test_parses_a_breakpoint_stop();
     test_frames_line_up();
     test_picks_tier2_frames();
+    test_counts_busy_frames_after_loads();
     return 0;
 }

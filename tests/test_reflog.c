@@ -33,7 +33,7 @@ static void test_log_round_trip(void)
         "F 1 01 80 1 45 C5\n"
         "L 1 1C\n"
         "F 2 00 08 0\n"
-        "L 2 3\n"
+        "L 2 3 5\n"
         "L 2 4\n";
     InputLog log;
     char err[REFLOG_ERR_LEN];
@@ -42,7 +42,8 @@ static void test_log_round_trip(void)
     assert(strcmp(log.fsuae, "3.2.35") == 0 && strcmp(log.rec, "rodland.rec") == 0);
     assert(log.frames[1].joy1 == 0x01 && log.frames[1].joy0 == 0x80 && log.frames[1].ovr == 1);
     assert(log.frames[1].nkeys == 2 && log.frames[1].keys[0] == 0x45 && log.frames[1].keys[1] == 0xC5);
-    assert(log.loads[0].frame == 1 && log.loads[0].vbls == 0x1C);
+    assert(log.loads[0].frame == 1 && log.loads[0].vbls == 0x1C && log.loads[0].busy == 0);
+    assert(log.loads[1].vbls == 3 && log.loads[1].busy == 5);
 
     FILE *f = tmpfile();
     assert(inputlog_write(f, &log) == 0);
@@ -61,7 +62,8 @@ static void test_log_round_trip(void)
     assert(input_frame(&in, 2)->joy0 == 0x08);
     assert(input_frame(&in, 3) == NULL);
     assert(input_load_vbls(&in, 1) == 0x1C);
-    assert(input_load_vbls(&in, 1) == -1); /* next load is frame 2's */
+    assert(input_load_vbls(&in, 1) == 1 + 3 + 5); /* entered a frame early: waits for frame 2 */
+    assert(input_load_vbls(&in, 3) == -1);        /* next load is frame 2's: too late */
     inputlog_free(&log);
 }
 
@@ -84,6 +86,7 @@ static void test_malformed_lines_name_the_line(void)
     expect_error(HEADER "F 0 00 00\n", "line 4:");      /* missing ovr */
     expect_error(HEADER "F 0 00 00 0 4G\n", "line 4:"); /* bad key */
     expect_error(HEADER "F 0 00 00 0\nL 0\n", "line 5:");
+    expect_error(HEADER "F 0 00 00 0\nL 0 3 4 5\n", "line 5:"); /* one field too many */
     expect_error(HEADER "F 0 00 00 0\nL 1 3\n", "line 5:"); /* load in a frame not yet logged */
     expect_error(HEADER "F 0 00 00 0\nX 1\n", "line 5:");
     expect_error("ADF 1234\n", "line 1:");

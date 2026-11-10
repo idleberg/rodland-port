@@ -41,7 +41,7 @@ The port's game state matches the reference for the same input log, frame for fr
 _Avoid_: accuracy, correctness
 
 **Parity mask**:
-RAM ranges left out of a parity compare because the port can't match them: task stacks, the supervisor stack and the stale track buffer.
+RAM ranges left out of a parity compare because the port can't match them: task stacks, the supervisor stack, the stale track buffer and the text routines' scratch.
 _Avoid_: ignore list, exclusions
 
 ### Time
@@ -59,7 +59,7 @@ One coroutine in the game's cooperative scheduler, with its own stack, run once 
 _Avoid_: thread, process, job
 
 **Load**:
-One read from the disk by the game. The task that asked for it blocks, but frames keep passing; how many is part of the input log.
+One read from the disk by the game. The task that asked for it blocks, but frames keep passing; how many is part of the input log, along with the frames of unpacking and bank setup after it (its busy frames), which the port spends inside the load.
 _Avoid_: disk access, loading screen
 
 **Settled frame**:

@@ -6,6 +6,8 @@
 
 uint8_t orig_ram[RAM_SIZE] = {0};
 Paula orig_paula;
+Blitter orig_blitter;
+uint32_t orig_cop1lc;
 
 #define MAX_STEPS 10000000L
 #define CUSTOM 0xDFF000u
@@ -40,9 +42,17 @@ static void Write(unsigned a, unsigned v, unsigned n, const char *op)
     }
     if (n == 1 || (a & 0xFFF000u) != CUSTOM)
         Bad(op, a);
-    for (unsigned i = 0; i < n; i += 2) /* a long is two words, high first */
-        if (!paula_write(&orig_paula, (uint16_t)(a + i - CUSTOM), (uint16_t)(v >> (8 * (n - 2 - i)))))
+    for (unsigned i = 0; i < n; i += 2) { /* a long is two words, high first */
+        uint16_t reg = (uint16_t)(a + i - CUSTOM), w = (uint16_t)(v >> (8 * (n - 2 - i)));
+        if (reg == INTENA || reg == INTREQ)
+            continue; /* the port's IntsOff/IntsOn are counters only */
+        if (reg == 0x080)
+            orig_cop1lc = (uint32_t)w << 16 | (orig_cop1lc & 0xFFFF);
+        else if (reg == 0x082)
+            orig_cop1lc = (orig_cop1lc & 0xFFFF0000u) | w;
+        else if (!blit_write(&orig_blitter, orig_ram, reg, w) && !paula_write(&orig_paula, reg, w))
             Bad(op, a + i);
+    }
 }
 
 unsigned int m68k_read_memory_8(unsigned int a) { return Read(a, 1, "read.b"); }
@@ -68,6 +78,8 @@ int diff_load(const char *path, uint32_t addr)
     paula_free(&paula);
     paula_free(&orig_paula);
     paula = orig_paula = (Paula){0};
+    blitter = orig_blitter = (Blitter){0};
+    Cop1lc = orig_cop1lc = 0;
     if (!inited) {
         m68k_init();
         m68k_set_cpu_type(M68K_CPU_TYPE_68000);
@@ -81,9 +93,36 @@ int diff_load(const char *path, uint32_t addr)
 
 void diff_sync(void) { memcpy(orig_ram, ram, RAM_SIZE); }
 
+static const uint8_t *Adf;
+
+void diff_disk(const uint8_t *adf) { Adf = adf; }
+
+#define DISK_IO 0xE934u
+
+/* As frame.c's DiskIo, then rts. */
+static void DiskIoSeam(void)
+{
+    uint32_t sector = orig_reg(M68K_REG_D1) & 0xFFFF, count = orig_reg(M68K_REG_D2) & 0xFFFF;
+    uint32_t dest = orig_reg(M68K_REG_A0), bad = !count || sector + count > 0x6E0;
+    if (!bad) {
+        if ((orig_reg(M68K_REG_D3) & 0xFF) != 1)
+            for (uint32_t i = 0; i < count * 512; i++)
+                orig_ram[(dest + i) & (RAM_SIZE - 1)] = Adf[sector * 512 + i];
+        m68k_write_memory_16(DiskHeadPos, (sector + count - 1) / 11);
+    }
+    m68k_set_reg(M68K_REG_D0, bad ? 0x1E : 0);
+    uint32_t sp = orig_reg(M68K_REG_A7);
+    m68k_set_reg(M68K_REG_PC, m68k_read_memory_32(sp));
+    m68k_set_reg(M68K_REG_A7, sp + 4);
+}
+
 static void run_until(uint32_t stop)
 {
     for (long n = 0; orig_reg(M68K_REG_PC) != stop && orig_reg(M68K_REG_PC) != ORIG_SENTINEL; n++) {
+        if (Adf && orig_reg(M68K_REG_PC) == DISK_IO) {
+            DiskIoSeam();
+            continue;
+        }
         if (n == MAX_STEPS) {
             fprintf(stderr, "musashi: no stop at $%X after %ld instructions, pc $%X\n", (unsigned)stop, n,
                     orig_reg(M68K_REG_PC));
@@ -149,6 +188,11 @@ uint32_t diff_compare(FILE *out)
             PrintWrite(out, a);
             fputc('\n', out);
         }
+        n++;
+    }
+    if (Cop1lc != orig_cop1lc) {
+        if (out)
+            fprintf(out, "COP1LC: expected $%X actual $%X\n", (unsigned)orig_cop1lc, (unsigned)Cop1lc);
         n++;
     }
     return n;

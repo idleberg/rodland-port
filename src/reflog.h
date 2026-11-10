@@ -14,7 +14,11 @@
      FSUAE <version>
      REC <name>
      F <frame> <joy1> <joy0> <ovr> [<key>...]   one per frame, from 0
-     L <frame> <vbls>                           one per DiskIo call */
+     L <frame> <vbls> [<busy>]                  one per DiskIo call
+
+   busy: the VBLs after the load's return during which the original's main
+   list was still computing (Unpack, bank setup), up to its next settled
+   frame. 0 (and left out) when another load comes first. */
 
 /* ponytail: fixed cap on key codes per frame, raise it if a log hits it */
 #define INPUT_MAX_KEYS 16
@@ -29,6 +33,7 @@ typedef struct {
 typedef struct {
     uint32_t frame; /* the frame DiskIo was entered in */
     uint32_t vbls;  /* VblHandler entries until it returned */
+    uint32_t busy;  /* VblHandler entries after that, until the next settled frame */
 } InputLoad;
 
 typedef struct {
@@ -59,8 +64,10 @@ typedef struct {
 
 /* NULL past the end of the log. */
 const InputFrame *input_frame(const InputSource *src, uint32_t frame);
-/* The next DiskIo call's VBL count, or -1 if the log has no more loads or
-   the next one was logged for a different frame (the replay is out of step). */
+/* The VBLs a DiskIo call entered in frame has to run before it returns: up
+   to the logged entry frame (the port, with no CPU time, gets there early),
+   then the load's vbls and busy. -1 if the log has no more loads or the next
+   one was logged for an earlier frame (the replay is out of step). */
 long input_load_vbls(InputSource *src, uint32_t frame);
 
 /* Reference trace, under work/ref/<run>/:

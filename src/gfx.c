@@ -1,0 +1,428 @@
+#include "core.h"
+
+/* Display-side routines: the blit queue, copper list swap, palette fades and
+   the text routines. Each copper list struct (CopperList, CopperListOther)
+   starts with its bitplane base, then the queue's write pointer at +4; the
+   queue itself is at +$1B0, entries of size, modulo, offset, ended by 0. */
+
+#define CopperListA (Vars + 0x88)   /* $1F510 */
+#define CopperListB (Vars + 0x492)  /* $1F91A */
+#define BlitSource (Vars + 0x10B8)   /* two struct pointers TaskRender restores from */
+#define BlitSource2 (Vars + 0x10BC)
+#define QUEUE 0x1B0u
+
+#define TextScreen (Vars + 0x18C0)
+#define TextBitmap (Vars + 0x18C8) /* 2 planes, $380 apart, 32 bytes a row */
+#define FONT 0x1B04u
+
+static void CustomLong(uint16_t reg, uint32_t v)
+{
+    CustomWrite(reg, (uint16_t)(v >> 16));
+    CustomWrite((uint16_t)(reg + 2), (uint16_t)v);
+}
+
+/* $C39E: d1 = BLTCON0/1, d2 = first/last word masks, a1..a4 = C, B, A, D
+   pointers, d3..d6 = C, B, A, D modulos, d7 = BLTSIZE. */
+void BlitStart(uint32_t con, uint32_t masks, uint32_t c, uint32_t b, uint32_t a, uint32_t d, uint16_t cmod,
+               uint16_t bmod, uint16_t amod, uint16_t dmod, uint16_t size)
+{
+    CustomWrite(BLTADAT, 0xFFFF);
+    CustomLong(BLTCON0, con);
+    CustomLong(BLTAFWM, masks);
+    CustomLong(BLTCPTH, c);
+    CustomLong(BLTBPTH, b);
+    CustomLong(BLTAPTH, a);
+    CustomLong(BLTDPTH, d);
+    CustomWrite(BLTCMOD, cmod);
+    CustomWrite(BLTBMOD, bmod);
+    CustomWrite(BLTAMOD, amod);
+    CustomWrite(BLTDMOD, dmod);
+    CustomWrite(BLTSIZE, size);
+}
+
+/* $C3CA: copies each queued rectangle of all 4 planes from src's bitplanes
+   to dst's, then empties dst's queue. B is unused, so its modulo is
+   whatever the original's d4 held; the port writes 0. */
+static void BlitQueueRun(uint32_t src, uint32_t dst)
+{
+    uint32_t from = rd32(src), to = rd32(dst), q = dst + QUEUE;
+    uint16_t size;
+    while ((size = rd16(q)) != 0) {
+        uint16_t mod = rd16(q + 2);
+        int16_t off = (int16_t)rd16(q + 4);
+        q += 6;
+        uint32_t a = from + (uint32_t)off, d = to + (uint32_t)off;
+        for (int plane = 0; plane < 4; plane++, a += 0x1DC0, d += 0x1DC0)
+            BlitStart(0x09F00000u, 0xFFFFFFFFu, to, from, a, d, 0x1DC0, 0, mod, mod, size);
+    }
+    wr16(dst + QUEUE, 0);
+    wr32(dst + 4, dst + QUEUE);
+}
+
+/* $BCD6 */
+static void BlitQueuePut(uint32_t list, uint16_t size, uint16_t mod, uint16_t off)
+{
+    uint32_t at = rd32(list + 4);
+    wr16(at, size);
+    wr16(at + 2, mod);
+    wr16(at + 4, off);
+    wr16(at + 6, 0);
+    wr32(list + 4, at + 6);
+}
+
+/* $BCAE: queues one rectangle for both lists. */
+static void BlitQueueAdd(uint16_t size, uint16_t mod, uint16_t off)
+{
+    IntsOff();
+    BlitQueuePut(CopperListA, size, mod, off);
+    BlitQueuePut(CopperListB, size, mod, off);
+    IntsOn();
+}
+
+/* $BCE8: yields until TaskRender has run both queues. */
+void BlitQueueWait(void)
+{
+    while (rd32(CopperListA + 4) != CopperListA + QUEUE || rd32(CopperListB + 4) != CopperListB + QUEUE)
+        Yield();
+}
+
+/* $BBD6: clears the screen at $89C(a6), queues the same clear of the play
+   area for both lists, and waits for it. Only D is used, so the other
+   pointers and modulos are the original's leftovers; the port writes 0. */
+void ScreenClear(void)
+{
+    wr8(Vars + 0x3526, 0xFF);
+    BlitQueueWait();
+    IntsOff();
+    BlitStart(0x01000000u, 0, 0, 0, 0, rd32(Vars + 0x89C), 0, 0, 0, 0, 0xE011);
+    BlitQueueAdd(0x3811, 0, 0);
+    IntsOn();
+    BlitQueueWait();
+}
+
+/* $D3EE: rotates the 7 colour words, 4 bytes apart, ending at at. */
+static void ColorRotate(uint32_t at)
+{
+    uint16_t last = rd16(at);
+    for (int i = 0; i < 6; i++) {
+        at -= 4;
+        wr16(at + 4, rd16(at));
+    }
+    wr16(at, last);
+}
+
+/* $D3CE: every 8th frame, unless $34F8(a6) is negative. */
+static void ColorCycle(void)
+{
+    int16_t n = (int16_t)rd16(Vars + 0x34F8);
+    if (n < 0)
+        return;
+    n = (n + 1) & 7;
+    wr16(Vars + 0x34F8, (uint16_t)n);
+    if (n)
+        return;
+    ColorRotate(Vars + 0xF2);
+    ColorRotate(Vars + 0x4FC);
+}
+
+/* $4A74, prio $8001 */
+static void TaskRenderLoop(void)
+{
+    for (;;) {
+        ColorCycle();
+        if (!rd8(FrameSkip)) {
+            BlitQueueRun(rd32(BlitSource), rd32(CopperListOther));
+            BlitQueueRun(rd32(BlitSource2), rd32(BlitSource));
+        }
+        if (rd8(Vars + 0x34FA))
+            Untranslated("routine", 0xBF24);
+        WaitFrame();
+    }
+}
+
+/* $4A74 */
+void TaskRender(void) { TaskRenderLoop(); }
+
+/* After WaitFrame at $4AA2 */
+void TaskRenderResume(uint32_t sp)
+{
+    (void)sp;
+    TaskRenderLoop();
+}
+
+/* $527E: one bubble pass over a task list by priority. */
+static void TaskListSort(uint32_t head)
+{
+    uint32_t prev, cur = head;
+    for (;;) {
+        prev = cur;
+        cur = rd32(cur + TASK_NEXT);
+        if (cur == head)
+            return;
+        if ((int16_t)rd16(cur + TASK_PRIO) >= (int16_t)rd16(prev + TASK_PRIO))
+            continue;
+        uint32_t n = rd32(cur + TASK_NEXT), p = rd32(cur + TASK_PREV);
+        wr32(p + TASK_NEXT, n);
+        wr32(n + TASK_PREV, p);
+        wr32(cur + TASK_PREV, rd32(prev + TASK_PREV));
+        wr32(prev + TASK_PREV, cur);
+        wr32(cur + TASK_NEXT, prev);
+        wr32(rd32(cur + TASK_PREV) + TASK_NEXT, cur);
+        cur = prev;
+    }
+}
+
+/* $4AA8, prio $7FFF: shows the list just drawn, then re-sorts the VBL list. */
+static void TaskCopperSwapLoop(void)
+{
+    for (;;) {
+        if (!rd8(FrameSkip)) {
+            uint32_t shown = rd32(CopperListOther), other = rd32(CopperList);
+            wr32(CopperList, shown);
+            wr32(CopperListOther, other);
+            CustomLong(0x080, shown + 8); /* COP1LC */
+            TaskListSort(TaskListVbl);
+        }
+        WaitFrame();
+    }
+}
+
+/* $4AA8 */
+void TaskCopperSwap(void) { TaskCopperSwapLoop(); }
+
+/* After WaitFrame at $4AD0 */
+void TaskCopperSwapResume(uint32_t sp)
+{
+    (void)sp;
+    TaskCopperSwapLoop();
+}
+
+/* $BC98: scales the low nibble of *c by $100 - by, into the top of *out. */
+static void ColorScaleNibble(uint16_t *c, uint16_t *out, uint16_t by)
+{
+    uint16_t n = (uint16_t)((uint16_t)((*c & 0xF) * (uint16_t)(0x100 - by)) >> 8);
+    *out |= n;
+    *out = (uint16_t)(*out >> 4 | *out << 12);
+    *c >>= 4;
+}
+
+/* $BC8A */
+static uint16_t ColorScaleBy(uint16_t c, uint16_t by)
+{
+    uint16_t out = 0;
+    for (int i = 0; i < 3; i++)
+        ColorScaleNibble(&c, &out, by);
+    return (uint16_t)(out >> 4 | out << 12);
+}
+
+/* $BC7A: towards white by $3506(a6); $BC86: towards black by $3508(a6). */
+static uint16_t ColorTint(uint16_t c) { return (uint16_t)~ColorScaleBy((uint16_t)~c, rd16(Vars + 0x3506)); }
+static uint16_t ColorScale(uint16_t c) { return ColorScaleBy(c, rd16(Vars + 0x3508)); }
+
+/* $BAB0: the 16 colours from pal into list's copper moves at +$A+off. */
+static void PaletteWriteList(uint32_t list, uint16_t off, uint32_t pal)
+{
+    uint32_t at = list + 0xA + (uint32_t)(int16_t)off;
+    for (int i = 0; i < 16; i++, pal += 2, at += 4)
+        wr16(at, ColorScale(ColorTint(rd16(pal))));
+}
+
+/* $BA94 */
+void PaletteSet(uint32_t pal)
+{
+    wr32(Vars + 0x350A, pal);
+    PaletteWriteList(CopperListA, 0x44, pal);
+    PaletteWriteList(CopperListB, 0x44, pal);
+}
+
+/* $BC5E */
+static void PaletteRefresh(void) { PaletteSet(rd32(Vars + 0x350A)); }
+
+/* $BC66, from after its WaitFrame: steps $3508(a6) down by $18 to 0. */
+static void FadeInFrom(void)
+{
+    for (;;) {
+        uint16_t was = rd16(Vars + 0x3508);
+        wr16(Vars + 0x3508, (uint16_t)(was - 0x18));
+        if (was <= 0x18)
+            break;
+        PaletteRefresh();
+        WaitFrame();
+    }
+    wr16(Vars + 0x3508, 0);
+    PaletteRefresh();
+}
+
+void FadeIn(void)
+{
+    PaletteRefresh();
+    WaitFrame();
+    FadeInFrom();
+}
+
+/* $BC6C, after FadeIn's WaitFrame */
+void FadeInResume(uint32_t sp)
+{
+    FadeInFrom();
+    Resume(sp + 4);
+}
+
+/* $C71A: one digit of value by unit, '0' turned to ' ' while *lead. Only the
+   last digits the caller asked for are stored. */
+static void NumberDigit(uint32_t *value, uint32_t unit, int *lead, int16_t *skip, uint32_t *to)
+{
+    uint8_t c = '0' - 1;
+    for (;;) { /* sub.l; bcc */
+        uint32_t was = *value;
+        c++;
+        *value -= unit;
+        if (was < unit)
+            break;
+    }
+    *value += unit;
+    if (c == '0') {
+        if (*lead)
+            c = ' ';
+    } else {
+        *lead = 0;
+    }
+    if (--*skip < 0)
+        wr8((*to)++, c);
+}
+
+/* $C6E4: the last digits of value as text at to, leading zeros as spaces.
+   Returns the address after the last one. */
+static uint32_t NumberFormat(uint32_t value, uint16_t digits, uint32_t to)
+{
+    static const uint32_t units[6] = {1000000, 100000, 10000, 1000, 100, 10};
+    int lead = 1;
+    int16_t skip = (int16_t)(7 - digits);
+    for (int i = 0; i < 6; i++)
+        NumberDigit(&value, units[i], &lead, &skip, &to);
+    lead = 0;
+    NumberDigit(&value, 1, &lead, &skip, &to);
+    return to;
+}
+
+/* $C4CA: one cell of two 8-pixel characters into the HUD bitmap, over the
+   background at TextScreen, through the colour pattern at TextColours. */
+static void TextGlyph(uint8_t left, uint8_t right, uint16_t col, uint16_t row)
+{
+    uint32_t pat = rd32(TextColours), font = FONT;
+    if (rd8(FontAlt))
+        font += 0x3E0;
+    uint32_t a1 = font + (uint32_t)((int8_t)left * 16), a2 = font + (uint32_t)((int8_t)right * 16);
+    uint32_t off = (uint32_t)(int16_t)(uint16_t)(row << 5);
+    off += (uint32_t)(int16_t)rd16(0xC54A + (uint32_t)(uint16_t)(col * 2));
+    uint32_t dst = TextBitmap + off, bg = rd32(TextScreen) + off, prev = 0xFFFFFFFFu;
+    for (int y = 0; y < 8; y++, a1 += 2, a2 += 2, dst += 4, bg += 4) {
+        uint16_t w = (uint16_t)((rd16(a1) & 0xFF00) | (rd16(a2) & 0xFF));
+        uint32_t px = (uint32_t)w << 16 | w;
+        uint32_t shadow = (px & prev) >> 1 | 0x80008000u;
+        prev = px;
+        for (uint32_t plane = 0; plane < 0x700; plane += 0x380, pat += 4) {
+            uint32_t p = rd32(pat), d = rd32(bg + plane) & shadow;
+            wr32(dst + plane, ((d ^ p) & px) ^ p);
+        }
+    }
+}
+
+/* $C448: draws a cell and moves the cursor on, 4 cells a row, $1C rows. */
+static void TextChar(uint8_t left, uint8_t right)
+{
+    TextGlyph(left, right, rd16(TextCol), rd16(TextRow));
+    wr16(TextCol, (uint16_t)(rd16(TextCol) + 2));
+    if (rd16(TextCol) < 8)
+        return;
+    wr16(TextCol, 0);
+    wr16(TextRow, (uint16_t)(rd16(TextRow) + 1));
+    if (rd16(TextRow) < 0x1C)
+        return;
+    wr16(TextRow, 0);
+}
+
+/* $C434: a NUL-ended string, two characters a cell. */
+void TextPrint(uint32_t s)
+{
+    for (;;) {
+        uint8_t left = rd8(s++);
+        if (!left)
+            return;
+        uint8_t right = rd8(s++);
+        if (!right) {
+            TextChar(left, ' ');
+            return;
+        }
+        TextChar(left, right);
+    }
+}
+
+/* $C41A: value in its last digits, after a space if TextCol's bit 0 was set. */
+void TextNumber(uint32_t value, uint16_t digits)
+{
+    uint32_t to = TextBuf;
+    uint8_t flags = rd8(TextCol + 1);
+    wr8(TextCol + 1, flags & 0xFE);
+    if (flags & 1)
+        wr8(to++, ' ');
+    wr8(NumberFormat(value, digits, to), 0);
+    TextPrint(TextBuf);
+}
+
+/* $C7A2 */
+static uint8_t ToUpper(uint8_t c) { return c >= 'a' && c <= 'z' ? c & 0x5F : c; }
+
+/* $C61A: one 8x8 character into the 4 planes at $18B0 and $18B4(a6), over
+   the background at $18AC(a6), screens 34 bytes wide. */
+static void BigGlyph(uint8_t c, uint16_t col, uint16_t row)
+{
+    c = ToUpper(c);
+    uint32_t pat = rd32(Vars + 0x18B8), glyph = FONT;
+    if (rd8(FontAlt))
+        glyph += 0x3E0;
+    glyph += (uint32_t)((int8_t)c * 16);
+    uint16_t off = (uint16_t)(col + (uint16_t)(row << 3) * 34);
+    uint32_t bg = rd32(Vars + 0x18AC) + (uint32_t)(int16_t)off;
+    uint32_t d1 = rd32(Vars + 0x18B0) + (uint32_t)(int16_t)off, d2 = rd32(Vars + 0x18B4) + (uint32_t)(int16_t)off;
+    uint8_t prev = 0xFF;
+    for (int y = 0; y < 8; y++, bg += 34, d1 += 34, d2 += 34) {
+        uint8_t px = rd8(glyph++), shadow = rd8(glyph++) & prev;
+        shadow = (uint8_t)(shadow >> 1 | shadow << 7);
+        prev = px;
+        for (uint32_t plane = 0; plane < 4 * 0x1DC0; plane += 0x1DC0) {
+            uint8_t p = rd8(pat++), d = (uint8_t)(((rd8(bg + plane) & shadow) ^ p) & px) ^ p;
+            wr8(d1 + plane, d);
+            wr8(d2 + plane, d);
+        }
+    }
+}
+
+/* $C76C: bit 7 set moves the cursor (bit 5: row), else draws and steps. */
+static void PrintChar(uint8_t c)
+{
+    if (c & 0x80) {
+        c &= 0x7F;
+        if (c & 0x20)
+            wr16(Vars + 0x18A6, c & 0xDF);
+        else
+            wr16(Vars + 0x18A4, c);
+        return;
+    }
+    BigGlyph(c, rd16(Vars + 0x18A4), rd16(Vars + 0x18A6));
+    wr16(Vars + 0x18A4, (uint16_t)(rd16(Vars + 0x18A4) + 1));
+    if (rd16(Vars + 0x18AA))
+        WaitTicks((int16_t)rd16(Vars + 0x18AA));
+}
+
+/* $C748: a NUL-ended string through PrintChar. With $3523(a6) set, fire
+   (or $351C(a6)) cuts it short. */
+void PrintString(uint32_t s)
+{
+    uint8_t c;
+    while ((c = rd8(s++)) != 0) {
+        PrintChar(c);
+        if (rd8(Vars + 0x3523) && (rd8(Vars + 0x351C) || FireEdge()))
+            break;
+    }
+    wr8(Vars + 0x3523, 0);
+}

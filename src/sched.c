@@ -175,6 +175,14 @@ void WaitTicks(int16_t ticks)
 /* $5158 */
 void WaitFrame(void) { WaitTicks(1); }
 
+/* $5170: n Yields, 65536 for 0. */
+void YieldN(uint16_t n)
+{
+    do
+        Yield();
+    while (--n);
+}
+
 /* $463A */
 static int AnyPlayerActive(void) { return (rd8(Player1) | rd8(Player2)) != 0; }
 
@@ -182,7 +190,7 @@ static int AnyPlayerActive(void) { return (rd8(Player1) | rd8(Player2)) != 0; }
 static int AttractAbortCheck(void) { return rd8(AttractAbort) || AnyPlayerActive(); }
 
 /* $4AE2: fire pressed on either port, after having been released once. */
-static int FireEdge(void)
+int FireEdge(void)
 {
     uint8_t joy = (uint8_t)(rd16(JoyPort1) | rd16(JoyPort0));
     if (!(joy & 0x80))
@@ -285,6 +293,29 @@ static void WaitTicksResume(uint32_t sp)
     Resume(sp + 8); /* addq.w #4,sp; rts */
 }
 
+/* $5174, in YieldN after bsr Yield; 4(sp) is the word count left. */
+static void YieldNResume(uint32_t sp)
+{
+    uint16_t n = rd16(sp + 4);
+    while (--n)
+        Yield();
+    Resume(sp + 6); /* addq.w #2,sp; rts */
+}
+
+/* A task that never ran: its entry address. */
+#define ENTRY(name)                                                                                              \
+    static void name##Entry(uint32_t sp)                                                                         \
+    {                                                                                                            \
+        (void)sp;                                                                                                \
+        name();                                                                                                  \
+    }
+ENTRY(TaskRender)
+ENTRY(TaskCopperSwap)
+ENTRY(TaskMusic)
+ENTRY(TaskCodeSum)
+ENTRY(TaskPlayer)
+ENTRY(TaskHud)
+
 /* Grows as tasks are translated: one entry per task entry address and per
    return address after a call that can yield. */
 static const struct {
@@ -292,6 +323,33 @@ static const struct {
     void (*fn)(uint32_t sp);
 } ResumePoints[] = {
     {0x5164, WaitTicksResume},
+    {0x5174, YieldNResume},
+    {0x4A74, TaskRenderEntry},
+    {0x4AA6, TaskRenderResume},
+    {0x4AA8, TaskCopperSwapEntry},
+    {0x4AD4, TaskCopperSwapResume},
+    {0xF45A, TaskMusicEntry},
+    {0xF4DE, TaskMusicResume},
+    {0x4EE4, TaskCodeSumEntry},
+    {0x4EFC, TaskCodeSumResume},
+    {0xB23E, TaskPlayerEntry},
+    {0xB248, TaskPlayerResume},
+    {0xAED0, TaskHudEntry},
+    {0xAED4, TaskHudResume},
+    {0xAEDA, TaskHudResume},
+    {0xAEE2, TaskHudResume},
+    {0xAEE6, TaskHudResume},
+    {0xAEEA, TaskHudResume},
+    {0xAEF2, TaskHudResume},
+    {0xAEFA, TaskHudResume},
+    {0xAF02, TaskHudResume},
+    /* TaskGameFlow, from master1's frame 0 on */
+    {0xBD00, BlitQueueWaitResume},
+    {0x4C6C, TitleScreenResume},
+    {0xBC6C, FadeInResume},
+    {0x4C84, TitleScreenEndResume},
+    {0x4484, GameFlowLoadResume},
+    {0x44AE, GameFlowHiScoreResume},
 };
 
 void Resume(uint32_t sp)

@@ -1,0 +1,189 @@
+#include "core.h"
+
+/* TaskHud ($AED0) and its six draws. Every draw masks VERTB (IntsOffNest)
+   and most switch to the second font for its length. */
+
+#define LevelIndex (Vars + 0x352C)
+#define HUD_COLOURS 0xC55Au
+/* player record fields */
+#define P_OUT 0x3     /* no lives drawn */
+#define P_EXTRA 0xA   /* EXTRA letters, bit 0 = E */
+#define P_RECORD 0xC
+#define P_SCORE 0x28
+#define P_HUD_ROW 0x36
+#define P_LIFE_COLOURS 0x38
+#define P_LIFE_CHAR 0x3C
+#define P_LIVES 0x44
+
+/* The draws that use the second font save and restore its flag. */
+static uint8_t FontAltOn(void)
+{
+    uint8_t was = rd8(FontAlt);
+    wr8(FontAlt, 0xFF);
+    return was;
+}
+
+/* $AF04: level number, or DEMO */
+static void HudDrawLevel(void)
+{
+    IntsOff();
+    uint8_t font = FontAltOn();
+    wr32(TextColours, HUD_COLOURS);
+    wr16(TextCol, 2);
+    wr16(TextRow, 2);
+    if (rd8(DemoMode))
+        TextPrint(0xAF74);
+    else if (rd16(LevelIndex) >= 0x28)
+        TextPrint(0xAF7B);
+    else
+        TextNumber((uint32_t)(int32_t)(int16_t)(rd16(LevelIndex) + 1), 5);
+    wr8(FontAlt, font);
+    IntsOn();
+}
+
+/* $AF8C: 6-digit score, or RECORD while recording a demo */
+static void HudDrawScore(uint32_t p)
+{
+    IntsOff();
+    uint8_t font = FontAltOn();
+    wr32(TextColours, HUD_COLOURS);
+    wr16(TextCol, 1); /* bit 0: lead with a space */
+    wr16(TextRow, (uint16_t)(rd16(p + P_HUD_ROW) + 2));
+    if (rd8(p + P_RECORD)) {
+        wr16(TextCol, 0);
+        TextPrint(0xAFF0);
+    } else if (!rd8(DemoMode)) {
+        TextNumber(rd32(p + P_SCORE), 6);
+    }
+    wr8(FontAlt, font);
+    IntsOn();
+}
+
+/* $AF82 */
+static void HudDrawScores(void)
+{
+    HudDrawScore(Player1);
+    HudDrawScore(Player2);
+}
+
+/* $B002: one life character per life, at most 6, in the player's colours */
+static void HudDrawLivesOne(uint32_t p)
+{
+    IntsOff();
+    if (!rd8(DemoMode) && !rd8(p + P_OUT)) {
+        uint16_t n = rd16(p + P_LIVES);
+        if (n > 6)
+            n = 6;
+        wr32(TextBuf, 0x20202020u);
+        wr32(TextBuf + 4, 0x20202020u);
+        uint32_t at = TextBuf + 7;
+        wr8(at, 0);
+        uint8_t c = (uint8_t)rd16(p + P_LIFE_CHAR);
+        while (n--)
+            wr8(--at, c);
+        wr32(TextColours, rd32(p + P_LIFE_COLOURS));
+        wr16(TextCol, 0);
+        wr16(TextRow, (uint16_t)(rd16(p + P_HUD_ROW) + 4));
+        TextPrint(TextBuf);
+    }
+    IntsOn();
+}
+
+/* $AFF8 */
+static void HudDrawLives(void)
+{
+    HudDrawLivesOne(Player1);
+    HudDrawLivesOne(Player2);
+}
+
+/* $B07A: the collected letters of EXTRA ($B0EA) */
+static void HudDrawExtra(uint32_t p)
+{
+    IntsOff();
+    if (!rd8(DemoMode)) {
+        uint8_t font = FontAltOn();
+        uint32_t to = TextBuf, word = 0xB0EA;
+        uint8_t got = rd8(p + P_EXTRA);
+        for (int i = 0; i < 5; i++, word++) {
+            int bit = got & 1;
+            got = (uint8_t)(got >> 1 | got << 7);
+            wr8(to++, bit ? rd8(word) : ' ');
+        }
+        wr8(to, 0);
+        wr32(TextColours, HUD_COLOURS);
+        wr16(TextCol, 2);
+        wr16(TextRow, (uint16_t)(rd16(p + P_HUD_ROW) + 6));
+        TextPrint(TextBuf);
+        wr8(FontAlt, font);
+    }
+    IntsOn();
+}
+
+/* $B070 */
+static void HudDrawExtras(void)
+{
+    HudDrawExtra(Player1);
+    HudDrawExtra(Player2);
+}
+
+/* $B0F0: PAUSED, or blanks */
+static void HudDrawPaused(void)
+{
+    IntsOff();
+    uint8_t font = FontAltOn();
+    wr32(TextColours, HUD_COLOURS);
+    wr16(TextCol, 0);
+    wr16(TextRow, 0x1A);
+    TextPrint(rd8(Paused) ? 0xB13C : 0xB144);
+    wr8(FontAlt, font);
+    IntsOn();
+}
+
+/* $B14C: # while the Help cheat is on */
+static void HudDrawCheat(void)
+{
+    IntsOff();
+    uint8_t font = FontAltOn();
+    wr32(TextColours, HUD_COLOURS);
+    wr16(TextCol, 0);
+    wr16(TextRow, 2);
+    TextPrint(rd8(Vars + 0x1888) ? 0xB198 : 0xB19B);
+    wr8(FontAlt, font);
+    IntsOn();
+}
+
+/* The loop from step at on: a Yield before each draw, never a wait. */
+static void HudLoop(int at)
+{
+    for (;; at = 0) {
+        switch (at) {
+        case 0: Yield(); /* fall through */
+        case 1: HudDrawLevel(); /* fall through */
+        case 2: Yield(); /* fall through */
+        case 3: HudDrawLives(); /* fall through */
+        case 4: Yield(); /* fall through */
+        case 5: HudDrawScores(); /* fall through */
+        case 6: Yield(); /* fall through */
+        case 7: HudDrawExtras(); /* fall through */
+        case 8: Yield(); /* fall through */
+        case 9: HudDrawPaused(); /* fall through */
+        case 10: Yield(); /* fall through */
+        case 11: HudDrawCheat(); /* fall through */
+        default: Yield();
+        }
+    }
+}
+
+/* $AED0 */
+void TaskHud(void) { HudLoop(0); }
+
+/* Returns into the loop: after each Yield, and after HudDrawScores ($AEE6),
+   where a dump taken mid-draw leaves the stale sp of the Yield before it. */
+void TaskHudResume(uint32_t sp)
+{
+    static const uint32_t at[][2] = {{0xAED4, 1}, {0xAEDA, 3}, {0xAEE2, 5}, {0xAEE6, 6},
+                                     {0xAEEA, 7}, {0xAEF2, 9}, {0xAEFA, 11}, {0xAF02, 0}};
+    for (size_t i = 0; i < sizeof at / sizeof *at; i++)
+        if (at[i][0] == rd32(sp))
+            HudLoop((int)at[i][1]);
+}

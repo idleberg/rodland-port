@@ -189,10 +189,18 @@ The dump holds every task's state in RAM except its native stack. `TasksResume` 
 
 Known limit: a frame-0 dump taken mid-computation (unsettled) has stale `+$E` for the interrupted task, which then resumes from its last yield. Parity reports the difference that follows.
 
+### Loads and the original's CPU time
+
+The port does no CPU time: `Unpack`, the bank setup after a load (`FrameInit`'s masks, `MirrorPlane`) and `TaskHud`'s text are instant. In master1 those keep the main list busy for many frames: the first load is entered in frame 3 where the port gets there in frame 2, and frames `$EF`..`$104` are all spent in `Unpack` and `MirrorPlane` after the fifth load. So `DiskIo` stands in for that time too (`input_load_vbls`): entered early, it first runs VBLs up to the logged entry frame, then the logged `vbls`, then `busy`, the VBLs from the return to the next settled frame (capture derives it from the settled flags, `capture_busy`). The loading task's work then happens at once, just before the settled frame the reference compares.
+
+Checked with a Musashi run of the original from `chip_0` under the port's frame model (VBL only between steps or inside `DiskIo`, up to 64 main passes): it reached `chip_105` with no unmasked difference once both rules were in.
+
 ### Masks and checks the runner adds
 
 - Track buffer: masked from when `DiskTrackBuf` (`$1562(a6)`) is first seen non-zero at a compare, until `AllocHook` sees `AllocMem` hand out a block that overlaps it. `DiskMotorOff` (`$E8D8`) frees it and clears the pointer, leaving its MFM behind. A new `DiskRead` allocation re-arms it at the next compare.
 - `VblRegSave` (`$208E0`..`$20917`): always masked, in `parity_mask`.
 - Slow RAM: `slow_first.bin` and `slow_last.bin` in the reference dir must be equal when present; otherwise it's a harness error (exit 2).
 - Lowest supervisor `sp`: `$22A90` (`$3608(a6)`), measured in master1 (ticket 09). `SUPER_SP_LOW` in `parity.c` masks `$22A90`..`$22AB9` with no margin; if a later run goes deeper, parity names stack bytes below `$22A90`, and that's the signal to lower it.
+- Text routines' scratch (ADR 0008): `TextState` (`$18BC`..`$18C7(a6)`) and `TextBuf` (`$350E`..`$3519(a6)`) say which HUD draw ran last, which is CPU time in the original. Always masked.
+- Freed task blocks are not masked: a task that ends through `TaskExit` leaves the original's stack bytes in its freed block, which the port never wrote. First seen in the `TaskCodeSum` test; in game the SFX coroutines will hit it.
 - Boot-path check (`parity --boot <refdir>`): residue so far is `$3E6C`..`$3E75`. `CoreBoot` stops at `Start` (`$3A6E`) until the boot path is translated.

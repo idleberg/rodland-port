@@ -93,8 +93,22 @@ int capture_load(Capture *c, uint32_t frame, uint32_t vbls)
 {
     if (reflog_grow(&c->log.loads, c->log.nloads, sizeof *c->log.loads))
         return -1;
-    c->log.loads[c->log.nloads++] = (InputLoad){frame, vbls};
+    c->log.loads[c->log.nloads++] = (InputLoad){frame, vbls, 0};
     return 0;
+}
+
+void capture_busy(const uint8_t *settled, InputLog *log)
+{
+    for (uint32_t i = 0; i < log->nloads; i++) {
+        InputLoad *ld = &log->loads[i];
+        uint32_t from = ld->frame + ld->vbls + 1, at = from;
+        uint32_t end = i + 1 < log->nloads ? log->loads[i + 1].frame : log->nframes;
+        while (at < end && at < log->nframes && !settled[at])
+            at++;
+        /* a load entered before the main list settles waits out the gap
+           itself; one entered in the settled frame comes after its dump */
+        ld->busy = at < log->nframes && at <= end && settled[at] ? at - from : 0;
+    }
 }
 
 static void pick_from(const uint8_t *settled, uint32_t n, uint32_t from, uint8_t *pick)

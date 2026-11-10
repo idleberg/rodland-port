@@ -87,7 +87,7 @@ int inputlog_read(FILE *f, InputLog *log, char err[REFLOG_ERR_LEN])
 
         const char *why = NULL;
         char gap[48];
-        uint32_t frame = 0, vbls = 0;
+        uint32_t frame = 0, vbls = 0, busy = 0;
         if (strcmp(line, "ADF") == 0) {
             if (set_text(log->adf_sha256, sizeof log->adf_sha256, rest) || strlen(rest) != 64 ||
                 strspn(rest, "0123456789abcdef") != 64)
@@ -115,14 +115,16 @@ int inputlog_read(FILE *f, InputLog *log, char err[REFLOG_ERR_LEN])
                 log->nframes++;
         } else if (strcmp(line, "L") == 0) {
             char *a = rest ? strtok(rest, " ") : NULL, *b = a ? strtok(NULL, " ") : NULL;
-            if (hex(a, 0xFFFFFFFF, &frame) || hex(b, 0xFFFFFFFF, &vbls) || strtok(NULL, " "))
-                why = "L needs <frame> <vbls>";
+            char *c = b ? strtok(NULL, " ") : NULL;
+            if (hex(a, 0xFFFFFFFF, &frame) || hex(b, 0xFFFFFFFF, &vbls) || (c && hex(c, 0xFFFFFFFF, &busy)) ||
+                strtok(NULL, " "))
+                why = "L needs <frame> <vbls> [<busy>]";
             else if (frame >= log->nframes || (log->nloads && frame < log->loads[log->nloads - 1].frame))
                 why = "L frame out of order";
             else if (reflog_grow(&log->loads, log->nloads, sizeof *log->loads))
                 why = "out of memory";
             else
-                log->loads[log->nloads++] = (InputLoad){frame, vbls};
+                log->loads[log->nloads++] = (InputLoad){frame, vbls, busy};
         } else if (line[0]) {
             why = "unknown line";
         }
@@ -148,8 +150,13 @@ int inputlog_write(FILE *f, const InputLog *log)
         for (int k = 0; k < fr->nkeys; k++)
             fprintf(f, " %02X", fr->keys[k]);
         fputc('\n', f);
-        for (; l < log->nloads && log->loads[l].frame == i; l++)
-            fprintf(f, "L %X %X\n", log->loads[l].frame, log->loads[l].vbls);
+        for (; l < log->nloads && log->loads[l].frame == i; l++) {
+            const InputLoad *ld = &log->loads[l];
+            fprintf(f, "L %X %X", ld->frame, ld->vbls);
+            if (ld->busy)
+                fprintf(f, " %X", ld->busy);
+            fputc('\n', f);
+        }
     }
     return ferror(f) ? -1 : 0;
 }
@@ -180,9 +187,13 @@ const InputFrame *input_frame(const InputSource *src, uint32_t frame)
 
 long input_load_vbls(InputSource *src, uint32_t frame)
 {
-    if (src->next_load >= src->log->nloads || src->log->loads[src->next_load].frame != frame)
+    if (src->next_load >= src->log->nloads)
         return -1;
-    return (long)src->log->loads[src->next_load++].vbls;
+    const InputLoad *ld = &src->log->loads[src->next_load];
+    if (ld->frame < frame)
+        return -1;
+    src->next_load++;
+    return (long)(ld->frame - frame + ld->vbls + ld->busy);
 }
 
 int trace_write_frame(FILE *txt, uint32_t frame, uint32_t pc, int settled)

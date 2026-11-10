@@ -132,7 +132,7 @@ The developer's loop becomes: translate a routine, run its Musashi test, run `pa
 
 - Line-oriented hex text. Header: ADF SHA-256, FS-UAE version, `.rec` name.
 - `F <frame> <joy1> <joy0> <ovr> [<key>…]`: one per frame, from frame 0.
-- `L <frame> <vbls>`: one per `DiskIo` call, `vbls` = `VblHandler` entries between `DiskIo` entry and return.
+- `L <frame> <vbls> [<busy>]`: one per `DiskIo` call, `vbls` = `VblHandler` entries between `DiskIo` entry and return. `busy` (added in port-routines ticket 01) = `VblHandler` entries after the return until the next settled frame, while the main list is still computing (Unpack, bank setup); left out when 0 or when another load comes first. The port's `DiskIo` runs all of them, after first waiting for the logged entry frame if it got there early.
 - A key event belongs to the frame whose `VblHandler` entry comes next. No compression.
 - Committed as a test fixture. The port only reads logs. A live-play log writer comes later, behind a flag.
 
