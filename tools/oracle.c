@@ -1,10 +1,18 @@
-/* oracle <log> <refdir> <last frame> [<pcs out>]: runs the original game on
-   Musashi from <refdir>/chip_0.bin under the port's frame model, to frame
+/* oracle <log> <refdir> <last frame> [<pcs out> [<ref out>]]: runs the
+   original game on Musashi from <refdir>/chip_0.bin under the port's frame model, to frame
    <last frame> (hex), and compares it with every chip_<frame>.bin on the way
    like parity does. It answers two questions before translating: what the
    original executes in those frames (<pcs out>: one executed address a line,
-   hex), and whether a correct translation could reach parity at all, or the
-   harness's timing has to change first.
+   hex, "-" for none), and whether a correct translation could reach parity
+   at all, or the harness's timing has to change first.
+
+   <ref out> gets the run as a reference dir parity can replay against:
+   trace.txt, vars.bin and chip dumps at <refdir>'s dump frames. A frame is
+   settled when a step ended at it, not inside DiskIo. (TaskHud yields from
+   six sites in turn, so the oracle's passes never settle and every step
+   runs all 64; its draws are idempotent and their scratch is masked.)
+   Parity against it checks the translations alone: the original's CPU
+   time, which the port doesn't model, is out of the picture.
 
    The port's frame model: a frame is the keyboard events, VblHandler (IRQ 3,
    to its rte), then main-list passes ($440C) until two in a row yield at the
@@ -42,6 +50,10 @@ static const InputFrame *Cur;
 static InputSource Src;
 static uint32_t Frame;
 static uint64_t Sites;
+static uint32_t Track; /* masked, as in runner.c */
+static const char *OutDir, *RefDir;
+static FILE *OutTrace, *OutVars;
+static int Boundary; /* the next VBL starts a step, not one inside DiskIo */
 
 static uint32_t reg(m68k_register_t r) { return m68k_get_reg(NULL, r); }
 
@@ -117,6 +129,11 @@ static void step(uint32_t *budget)
     uint32_t pc = reg(M68K_REG_PC);
     if (pc < MEM)
         Ran[pc] = 1;
+    if (pc == 0x4FCE) { /* AllocMem takes a0, d0 bytes: no longer the old track buffer */
+        uint32_t a = reg(M68K_REG_A0), n = reg(M68K_REG_D0);
+        if (Track && a < Track + TRACK_LEN && Track < a + n)
+            Track = 0;
+    }
     if (!--*budget)
         die("no end in sight", pc);
     m68k_execute(1); /* any count below an instruction's cycles runs exactly one */
@@ -134,19 +151,42 @@ static uint32_t compare(const char *refdir, const Symbols *syms)
     fclose(f);
     if (got != MEM)
         return 0;
-    /* ponytail: the track buffer is masked while DiskTrackBuf points at it;
-       the runner's freed-buffer rule (runner.c) isn't copied here */
-    uint32_t track = Read(0x209EA, 4);
-    parity_mask(Mem, track, track ? TRACK_LEN : 0, Mask);
+    /* the runner's rule: from DiskTrackBuf until an allocation overlaps it */
+    if (Read(0x209EA, 4))
+        Track = Read(0x209EA, 4);
+    parity_mask(Mem, Track, Track ? TRACK_LEN : 0, Mask);
     printf("frame %X: compare with chip_%X.bin\n", (unsigned)Frame, (unsigned)Frame);
     uint32_t n = parity_diff(stdout, syms, Mem, Ref, 0, MEM, Mask);
     printf("frame %X: %u bytes differ\n", (unsigned)Frame, (unsigned)n);
     return n;
 }
 
+/* <ref out>: the frame as it is at VblHandler entry. */
+static void record(void)
+{
+    char path[600];
+    if (!OutDir)
+        return;
+    fwrite(Mem + TIER1_START, 1, TIER1_LEN, OutVars);
+    trace_write_frame(OutTrace, Frame, 0, Boundary);
+    trace_chip_path(RefDir, Frame, path, sizeof path);
+    FILE *f = Boundary ? fopen(path, "rb") : NULL;
+    if (!f)
+        return;
+    fclose(f);
+    trace_chip_path(OutDir, Frame, path, sizeof path);
+    if (!(f = fopen(path, "wb")) || fwrite(Mem, 1, MEM, f) != MEM) {
+        fprintf(stderr, "oracle: can't write %s\n", path);
+        exit(2);
+    }
+    fclose(f);
+}
+
 /* The port's VblFrame: key events, then VblHandler to its rte. */
 static void vbl(void)
 {
+    record();
+    Boundary = 0;
     Cur = input_frame(&Src, Frame);
     for (int i = 0; Cur && i < Cur->nkeys; i++) { /* KeyboardInt from $B908 on */
         uint8_t code = Cur->keys[i];
@@ -188,6 +228,7 @@ static void disk_io(void)
         exit(1);
     }
     if (!bad) {
+        Track = reg(M68K_REG_A1); /* the track buffer, masked as in runner.c */
         if ((flags & 0xFF) != 1)
             for (uint32_t i = 0; i < count * 512; i++)
                 Mem[(dest + i) & (MEM - 1)] = Adf[sector * 512 + i];
@@ -230,8 +271,8 @@ static void read_file(const char *path, uint8_t *to, size_t len)
 
 int main(int argc, char **argv)
 {
-    if (argc < 4 || argc > 5) {
-        fputs("usage: oracle <log> <refdir> <last frame> [<pcs out>]\n", stderr);
+    if (argc < 4 || argc > 6) {
+        fputs("usage: oracle <log> <refdir> <last frame> [<pcs out> [<ref out>]]\n", stderr);
         return 2;
     }
     char err[REFLOG_ERR_LEN], path[600];
@@ -253,6 +294,18 @@ int main(int argc, char **argv)
     read_file(path, Mem, MEM);
     Src = (InputSource){&log, 0};
     uint32_t last = (uint32_t)strtoul(argv[3], NULL, 16), differ = 0;
+    RefDir = argv[2];
+    if (argc == 6) {
+        OutDir = argv[5];
+        snprintf(path, sizeof path, "%s/trace.txt", OutDir);
+        OutTrace = fopen(path, "w");
+        snprintf(path, sizeof path, "%s/vars.bin", OutDir);
+        OutVars = fopen(path, "wb");
+        if (!OutTrace || !OutVars) {
+            fprintf(stderr, "oracle: can't write to %s\n", OutDir);
+            return 2;
+        }
+    }
 
     m68k_init();
     m68k_set_cpu_type(M68K_CPU_TYPE_68000);
@@ -264,6 +317,7 @@ int main(int argc, char **argv)
     m68k_set_reg(M68K_REG_A7, SUPER_SP_TOP);
     m68k_set_reg(M68K_REG_A6, 0x1F488); /* Vars */
     m68k_set_reg(M68K_REG_PC, MAIN_LOOP);
+    Boundary = 1; /* chip_0 itself */
     while (Frame <= last) {
         differ += compare(argv[2], &syms) != 0;
         vbl();
@@ -275,8 +329,13 @@ int main(int argc, char **argv)
                 break;
             prev = Sites;
         }
+        Boundary = 1;
     }
-    if (argc == 5) {
+    if (OutDir) {
+        fclose(OutTrace);
+        fclose(OutVars);
+    }
+    if (argc >= 5 && strcmp(argv[4], "-")) {
         if (!(f = fopen(argv[4], "w")))
             return 2;
         for (uint32_t a = 0; a < MEM; a++)

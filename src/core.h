@@ -22,6 +22,7 @@ uint32_t AllocMem(uint32_t size);
    track buffer with it. */
 extern void (*AllocHook)(uint32_t addr, uint32_t size);
 uint32_t AllocMemWait(uint32_t size);
+uint32_t AllocMemClear(uint32_t size);
 void FreeMem(uint32_t addr, uint32_t size);
 
 uint32_t RandomNext(void); /* core.c */
@@ -37,6 +38,8 @@ void WaitFrame(void);
 int WaitTicksAbortable(int16_t ticks); /* nonzero: aborted, see sched.c */
 void YieldN(uint16_t n);
 int FireEdge(void); /* $4AE2 */
+int AnyPlayerActive(void);   /* $463A */
+int AttractAbortCheck(void); /* $4632: $351C(a6) or a player in */
 uint32_t SpawnTaskMain(int16_t prio, uint16_t size, TaskFn entry);
 uint32_t SpawnTaskVbl(int16_t prio, uint16_t size, TaskFn entry);
 uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, TaskFn entry);
@@ -74,6 +77,15 @@ void FadeIn(void);
 void TextPrint(uint32_t s);
 void TextNumber(uint32_t value, uint16_t digits);
 void PrintString(uint32_t s);
+void PaletteRefresh(void);
+void FadeOut(void);
+void BlitQueueAdd(uint16_t size, uint16_t mod, uint16_t off);
+void PictureBlit(uint16_t off, uint16_t width, uint16_t height, uint16_t stride, uint32_t src, void (*then)(void));
+void TextToLists(void);
+void TextToScreen(void);
+void CopperWrite(uint32_t at);
+void CopperClear(uint32_t at);
+void QueueClearBoth(void);
 void TaskRender(void);
 void TaskRenderResume(uint32_t sp);
 void TaskCopperSwap(void);
@@ -89,11 +101,45 @@ void TaskMusic(void);
 void TaskMusicResume(uint32_t sp);
 
 /* bank.c: loader and sprite banks */
+uint32_t DiskRead(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest); /* 0 or an error */
+/* Called with the track buffer at each DiskRead, if set. Parity masks it. */
+extern void (*DiskReadHook)(uint32_t track);
+void DiskReadRetry(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest);
+void DiskMotorOff(void);
+uint32_t PackLookup(uint16_t pack, uint16_t *sector, uint16_t *count); /* the unpacked size */
+uint32_t Unpack(uint32_t src);
 void BankRef(uint16_t bank);
+void BankUnref(uint16_t bank);
 void BankFreeUnused(void);
 void BankLoadPending(void);
+void BankMirror(uint16_t bank);
+uint32_t BankFrame(uint16_t index); /* frame (index & $1F) of bank (index >> 8), 0 if not loaded */
+uint32_t FrameMirrorGet(uint32_t f);
+
+/* level.c: a level's setup */
+void LoadingScreen(void);
+uint32_t LevelRecordSet(void);
+uint16_t LevelMapPack(uint16_t level, uint16_t *first);
+void MapPackRequest(uint16_t pack);
+void MapPackFreeStale(void);
+void MapPackLoadPending(void);
+void MapDraw(void);
+void LevelSetup(void);
+
+/* object.c: objects, the VBL tasks a level spawns */
+uint32_t ObjectSpawn(TaskFn entry);
+void TaskLoading(void);
+void TaskEnemy(void);
+void TaskLevelEnd(void);
+void TaskHurry(void);
 
 /* flow.c */
+uint32_t HiScoreNew(void);        /* $C7E4: appended to the list at $34C8(a6) */
+void HiScoreInit(void);           /* $C7B8 */
+void Attract(void);               /* $44CA */
+void PictureScreen(uint16_t n);   /* $467E */
+void LevelPlay(void);             /* $481E: up to InGame, then untranslated */
+void GameFlowMain(void);          /* $44AE */
 void TaskCodeSum(void);
 void TaskCodeSumResume(uint32_t sp);
 void TaskPlayer(void);

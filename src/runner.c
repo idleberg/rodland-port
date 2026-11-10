@@ -6,12 +6,12 @@
 
 #define TRACK_LEN 0x3300u
 
-/* The track buffer is masked from the first time DiskTrackBuf points at it
-   until an allocation overlaps it: DiskMotorOff frees it with its MFM left
-   in place.
-   ponytail: polled at each compare, so a buffer allocated and freed within
-   one step is missed; hook DiskRead itself once it's translated. */
+/* The track buffer is masked from the first DiskRead through it (or from a
+   compare that finds DiskTrackBuf set, for a dump taken with one) until an
+   allocation overlaps it: DiskMotorOff frees it with its MFM left in place. */
 static uint32_t Track;
+
+static void TrackRead(uint32_t track) { Track = track; }
 
 static void TrackAlloc(uint32_t addr, uint32_t size)
 {
@@ -84,6 +84,7 @@ int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FIL
     Frame = 0;
     Track = 0;
     AllocHook = TrackAlloc;
+    DiskReadHook = TrackRead;
 
     int status = PARITY_OK;
     for (uint32_t next = 0;;) {
@@ -105,6 +106,7 @@ int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FIL
         }
     }
     AllocHook = NULL;
+    DiskReadHook = NULL;
     CoreAttachInput(NULL);
     status = parity_finish(&p, status);
     trace_close(&trace);

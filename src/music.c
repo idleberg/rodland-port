@@ -1,8 +1,9 @@
 #include "core.h"
 
 /* The music driver (ADR 0007), as far as master1 has run it: song changes,
-   the tempo loop and the track byte stream's end command. Notes, the other
-   commands and the voice update stop as untranslated. */
+   the tempo loop, notes on the channels the voices win, and the commands
+   master1's songs use. Vibrato, the other commands and loop ends stop as
+   untranslated. */
 
 #define SongCurrent (Vars + 0x397A)
 #define SongRequest (Vars + 0x397C)
@@ -73,12 +74,127 @@ static void MusicSetSong(uint16_t song)
     IntsOn();
 }
 
+/* A channel record, $3636(a6) + n * $E: +0 owner, +2 priority, +4 its
+   INTREQ bit, +6 its DMACON bit, +$A its registers. Voices: +$94 note (high
+   byte) and +$96 transpose (high byte), +$98 volume, +$9A priority, +$9C
+   owner, +$9E side, +$B6 the channel, +$BA instrument, +$BE its zone. */
+#define V_CHANNEL 0xB6
+
+/* A word write to channel register base + off, as the original's (a4). */
+static void ChannelReg(uint32_t base, uint16_t off, uint16_t value)
+{
+    CustomWrite((uint16_t)(base - 0xDFF000u + off), value);
+}
+
+/* $E84C */
+static void ChannelStop(uint32_t ch)
+{
+    ChannelReg(rd32(ch + 0xA), 8, 0);
+    CustomWrite(DMACON, rd16(ch + 6));
+    wr16(ch + 2, 0);
+    wr16(ch, 0);
+}
+
+/* $E892: the lower-priority channel of the pair, if prio is at least its. */
+static uint32_t ChannelTake(uint32_t a, uint32_t b, uint16_t prio, uint16_t owner)
+{
+    if (rd16(a + 2) > rd16(b + 2))
+        a = b;
+    if (prio < rd16(a + 2))
+        return 0;
+    uint32_t regs = rd32(a + 0xA);
+    ChannelReg(regs, 8, 0);
+    CustomWrite(DMACON, rd16(a + 6));
+    ChannelReg(regs, 6, 1);
+    /* then INTREQ = +4: an ack, a no-op seam like IntsOff's INTENA */
+    wr16(a + 2, prio);
+    wr16(a, owner);
+    return a;
+}
+
+/* $E866: side 0 left, 1 right, 2 left then right, 3 right then left. */
+static uint32_t ChannelAlloc(uint16_t prio, uint16_t owner, uint16_t side)
+{
+#define LEFT ChannelTake(Vars + 0x3636, Vars + 0x3660, prio, owner)
+#define RIGHT ChannelTake(Vars + 0x3644, Vars + 0x3652, prio, owner)
+    uint32_t ch;
+    switch (side) {
+    case 0: return LEFT;
+    case 1: return RIGHT;
+    case 2: return (ch = LEFT) != 0 ? ch : RIGHT;
+    default: return (ch = RIGHT) != 0 ? ch : LEFT;
+    }
+#undef LEFT
+#undef RIGHT
+}
+
+/* The voice's channel, if it still owns it. */
+static uint32_t VoiceChannel(uint32_t v)
+{
+    uint32_t ch = rd32(v + V_CHANNEL);
+    return ch && rd16(v + 0x9C) == rd16(ch) ? ch : 0;
+}
+
 /* $1155A: command $82, end of track */
 static void MusicCmdEnd(uint32_t v)
 {
     wr8(v + V_ON, 0);
-    if (rd32(v + 0xB6))
-        Untranslated("MusicCmdEnd channel release", 0x11562);
+    uint32_t ch = VoiceChannel(v);
+    if (ch) {
+        ChannelStop(ch);
+        wr32(v + V_CHANNEL, 0);
+    }
+}
+
+/* $11524: command $80, a loop of arg passes from here, on the voice's own
+   stack at +$10 ($4C4D, count, return). Full, it ends the track. */
+static void MusicCmdLoop(uint32_t v, uint8_t arg, uint32_t at)
+{
+    uint16_t room = (uint16_t)(rd16(v + 0xE) - 8);
+    wr16(v + 0xE, room);
+    if (room & 0x8000) {
+        MusicCmdEnd(v);
+        return;
+    }
+    uint32_t sp = rd32(v + 0x10) - 8;
+    wr32(v + 0x10, sp);
+    wr16(sp, 0x4C4D);
+    wr16(sp + 2, arg);
+    wr32(sp + 4, at);
+}
+
+/* $10EC2: lets go of the last note's channel, then takes one for the new
+   note (0 is a rest) and starts its instrument zone's sample. */
+static void VoiceNoteOn(uint32_t v)
+{
+    uint32_t ch = VoiceChannel(v);
+    if (ch) {
+        ChannelStop(ch);
+        wr32(v + V_CHANNEL, 0);
+    }
+    if (!rd16(v + 0x94))
+        return;
+    ch = ChannelAlloc(rd16(v + 0x9A), rd16(v + 0x9C), rd16(v + 0x9E));
+    wr32(v + V_CHANNEL, ch);
+    if (!ch)
+        return;
+    uint16_t pitch = (uint16_t)(rd16(v + 0x94) + rd16(v + 0x96));
+    uint32_t zone = rd32(v + 0xBA);
+    while (pitch < rd16(zone + 8))
+        zone = rd32(zone + 0xC);
+    wr32(v + 0xBE, zone);
+    uint32_t regs = rd32(ch + 0xA);
+    ChannelReg(regs, 0, (uint16_t)(rd32(zone) >> 16));
+    ChannelReg(regs, 2, (uint16_t)rd32(zone));
+    ChannelReg(regs, 4, rd16(zone + 4));
+    wr8(v + 6, 0);
+    wr16(v + 0xA6, rd16(v + 0xA0));
+    wr16(v + 0xA8, rd16(v + 0xA2));
+    wr16(v + 0xAA, (uint16_t)((int16_t)rd16(v + 0xA4) >> 1));
+    wr16(v + 0xAC, 0);
+    uint16_t sh = rd16(v + 0xAE) & 63;
+    wr16(v + 0xB2, sh < 16 ? (uint16_t)(rd16(v + V_WAIT) >> sh) : 0);
+    wr16(v + 0xB4, 0);
 }
 
 /* $10E8C */
@@ -91,22 +207,66 @@ static void VoiceSequence(uint32_t v)
     uint32_t a3 = rd32(v + V_TRACK);
     while (rd8(v + V_ON)) {
         uint8_t cmd = rd8(a3++);
-        if (cmd < 0x80)
-            Untranslated("VoiceSequence note", 0x10EB2);
+        if (cmd < 0x80) {
+            wr8(v + 0x94, cmd);
+            wr8(v + V_WAIT + 1, rd8(a3++));
+            wr32(v + V_TRACK, a3);
+            VoiceNoteOn(v);
+            return;
+        }
         uint32_t fn = rd32(COMMANDS + (uint8_t)(cmd * 4));
-        a3++; /* its argument byte */
-        if (fn == 0x1155A)
-            MusicCmdEnd(v);
-        else
-            Untranslated("music command", fn);
+        uint8_t arg = rd8(a3++);
+        switch (fn) {
+        case 0x11524: MusicCmdLoop(v, arg, a3); break;
+        case 0x1155A: MusicCmdEnd(v); break;
+        case 0x115BE: wr16(v + 0xAE, arg); break;
+        case 0x115C4: wr16(v + 0xB0, arg); break;
+        case 0x115CA: wr8(v + 0x96, arg); break; /* the transpose, into the high byte */
+        case 0x115D0: wr16(MusicTempo, arg); break;
+        case 0x115D6: wr32(v + 0xBA, rd32(INSTRUMENTS + (uint32_t)(uint16_t)(arg * 4))); break;
+        default: Untranslated("music command", fn);
+        }
     }
 }
 
-/* $10F4C */
+/* $10F4C: the period from the note, the volume with its release, scaled by
+   MusicVolume; the sample's loop once the first frame has played. */
 static void VoiceUpdate(uint32_t v)
 {
-    if (rd8(v + V_ON))
-        Untranslated("VoiceUpdate", 0x10F52);
+    if (!rd8(v + V_ON))
+        return;
+    uint32_t ch = VoiceChannel(v);
+    if (!ch)
+        return;
+    uint32_t regs = rd32(ch + 0xA), zone = rd32(v + 0xBE);
+    uint16_t p = (uint16_t)(rd16(v + 0x94) + rd16(v + 0x96) + rd16(zone + 0xA));
+    if (rd8(v + 1))
+        Untranslated("VoiceUpdate vibrato", 0x10F80);
+    p = (uint16_t)(p + 0x300 + 8 - 0x6000);
+    uint16_t octave = 0;
+    while (p & 0x8000) {
+        octave++;
+        p = (uint16_t)(p + 0xC00);
+    }
+    ChannelReg(regs, 6, (uint16_t)(rd16(0x11024 + (uint32_t)(uint16_t)((p >> 4) * 2)) << octave));
+    uint16_t vol = rd16(v + 0x98);
+    if (rd16(v + V_WAIT) <= rd16(v + 0xB2)) {
+        wr16(v + 0xB4, (uint16_t)(rd16(v + 0xB4) + rd16(v + 0xB0)));
+        vol = (uint16_t)(vol - rd16(v + 0xB4));
+        if (vol & 0x8000)
+            vol = 0;
+    }
+    ChannelReg(regs, 8, (uint16_t)((uint16_t)(vol * rd16(MusicVolume)) >> 8));
+    if (rd8(v + 6)) {
+        uint16_t loop = rd16(zone + 6);
+        uint32_t at = rd32(zone) + (uint32_t)(int16_t)(uint16_t)((rd16(zone + 4) - loop) * 2);
+        ChannelReg(regs, 4, loop);
+        ChannelReg(regs, 0, (uint16_t)(at >> 16));
+        ChannelReg(regs, 2, (uint16_t)at);
+    } else {
+        CustomWrite(DMACON, rd16(ch + 8));
+        wr8(v + 6, 0xFF);
+    }
 }
 
 /* $10E6C */

@@ -68,6 +68,15 @@ uint32_t AllocMemWait(uint32_t size)
     return blk;
 }
 
+/* $4F6E: AllocMemWait, then clears the size rounded up to 8 bytes. */
+uint32_t AllocMemClear(uint32_t size)
+{
+    uint32_t blk = AllocMemWait(size);
+    for (uint32_t i = 0; i < ((size + 7) >> 3 & 0xFFFF) * 8; i++)
+        wr8(blk + i, 0);
+    return blk;
+}
+
 /* $504A: absorbs the next node if it starts where this one ends. */
 static void MemMerge(uint32_t node)
 {

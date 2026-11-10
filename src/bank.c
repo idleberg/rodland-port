@@ -13,23 +13,38 @@
 #define PACK_TABLE 0xF2EEu
 #define REVERSE 0xB6B2u /* bytes bit-reversed */
 
+void (*DiskReadHook)(uint32_t track);
+
 /* $E914: reads into dest through the track buffer, allocated on first use. */
-static uint32_t DiskRead(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
+uint32_t DiskRead(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
 {
     if (!rd32(DiskTrackBuf))
         wr32(DiskTrackBuf, AllocMemWait(0x3300));
+    if (DiskReadHook)
+        DiskReadHook(rd32(DiskTrackBuf));
     return DiskIo(sector, count, flags, dest);
 }
 
 /* $E900: until it succeeds, forever. */
-static void DiskReadRetry(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
+void DiskReadRetry(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
 {
     while (DiskRead(sector, count, flags, dest))
         ;
 }
 
+/* $E8D8: the motor off through DiskIo (a $1E return, ignored), then the
+   track buffer freed. */
+void DiskMotorOff(void)
+{
+    DiskIo(0, 0, 0x8000, 0);
+    if (rd32(DiskTrackBuf)) {
+        FreeMem(rd32(DiskTrackBuf), 0x3300);
+        wr32(DiskTrackBuf, 0);
+    }
+}
+
 /* $F2DA */
-static uint32_t PackLookup(uint16_t pack, uint16_t *sector, uint16_t *count)
+uint32_t PackLookup(uint16_t pack, uint16_t *sector, uint16_t *count)
 {
     uint32_t at = PACK_TABLE + (uint16_t)(pack * 8);
     *sector = rd16(at);
@@ -41,7 +56,7 @@ static uint32_t PackLookup(uint16_t pack, uint16_t *sector, uint16_t *count)
    the data. Returns the unpacked size, 0 (and no change) if src isn't a pack.
    The original decodes upwards of src and moves the result down; it leaves
    the same bytes behind as unpacking aside. */
-static uint32_t Unpack(uint32_t src)
+uint32_t Unpack(uint32_t src)
 {
     if (rd32(src) != PACK_MAGIC)
         return 0;
@@ -111,16 +126,41 @@ static uint32_t BankLoad(uint16_t pack)
 /* $B426 */
 void BankRef(uint16_t bank) { wr16(BankRefs + (uint16_t)(bank * 2), (uint16_t)(rd16(BankRefs + (uint16_t)(bank * 2)) + 1)); }
 
+/* $B432 */
+void BankUnref(uint16_t bank) { wr16(BankRefs + (uint16_t)(bank * 2), (uint16_t)(rd16(BankRefs + (uint16_t)(bank * 2)) - 1)); }
+
+/* $B7F6: a frame's mask, and its mirrored copy if it has one. */
+static void FrameFree(uint32_t f)
+{
+    FreeMem(rd32(f + 8), (uint32_t)(int32_t)(int16_t)rd16(f + 0x12));
+    if (rd32(f + 0xC) != f)
+        Untranslated("FrameFree mirror", 0xB810);
+}
+
+/* $B7B2: the frames' masks, then the bank. The walk stops at bank + size,
+   $80 short of where BankLoad's ends, as the original's does. */
+static void BankFree(uint16_t pack, uint32_t bank)
+{
+    uint16_t sector, count;
+    uint32_t size = PackLookup(pack, &sector, &count);
+    for (uint32_t f = bank + 0x80; f < bank + size;
+         f += 0x16 + (uint32_t)(int16_t)(uint16_t)(rd16(f + 0x12) * 4))
+        FrameFree(f);
+    FreeMem(bank, size + 0x80 + 0x110);
+}
+
 /* $B464: frees the loaded banks nobody refers to. */
 void BankFreeUnused(void)
 {
-    for (uint32_t i = 0; i < 32; i++)
-        if (!rd16(BankRefs + 2 * i) && rd32(BankPtrs + 4 * i))
-            Untranslated("BankFree", 0xB7B2);
+    for (uint16_t i = 0; i < 32; i++)
+        if (!rd16(BankRefs + 2u * i) && rd32(BankPtrs + 4u * i)) {
+            BankFree(i, rd32(BankPtrs + 4u * i));
+            wr32(BankPtrs + 4u * i, 0);
+        }
 }
 
 /* $B404: frame (index & $1F) of bank (index >> 8 & $1F), 0 if not loaded. */
-static uint32_t BankFrame(uint16_t index)
+uint32_t BankFrame(uint16_t index)
 {
     index &= 0x1F1F;
     uint32_t bank = rd32(BankPtrs + (uint32_t)(int16_t)((int16_t)index >> 6));
@@ -172,8 +212,16 @@ static void FrameMirror(uint32_t f)
     MirrorPlane(f, &src, &dst);
 }
 
+/* $B5FE: f's mirrored copy, made on first use. */
+uint32_t FrameMirrorGet(uint32_t f)
+{
+    if (rd32(f + 0xC) == f)
+        FrameMirror(f);
+    return rd32(f + 0xC);
+}
+
 /* $B5E2: every frame of bank gets its mirrored copy. */
-static void BankMirror(uint16_t bank)
+void BankMirror(uint16_t bank)
 {
     for (int i = 0x1F; i >= 0; i--) {
         uint32_t f = BankFrame((uint16_t)(bank << 8 | i));

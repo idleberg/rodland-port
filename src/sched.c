@@ -184,10 +184,10 @@ void YieldN(uint16_t n)
 }
 
 /* $463A */
-static int AnyPlayerActive(void) { return (rd8(Player1) | rd8(Player2)) != 0; }
+int AnyPlayerActive(void) { return (rd8(Player1) | rd8(Player2)) != 0; }
 
 /* $4632 */
-static int AttractAbortCheck(void) { return rd8(AttractAbort) || AnyPlayerActive(); }
+int AttractAbortCheck(void) { return rd8(AttractAbort) || AnyPlayerActive(); }
 
 /* $4AE2: fire pressed on either port, after having been released once. */
 int FireEdge(void)

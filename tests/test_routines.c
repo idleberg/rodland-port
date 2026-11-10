@@ -6,8 +6,9 @@
 #include <string.h>
 
 /* Differential tests for the routines master1's first settled frame needs
-   (port-routines ticket 01), from master1's frame 0 RAM. Skipped without
-   work/ref/master1; the loader tests also need the ADF. */
+   (port-routines ticket 01) and its attract and menu frames (ticket 02), from
+   master1's frame 0 RAM. Skipped without work/ref/master1; the loader tests
+   also need the ADF. */
 
 #define CHIP0 "work/ref/master1/chip_0.bin"
 
@@ -120,6 +121,17 @@ static void test_task_player(void)
     both8(Vars + 0x3524, 0);
     turn();
     turn();
+    /* fire: joins, 3 lives, waits for a level, takes a life, waits for InGame */
+    both8(Player1, 0), both8(InGame, 0);
+    both16(JoyPort1, 0x80);
+    wr32(Player1 + 0x16, JoyPort1), m68k_write_memory_32(Player1 + 0x16, JoyPort1);
+    turn();
+    turn();
+    assert(rd8(Player1) && rd16(Player1 + 0x44) == 3);
+    both8(Vars + 0x351D, 0xFF);
+    turn();
+    turn();
+    assert(rd16(Player1 + 0x44) == 2);
 }
 
 /* TaskCodeSum: all $5E03 words, then its sum into CopperList and out. The
@@ -190,6 +202,19 @@ static void test_task_music(void)
     both16(Vars + 0x3980, 1), both16(Vars + 0x366E, 0x7000);
     turn();
     assert(rd16(Vars + 0x397A) == 3); /* faded out, switched */
+}
+
+/* TaskMusic playing the title song (4): notes on the channels it wins,
+   loops, release, transpose, tempo and instrument commands. */
+static void test_music_notes(void)
+{
+    load();
+    spawn(TaskMusic, 0xF45A, 1, 0x116, 0);
+    turn();
+    both8(MusicOff, 0), both16(Vars + 0x397C, 4);
+    for (int i = 0; i < 80; i++)
+        turn();
+    assert(rd16(Vars + 0x397A) == 4 && paula.log_len > 100);
 }
 
 /* Free memory full of $A5 on both sides, so what a routine leaves in a
@@ -313,6 +338,199 @@ static void test_bank_load(const uint8_t *adf)
     CoreAttachInput(NULL);
 }
 
+/* TaskLoading ($4E4E) from master1's frame $458, its bank loaded: walks
+   its animation through a loop or two, drawn into the list's queue (emptied
+   each frame), then exits when $1414(a6) moves on. */
+static void test_task_loading(void)
+{
+    assert(diff_load("work/ref/master1/chip_458.bin", 0) == 0);
+    spawn(TaskLoading, 0x4E4E, 1, 0x18C, 0);
+    for (int i = 0; i < 300; i++) {
+        queues_empty();
+        turn();
+    }
+    assert(rd32(rd32(CopperListOther) + 4) != rd32(CopperListOther) + 0x1B0); /* it drew */
+    both16(Vars + 0x1414, (uint16_t)(rd16(Vars + 0x1414) + 1));
+    m68k_write_memory_32(TaskListVbl + TASK_SP, TaskListVbl + 0x100); /* where TaskExit switches to */
+    m68k_write_memory_32(TaskListVbl + 0x100, ORIG_SENTINEL);
+    orig_run_task();
+    RunTaskListVbl();
+    assert(orig_reg(M68K_REG_PC) == ORIG_SENTINEL && rd32(TaskListVbl) == TaskListVbl);
+    for (uint32_t a = Blk + TASK_SP; a < Blk + TASK_PRIO; a++) /* the freed block's stack */
+        ram[a] = orig_ram[a];
+    assert(diff_compare(stderr) == 0);
+}
+
+/* BankFreeUnused ($B464) with bank 2 unreferred, at master1's frame $458:
+   its frames' masks, then the bank. */
+static void test_bank_free(void)
+{
+    assert(diff_load("work/ref/master1/chip_458.bin", 0) == 0);
+    assert(rd32(BankPtrs + 2 * 4));
+    dirty_free_memory();
+    both16(Vars + 0x151E + 2 * 2, 1);
+    m68k_set_reg(M68K_REG_A7, TaskListMain + TASK_PRIO); /* masked, as in test_bank_load */
+    m68k_set_reg(M68K_REG_D0, 2);
+    orig_call(0xB432);
+    BankUnref(2);
+    orig_call(0xB464);
+    BankFreeUnused();
+    assert(!rd32(BankPtrs + 2 * 4));
+    assert(diff_compare(stderr) == 0);
+}
+
+/* Ticket 02's flows run several tasks, some spawned on the way, so these
+   tests run both schedulers: each side's own RunTaskListVbl and
+   RunTaskListMain passes over the same lists. Loads take no frames. */
+
+static InputFrame NoFrames[2];
+static InputLoad NoLoads[64];
+static InputLog NoLog = {.frames = NoFrames, .nframes = 2, .loads = NoLoads, .nloads = 64};
+static InputSource NoTime = {&NoLog, 0};
+
+static void disk_instant(const uint8_t *adf)
+{
+    NoTime.next_load = 0;
+    CoreAttachInput(&NoTime);
+    Frame = 1; /* every load is logged at frame 0 with 0 VBLs */
+    diff_disk(adf);
+}
+
+static void disk_off(void)
+{
+    diff_disk(NULL);
+    CoreAttachInput(NULL);
+}
+
+/* fn on the port, and on Musashi a task that runs "moveq #d0,d0; jmp
+   entry" from +$11E of its block and idles at +$118 (jsr Yield; bra.s)
+   when entry returns. Call diff_sync() and orig_entries() after the last. */
+#define MAX_BOTH 4
+static uint32_t BothBlk[MAX_BOTH];
+static int NBoth;
+
+static uint32_t spawn_both(TaskFn fn, uint32_t entry, int vbl, int16_t prio, uint8_t d0)
+{
+    uint32_t b = vbl ? SpawnTaskVbl(prio, 0x130, fn) : SpawnTaskMain(prio, 0x130, fn);
+    assert(b && NBoth < MAX_BOTH);
+    wr32(b + 0x118, 0x4EB85122), wr16(b + 0x11C, 0x60FA);
+    wr16(b + 0x11E, (uint16_t)(0x7000 | d0)), wr16(b + 0x120, 0x4EF9), wr32(b + 0x122, entry);
+    return BothBlk[NBoth++] = b;
+}
+
+/* Musashi's tasks start at their stubs and return into their idle loops. */
+static void orig_entries(void)
+{
+    for (int i = 0; i < NBoth; i++) {
+        uint32_t b = BothBlk[i];
+        m68k_write_memory_32(b + TASK_SP, b + 0x10A);
+        m68k_write_memory_32(b + 0x10A, b + 0x11E);
+        m68k_write_memory_32(b + 0x10E, b + 0x118);
+    }
+    NBoth = 0;
+}
+
+/* A frame as the oracle runs it, less VblHandler's own work: the tick, a
+   VBL pass, then main passes, each side's scheduler on its own RAM. */
+static void frame_both(int passes)
+{
+    both32(TickCount, rd32(TickCount) + 1);
+    orig_call(0x5112);
+    RunTaskListVbl();
+    for (int i = 0; i < passes; i++) {
+        orig_call(0x510A);
+        RunTaskListMain();
+    }
+    assert(!CoreStopReason());
+    assert(diff_compare(stderr) == 0);
+}
+
+/* HiScoreInit ($C7B8): ten fresh entries, then the disk's over them. */
+static void test_hiscore_init(const uint8_t *adf)
+{
+    load();
+    dirty_free_memory();
+    disk_instant(adf);
+    m68k_set_reg(M68K_REG_A7, TaskListMain + TASK_PRIO); /* masked, as in test_bank_load */
+    orig_call(0xC7B8);
+    HiScoreInit();
+    assert(!CoreStopReason());
+    assert(diff_compare(stderr) == 0);
+    assert(rd32(rd32(Vars + 0x34C8) + 0x12) == 100000);
+    disk_off();
+}
+
+/* HiScoreNew ($C7E4) alone: what the disk overwrites in HiScoreInit. */
+static void test_hiscore_new(void)
+{
+    load();
+    dirty_free_memory();
+    both32(Vars + 0x34C8, Vars + 0x34C8), both32(Vars + 0x34CC, Vars + 0x34C8);
+    for (int i = 0; i < 2; i++) {
+        orig_call(0xC7E4);
+        assert(HiScoreNew() == orig_reg(M68K_REG_A0));
+    }
+    assert(diff_compare(stderr) == 0);
+}
+
+/* Attract ($44CA) from master1's frame $105, with TaskRender and
+   TaskCopperSwap to run the blit queues: bank 2 and the
+   title picture loaded, the title drawn and cycling until a player joins,
+   then the rest of the loop skipped and the title freed. */
+static void test_attract(const uint8_t *adf)
+{
+    assert(diff_load("work/ref/master1/chip_105.bin", 0) == 0);
+    dirty_free_memory();
+    disk_instant(adf);
+    TaskListsInit();
+    spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+    spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+    spawn_both(TaskBody, 0x44CA, 0, 0, 0);
+    Body = Attract, Done = 0;
+    diff_sync();
+    orig_entries();
+    for (int i = 0; i < 40; i++)
+        frame_both(3);
+    assert(!Done && rd16(Vars + 0x34F8) < 8); /* cycling */
+    both8(Player1, 0xFF);
+    for (int i = 0; i < 20 && !Done; i++)
+        frame_both(3);
+    assert(Done);
+    disk_off();
+}
+
+/* GameFlowMain ($44AE) from frame 0 with a player in: the high scores, the
+   attract loop passed by, PlayGame's story picture (paged, fire held from
+   the first text for 120 frames) and level 0's setup up to InGame, with TaskRender and
+   TaskCopperSwap. */
+static void test_game_flow(const uint8_t *adf)
+{
+    load();
+    dirty_free_memory();
+    disk_instant(adf);
+    both8(Player1, 0xFF), both8(Player2, 0);
+    both16(JoyPort1, 0), both16(JoyPort0, 0);
+    TaskListsInit();
+    spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+    spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+    spawn_both(TaskBody, 0x44AE, 0, 0, 0);
+    Body = GameFlowMain, Done = 0;
+    diff_sync();
+    orig_entries();
+    int n = 0, fired = 0;
+    for (; n < 2000 && !rd8(InGame); n++) {
+        if (!fired && rd8(Vars + 0x3523)) { /* a page's text is printing */
+            both16(JoyPort1, 0x80);
+            fired = n;
+        } else if (fired && n == fired + 120) { /* held across page starts */
+            both16(JoyPort1, 0);
+        }
+        frame_both(3);
+    }
+    assert(rd8(InGame) && fired);
+    disk_off();
+}
+
 int main(void)
 {
     FILE *f = fopen(CHIP0, "rb");
@@ -330,6 +548,10 @@ int main(void)
     test_screen_clear();
     test_fade_in();
     test_print_string();
+    test_music_notes();
+    test_hiscore_new();
+    test_task_loading();
+    test_bank_free();
 
     static uint8_t adf[ADF_LEN];
     char err[REFLOG_ERR_LEN];
@@ -340,6 +562,9 @@ int main(void)
     }
     fclose(f);
     test_bank_load(adf);
+    test_hiscore_init(adf);
+    test_attract(adf);
+    test_game_flow(adf);
     puts("ok");
     return 0;
 }

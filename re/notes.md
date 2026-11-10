@@ -195,9 +195,13 @@ The port does no CPU time: `Unpack`, the bank setup after a load (`FrameInit`'s 
 
 Checked with `tools/oracle.c` (`mise run oracle`), a Musashi run of the original from `chip_0` under the port's frame model (VBL only between steps or inside `DiskIo`, up to 64 main passes): it reached `chip_105` with no unmasked difference once both rules were in.
 
+**Between loads nothing resyncs** (port-routines ticket 02). The oracle drifts from master1 wherever the original spends frames of CPU time outside a load: the title's text takes frames `$1C7`..`$1CA` (so `ColorCycle`'s counter `$34F8(a6)`, cleared at `$D302`, is 3 frames out from `$1CC` on, and the copper colours with it from `$241`), a fade is mid-way at `$241`, a queued blit hasn't run at `$28A`, and the level setup sets `InGame` at `$46A` instead of `$46E`. Settledness can't place that time: running the VBLs of unsettled frames before a step's passes breaks frames 0..3, where the main list's work itself waits on VBLs (`BlitQueueWait`). Loads and logged input (fire at `$1F2`) still line it up again. Open in ticket 07.
+
+**Oracle as reference.** `mise run oracle <log> <refdir> <last> - <out dir>` writes the oracle's own run as a reference dir: every step boundary settled, `vars.bin` every frame, chip dumps at `<refdir>`'s dump frames. Parity against it checks the translations alone, with the CPU time taken out; master1's ticket 02 frames compare clean that way up to `$46A`. The oracle's passes never settle (`TaskHud` yields from six sites in turn), so each of its steps runs all 64.
+
 ### Masks and checks the runner adds
 
-- Track buffer: masked from when `DiskTrackBuf` (`$1562(a6)`) is first seen non-zero at a compare, until `AllocHook` sees `AllocMem` hand out a block that overlaps it. `DiskMotorOff` (`$E8D8`) frees it and clears the pointer, leaving its MFM behind. A new `DiskRead` allocation re-arms it at the next compare.
+- Track buffer: masked from the first `DiskRead` through it (`DiskReadHook`), or from a compare that finds `DiskTrackBuf` (`$1562(a6)`) set, until `AllocHook` sees `AllocMem` hand out a block that overlaps it. `DiskMotorOff` (`$E8D8`) frees it and clears the pointer, leaving its MFM behind. The oracle applies the same rule.
 - `VblRegSave` (`$208E0`..`$20917`): always masked, in `parity_mask`.
 - Slow RAM: `slow_first.bin` and `slow_last.bin` in the reference dir must be equal when present; otherwise it's a harness error (exit 2).
 - Lowest supervisor `sp`: `$22A90` (`$3608(a6)`), measured in master1 (ticket 09). `SUPER_SP_LOW` in `parity.c` masks `$22A90`..`$22AB9` with no margin; if a later run goes deeper, parity names stack bytes below `$22A90`, and that's the signal to lower it.

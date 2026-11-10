@@ -71,7 +71,7 @@ static void BlitQueuePut(uint32_t list, uint16_t size, uint16_t mod, uint16_t of
 }
 
 /* $BCAE: queues one rectangle for both lists. */
-static void BlitQueueAdd(uint16_t size, uint16_t mod, uint16_t off)
+void BlitQueueAdd(uint16_t size, uint16_t mod, uint16_t off)
 {
     IntsOff();
     BlitQueuePut(CopperListA, size, mod, off);
@@ -84,6 +84,85 @@ void BlitQueueWait(void)
 {
     while (rd32(CopperListA + 4) != CopperListA + QUEUE || rd32(CopperListB + 4) != CopperListB + QUEUE)
         Yield();
+}
+
+/* $BA14: copies a picture of width x height pixels, planes stride bytes
+   apart in src, to the screen at $89C(a6) + off, 34 bytes a row; then
+   calls then (if any) and queues the same rectangle for both lists. Only A
+   and D are used: the port passes 0 for B and C. */
+void PictureBlit(uint16_t off, uint16_t width, uint16_t height, uint16_t stride, uint32_t src, void (*then)(void))
+{
+    BlitQueueWait();
+    uint16_t bytes = width >> 3, mod = (uint16_t)(0x22 - bytes);
+    uint16_t size = (uint16_t)(height << 6) | bytes >> 1;
+    uint32_t dst = rd32(Vars + 0x89C) + (uint32_t)(int16_t)off;
+    for (int plane = 0; plane < 4; plane++, src += stride, dst += 0x1DC0) {
+        IntsOff();
+        BlitStart(0x09F00000u, 0xFFFFFFFFu, 0, 0, src, dst, 0, 0, 0, mod, size);
+        IntsOn();
+    }
+    if (then)
+        then();
+    BlitQueueAdd(size, mod, off);
+}
+
+/* $C6BE: BigGlyph draws over the screen into both lists' bitplanes. */
+void TextToLists(void)
+{
+    wr32(Vars + 0x18AC, rd32(Vars + 0x89C));
+    wr32(Vars + 0x18B0, rd32(CopperListB));
+    wr32(Vars + 0x18B4, rd32(CopperListA));
+}
+
+/* $C6D2: BigGlyph draws into the screen itself. */
+void TextToScreen(void)
+{
+    uint32_t screen = rd32(Vars + 0x89C);
+    wr32(Vars + 0x18AC, screen);
+    wr32(Vars + 0x18B0, screen);
+    wr32(Vars + 0x18B4, screen);
+}
+
+/* $DB2A: runs of (count, offset, count longs) into both copper lists at
+   +$8+offset, ended by a 0 count. */
+void CopperWrite(uint32_t at)
+{
+    uint16_t n;
+    while ((n = rd16(at)) != 0) {
+        int16_t off = (int16_t)rd16(at + 2);
+        uint32_t a = CopperListA + 8 + (uint32_t)off, b = CopperListB + 8 + (uint32_t)off;
+        for (at += 4; n--; at += 4, a += 4, b += 4) {
+            wr32(a, rd32(at));
+            wr32(b, rd32(at));
+        }
+    }
+}
+
+/* $DB4A: the same runs, each long replaced by a no-op move to DMACON. */
+void CopperClear(uint32_t at)
+{
+    uint16_t n;
+    while ((n = rd16(at)) != 0) {
+        int16_t off = (int16_t)rd16(at + 2);
+        uint32_t a = CopperListA + 8 + (uint32_t)off, b = CopperListB + 8 + (uint32_t)off;
+        for (at += 4; n--; at += 4, a += 4, b += 4) {
+            wr32(a, 0x00960000u);
+            wr32(b, 0x00960000u);
+        }
+    }
+}
+
+/* $C27E */
+static void QueueClear(uint32_t list) { BlitQueuePut(list, 0x3811, 0, 0); }
+
+/* $C252: queues a full clear for both lists, once the queues are empty. */
+void QueueClearBoth(void)
+{
+    BlitQueueWait();
+    IntsOff();
+    QueueClear(CopperListA);
+    QueueClear(CopperListB);
+    IntsOn();
 }
 
 /* $BBD6: clears the screen at $89C(a6), queues the same clear of the play
@@ -236,7 +315,19 @@ void PaletteSet(uint32_t pal)
 }
 
 /* $BC5E */
-static void PaletteRefresh(void) { PaletteSet(rd32(Vars + 0x350A)); }
+void PaletteRefresh(void) { PaletteSet(rd32(Vars + 0x350A)); }
+
+/* $BC44: steps $3508(a6) up by $18 a frame to $100, refreshing each time. */
+void FadeOut(void)
+{
+    do {
+        PaletteRefresh();
+        WaitFrame();
+        wr16(Vars + 0x3508, (uint16_t)(rd16(Vars + 0x3508) + 0x18));
+    } while (rd16(Vars + 0x3508) < 0x100);
+    wr16(Vars + 0x3508, 0x100);
+    PaletteRefresh();
+}
 
 /* $BC66, from after its WaitFrame: steps $3508(a6) down by $18 to 0. */
 static void FadeInFrom(void)

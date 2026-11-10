@@ -49,7 +49,7 @@ depends = ["build"]
 run = "build/rodland-capture"
 
 [tasks.oracle]
-description = "Run the original on Musashi under the port's frame model: oracle <log> <refdir> <last frame> [<pcs out>]"
+description = "Run the original on Musashi under the port's frame model: oracle <log> <refdir> <last frame> [<pcs out>|- [<ref out>]]"
 depends = ["build"]
 run = "build/oracle"
 
