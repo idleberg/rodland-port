@@ -8,12 +8,6 @@
    probably floors, flower spots and ladder tops. Branches master1's level 0
    doesn't take stop as untranslated. */
 
-#define FloorMap (Vars + 0x3E)      /* 13 rows from +$2A, then $FFFF */
-#define FlowerMap (Vars + 0x20)     /* 13 rows from +$44, then 0 */
-#define LadderMap (Vars + 2)        /* +$5E's rows, each ORed with the two above */
-#define FlowerCells (Vars + 0x1590) /* (col, row) words of FlowerMap's cells, shuffled */
-#define FlowerKind (Vars + 0x15D0)
-#define FlowerCount (Vars + 0x15D2)
 #define CellPairs (Vars + 0x1580)   /* two, 8 bytes each, from the record's +8 and +$C */
 #define TileMasks (Vars + 0x3502)
 #define TILE_GFX 0x1E808u
@@ -127,17 +121,21 @@ static void TileBlit(uint32_t to, uint32_t bg, uint32_t gfx, uint32_t mask)
 }
 
 /* $BF5E: tile (graphics at TILE_GFX, masks at TileMasks) over map cell
-   (col, row) of the screen. */
-static void TileDraw(uint16_t col, uint16_t row, uint16_t tile)
+   (col, row) of the screen. queue (d7) also queues the cell for both lists'
+   restore. */
+void TileDraw(uint16_t col, uint16_t row, uint16_t tile, int queue)
 {
     uint32_t bg = CellTile((uint16_t)((row << 4) + col));
     uint16_t off = (uint16_t)((col + (uint16_t)((uint16_t)((row << 4) + row) << 4)) * 2);
     IntsOff();
+    if (queue)
+        BlitQueueAdd(0x401, 0x20, off); /* $BFD0 twice, inside this IntsOff */
     uint32_t to = rd32(Screen) + sext16(off);
     tile = (uint16_t)(tile << 5);
-    if (tile & 0x8000)
-        Untranslated("TileDraw blank", 0xBFB8);
-    TileBlit(to, bg, TILE_GFX + sext16((uint16_t)(tile << 2)), rd32(TileMasks) + sext16(tile));
+    if (tile & 0x8000) /* a negative tile: the map cell alone, through $BFE6's zero mask */
+        TileBlit(to, bg, 0xBFE6, 0xBFE6);
+    else
+        TileBlit(to, bg, TILE_GFX + sext16((uint16_t)(tile << 2)), rd32(TileMasks) + sext16(tile));
     IntsOn();
 }
 
@@ -146,7 +144,22 @@ static void LadderDraw(uint16_t col, uint16_t row)
 {
     row = (uint16_t)(10 - row);
     for (uint16_t i = 0; i < 3; i++)
-        TileDraw(col, (uint16_t)(row + i), (uint16_t)(0x12 + i));
+        TileDraw(col, (uint16_t)(row + i), (uint16_t)(0x12 + i), 0);
+}
+
+/* $BF24, from TaskRender in game: one of the 16 flower cells a frame, by
+   the tick, redrawn in one of FlowerKind's three frames, if the cell still
+   has its flower. */
+void FlowersAnimate(void)
+{
+    uint16_t t = rd16(TickCount + 2), i = t & 0xF;
+    int16_t f = (int16_t)((((t >> 4) + i) & 3) - 1);
+    if (f < 0)
+        f = 1;
+    uint32_t cell = FlowerCells + i * 4u;
+    uint16_t col = rd16(cell), row = rd16(cell + 2);
+    if (rd16(FlowerMap + row * 2u) >> (col & 15) & 1)
+        TileDraw(col, row, (uint16_t)(f + rd16(FlowerKind)), 1);
 }
 
 /* 13 words from the record to Vars, and an end word. */

@@ -339,3 +339,103 @@ void TaskMusicResume(uint32_t sp)
     MusicTick();
     TaskMusicLoop();
 }
+
+/* Sound effects: a VBL task per effect, its channel at +$116 and watching
+   the channel's owner word, so a stolen channel ends it. a4 in the original
+   is the channel's registers. */
+#define SfxSerial (Vars + 0x3634)
+
+static uint32_t SfxChannel(void) { return rd32(CurrentTask + 0x116); }
+
+/* $DCB6: the channel's been taken: end at once. */
+static void SfxCheck(void)
+{
+    if (ObjectExpired())
+        TaskExit();
+}
+
+/* $DCB2 */
+static void SfxWaitFrame(void)
+{
+    Yield();
+    SfxCheck();
+}
+
+/* $DCCC */
+static void SfxEnd(void)
+{
+    ChannelStop(SfxChannel());
+    TaskExit();
+}
+
+static void SfxReg(uint16_t off, uint16_t v) { ChannelReg(rd32(SfxChannel() + 0xA), off, v); }
+static void SfxDma(void) { CustomWrite(DMACON, rd16(SfxChannel() + 8)); }
+
+/* AUDxLC and AUDxLEN */
+static void SfxStart(uint32_t sample, uint16_t len)
+{
+    SfxReg(0, (uint16_t)(sample >> 16));
+    SfxReg(2, (uint16_t)sample);
+    SfxReg(4, len);
+}
+
+/* $E276: 7 frames down $E29E's notes, periods from $E2B4. */
+static void SfxSweep(void)
+{
+    for (uint16_t n = 7; n; n--) {
+        uint16_t note = (uint16_t)(rd16(0xE29Eu + (7u - n) * 2) + 3);
+        SfxReg(6, (uint16_t)(rd16(0xE2B4u + sext16((uint16_t)(note * 2))) * 2));
+        SfxWaitFrame();
+    }
+}
+
+/* $E24A: effect 2, a flower picked: the sweep loud, then quiet. */
+static void TaskSfxFlower(void)
+{
+    SfxCheck();
+    SfxStart(0xE2AC, 4);
+    SfxDma();
+    SfxReg(8, 0x40);
+    SfxSweep();
+    SfxReg(8, 0x10);
+    SfxSweep();
+    SfxEnd();
+}
+
+/* $E32C: effect 4, a ladder: 12 frames, the period falling. */
+static void TaskSfxLadder(void)
+{
+    SfxCheck();
+    SfxStart(0xE36A, 0x80);
+    SfxReg(8, 0x40);
+    SfxDma();
+    for (uint16_t n = 0xC; n; n--) {
+        SfxReg(6, (uint16_t)(0x7C + n * 0x20));
+        SfxWaitFrame();
+    }
+    SfxEnd();
+}
+
+/* $DC38: effect n on the side of the screen the object is on, unless in a
+   demo. $DC00 holds the entries. */
+void PlaySfx(uint16_t n)
+{
+    if (rd8(DemoMode))
+        return;
+    uint16_t side = rd16(CurrentTask + OBJ_X) < 0x7F ? 2 : 3;
+    if (n >= 0xE)
+        return;
+    TaskFn entry = n == 2 ? TaskSfxFlower : n == 4 ? TaskSfxLadder : NULL;
+    if (!entry)
+        Untranslated("sound effect", rd32(0xDC00u + n * 4u));
+    IntsOff();
+    wr16(SfxSerial, (uint16_t)(rd16(SfxSerial) + 1));
+    uint32_t ch = ChannelAlloc(0x64, rd16(SfxSerial) | 0x8000, side);
+    uint32_t t = ch ? SpawnTaskVbl(0x7F, 0x122, entry) : 0;
+    if (t) {
+        wr32(t + 0x116, ch);
+        wr32(t + OBJ_WATCH, ch);
+        wr16(t + OBJ_WATCHED, rd16(ch));
+    }
+    IntsOn();
+}

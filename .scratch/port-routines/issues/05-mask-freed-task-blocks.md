@@ -1,6 +1,6 @@
 # Parity ignores what ended tasks leave in their freed blocks
 
-Status: needs-triage
+Status: done
 
 Spec: [Port routines until parity covers master1](../spec.md). Found while working on ticket 01.
 
@@ -19,6 +19,10 @@ The first option looks right. Record the decision as an ADR next to ADR 0008.
 
 ## Acceptance
 
-- [ ] A task that ends doesn't cause a parity difference in its freed block.
-- [ ] The `TaskCodeSum` test no longer copies the stack bytes across.
-- [ ] `mise run test` passes.
+- [x] A task that ends doesn't cause a parity difference in its freed block.
+- [x] The `TaskCodeSum` test no longer copies the stack bytes across (nor does `TaskLoading`'s).
+- [x] `mise run test` passes.
+
+## Answer
+
+The first option, done while working on ticket 03, where master1's first sound effect task blocked parity at `$4D4`. `TaskExit` calls `TaskExitHook`, and the runner and the Musashi harness record the block's `+$E..+$111` in ADR 0010's `Residue`. See [ADR 0011](../../../docs/adr/0011-mask-ended-tasks-stacks.md).

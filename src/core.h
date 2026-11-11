@@ -44,6 +44,10 @@ uint32_t SpawnTaskMain(int16_t prio, uint16_t size, TaskFn entry);
 uint32_t SpawnTaskVbl(int16_t prio, uint16_t size, TaskFn entry);
 uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, TaskFn entry);
 void TaskExit(void);
+/* Called with the block of each task that ends, before it's freed, if set.
+   The original's stack stays in the freed block and the port's doesn't;
+   parity masks it (ADR 0011). */
+extern void (*TaskExitHook)(uint32_t blk);
 
 /* Drops every coroutine and any stop, then gives each block linked into a
    task list a coroutine that starts at the resume point named by the
@@ -99,6 +103,7 @@ void TaskHudResume(uint32_t sp);
 
 /* music.c */
 void TaskMusic(void);
+void PlaySfx(uint16_t n); /* $DC38: n at the running object's x */
 void TaskMusicResume(uint32_t sp);
 
 /* bank.c: loader and sprite banks */
@@ -128,13 +133,45 @@ void MapPackFreeStale(void);
 void MapPackLoadPending(void);
 void MapDraw(void);
 void LevelSetup(void);
+void FlowersAnimate(void); /* $BF24 */
+void TileDraw(uint16_t col, uint16_t row, uint16_t tile, int queue); /* $BF5E */
 
 /* object.c: objects, the VBL tasks a level spawns */
 uint32_t ObjectSpawn(TaskFn entry);
+uint32_t ObjectAlloc(int16_t prio, TaskFn entry); /* $53EC */
+uint32_t ObjectSpawnChild(TaskFn entry);          /* $53D2 */
+void ObjectWatch(uint32_t word);                  /* $5100 */
+int ObjectExpired(void);                          /* $50DA: the watched word moved */
+int ObjectStep(void);                             /* $54BC: nonzero once expired */
+int ObjectSteps(uint16_t n);                      /* $549E */
+void ObjectStepUntil(void);                       /* $54B0 */
+void ObjectAnim(uint32_t anim, uint16_t ticks);   /* $5618 */
+void ObjectAnimStop(void);                        /* $5606 */
+void ObjectExit(void);                            /* $5476 */
+/* btst Dn at pc on a word just loaded: bits 16..31 would be the
+   register's leftovers, which no map column reaches; those stop. */
+int MapBit(uint16_t w, int16_t n, uint32_t pc);
+/* $8C3E: bitmap a's row ORed with b's has a cell 6 pixels either side of
+   the object's (x + dx, y + dy). $8C26 is LadderMap twice, $8C2E FloorMap
+   twice, $8C36 FloorMap with LadderMap. */
+int CellsNear(uint32_t a, uint32_t b, int16_t dx, int16_t dy);
+static inline int LadderNear(int16_t dx, int16_t dy) { return CellsNear(LadderMap, LadderMap, dx, dy); }     /* $8C26 */
+static inline int FloorNear(int16_t dx, int16_t dy) { return CellsNear(FloorMap, FloorMap, dx, dy); }       /* $8C2E */
+static inline int FloorLadderNear(int16_t dx, int16_t dy) { return CellsNear(FloorMap, LadderMap, dx, dy); } /* $8C36 */
+/* The running object's position and flags. */
+static inline int16_t ObjX(void) { return (int16_t)rd16(CurrentTask + OBJ_X); }
+static inline int16_t ObjY(void) { return (int16_t)rd16(CurrentTask + OBJ_Y); }
+static inline void ObjFlags(uint8_t set, uint8_t clear)
+{
+    wr8(CurrentTask + OBJ_FLAGS, (uint8_t)((rd8(CurrentTask + OBJ_FLAGS) | set) & ~clear));
+}
 void TaskLoading(void);
 void TaskEnemy(void);
 void TaskLevelEnd(void);
 void TaskHurry(void);
+
+/* player.c */
+void TaskPlayerObject(void); /* $A7E8 */
 
 /* flow.c */
 uint32_t HiScoreNew(void);        /* $C7E4: appended to the list at $34C8(a6) */

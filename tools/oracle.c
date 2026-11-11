@@ -187,13 +187,13 @@ static void record(void)
     fclose(f);
 }
 
-/* The port's VblFrame: key events, then VblHandler to its rte. */
-static void vbl(void)
+/* Frame's key events, KeyboardInt from $B908 on. As in the port, they're in
+   before the frame is compared or recorded, and again (no change) at its
+   VblHandler. */
+static void keys(void)
 {
-    record();
-    Boundary = 0;
     Cur = input_frame(&Src, Frame);
-    for (int i = 0; Cur && i < Cur->nkeys; i++) { /* KeyboardInt from $B908 on */
+    for (int i = 0; Cur && i < Cur->nkeys; i++) {
         uint8_t code = Cur->keys[i];
         int16_t key = (int8_t)code;
         Write(0x1F4FE, (uint16_t)key, 2); /* LastKeyCode */
@@ -201,6 +201,14 @@ static void vbl(void)
         uint8_t bit = (uint8_t)(1 << (key & 7));
         Mem[at] = code & 0x80 ? Mem[at] & ~bit : Mem[at] | bit;
     }
+}
+
+/* The port's VblFrame: key events, then VblHandler to its rte. */
+static void vbl(void)
+{
+    keys();
+    record();
+    Boundary = 0;
     uint32_t pc0 = reg(M68K_REG_PC), sp0 = reg(M68K_REG_A7), budget = 5000000;
     Vertb = 1;
     irq();
@@ -341,6 +349,7 @@ int main(int argc, char **argv)
     m68k_set_reg(M68K_REG_PC, MAIN_LOOP);
     Boundary = 1; /* chip_0 itself */
     while (Frame <= last) {
+        keys();
         differ += compare(argv[2], &syms) != 0;
         vbl();
         uint64_t prev = 0;

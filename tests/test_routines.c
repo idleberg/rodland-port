@@ -149,10 +149,7 @@ static void test_task_code_sum(void)
         orig_run_task();
         RunTaskListVbl();
     }
-    /* the freed block's stack: the original's leftovers, never the port's */
-    for (uint32_t a = Blk + TASK_SP; a < Blk + TASK_PRIO; a++)
-        ram[a] = orig_ram[a];
-    assert(diff_compare(stderr) == 0);
+    assert(diff_compare(stderr) == 0); /* the freed block's stack is masked */
     assert(rd32(TaskListVbl) == TaskListVbl); /* gone */
 }
 
@@ -356,8 +353,6 @@ static void test_task_loading(void)
     orig_run_task();
     RunTaskListVbl();
     assert(orig_reg(M68K_REG_PC) == ORIG_SENTINEL && rd32(TaskListVbl) == TaskListVbl);
-    for (uint32_t a = Blk + TASK_SP; a < Blk + TASK_PRIO; a++) /* the freed block's stack */
-        ram[a] = orig_ram[a];
     assert(diff_compare(stderr) == 0);
 }
 
@@ -403,8 +398,9 @@ static void disk_off(void)
 }
 
 /* fn on the port, and on Musashi a task that runs "moveq #d0,d0; jmp
-   entry" from +$11E of its block and idles at +$118 (jsr Yield; bra.s)
-   when entry returns. Call diff_sync() and orig_entries() after the last. */
+   entry" from +$122 of its block and idles at +$11C (jsr Yield; bra.s)
+   when entry returns. +$116 is left for a task's argument (TaskPlayer's
+   record). Call diff_sync() and orig_entries() after the last. */
 #define MAX_BOTH 4
 static uint32_t BothBlk[MAX_BOTH];
 static int NBoth;
@@ -413,8 +409,8 @@ static uint32_t spawn_both(TaskFn fn, uint32_t entry, int vbl, int16_t prio, uin
 {
     uint32_t b = vbl ? SpawnTaskVbl(prio, 0x130, fn) : SpawnTaskMain(prio, 0x130, fn);
     assert(b && NBoth < MAX_BOTH);
-    wr32(b + 0x118, 0x4EB85122), wr16(b + 0x11C, 0x60FA);
-    wr16(b + 0x11E, (uint16_t)(0x7000 | d0)), wr16(b + 0x120, 0x4EF9), wr32(b + 0x122, entry);
+    wr32(b + 0x11C, 0x4EB85122), wr16(b + 0x120, 0x60FA);
+    wr16(b + 0x122, (uint16_t)(0x7000 | d0)), wr16(b + 0x124, 0x4EF9), wr32(b + 0x126, entry);
     return BothBlk[NBoth++] = b;
 }
 
@@ -424,8 +420,8 @@ static void orig_entries(void)
     for (int i = 0; i < NBoth; i++) {
         uint32_t b = BothBlk[i];
         m68k_write_memory_32(b + TASK_SP, b + 0x10A);
-        m68k_write_memory_32(b + 0x10A, b + 0x11E);
-        m68k_write_memory_32(b + 0x10E, b + 0x118);
+        m68k_write_memory_32(b + 0x10A, b + 0x122);
+        m68k_write_memory_32(b + 0x10E, b + 0x11C);
     }
     NBoth = 0;
 }
@@ -499,24 +495,37 @@ static void test_attract(const uint8_t *adf)
     disk_off();
 }
 
-/* GameFlowMain ($44AE) from frame 0 with a player in: the high scores, the
+/* GameFlowMain ($44AE) from frame 0 with player 1 in: the high scores, the
    attract loop passed by, PlayGame's story picture (paged, fire held from
-   the first text for 120 frames) and level 0's setup up to InGame, with TaskRender and
-   TaskCopperSwap. */
+   the first text for 120 frames) and level 0's setup up to InGame, with
+   TaskRender, TaskCopperSwap and player 1's TaskPlayer. Then level 0's
+   first frames: the flowers, the enemies walking, the player blinking in,
+   building a ladder (fire and up) and climbing it, past a flower put in
+   its way. */
 static void test_game_flow(const uint8_t *adf)
 {
     load();
     dirty_free_memory();
     disk_instant(adf);
     both8(Player1, 0xFF), both8(Player2, 0);
+    both8(Player1 + 0xB, 0), both8(Player1 + 0xC, 0);
+    both32(Player1 + 0x16, JoyPort1);
     both16(JoyPort1, 0), both16(JoyPort0, 0);
     TaskListsInit();
     spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
     spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+    uint32_t player = spawn_both(TaskPlayer, 0xB23E, 1, 0, 0);
+    wr32(player + 0x116, Player1);
     spawn_both(TaskBody, 0x44AE, 0, 0, 0);
     Body = GameFlowMain, Done = 0;
+    both8(JoinBlocked, 0);
+    both16(JoyPort1, 0x80); /* TaskPlayer clears the record, then joins on fire */
     diff_sync();
     orig_entries();
+    frame_both(3);
+    frame_both(3);
+    assert(rd8(Player1));
+    both16(JoyPort1, 0);
     int n = 0, fired = 0;
     for (; n < 2000 && !rd8(InGame); n++) {
         if (!fired && rd8(Vars + 0x3523)) { /* a page's text is printing */
@@ -528,6 +537,21 @@ static void test_game_flow(const uint8_t *adf)
         frame_both(3);
     }
     assert(rd8(InGame) && fired);
+
+    uint32_t score = rd32(Player1 + 0x28);
+    for (int i = 0; i < 100; i++) {
+        if (i == 30)
+            both16(JoyPort1, 0x81); /* fire and up: a ladder */
+        if (i == 34)
+            both16(JoyPort1, 0x01); /* up: climb it */
+        if (i == 40) { /* a flower two cells up the player's column */
+            uint16_t col = (uint16_t)(rd16(Player1 + 0x1C) >> 4), row = (uint16_t)((rd16(Player1 + 0x1E) + 8) >> 4);
+            both16(FlowerMap + (row - 2) * 2u, (uint16_t)(rd16(FlowerMap + (row - 2) * 2u) | 1u << col));
+        }
+        frame_both(3);
+    }
+    fprintf(stderr, "score %u ladders %u y %u\n", rd32(Player1 + 0x28), rd16(Player1 + 0x1A), rd16(Player1 + 0x1E));
+    assert(rd32(Player1 + 0x28) > score); /* the flower */
     disk_off();
 }
 

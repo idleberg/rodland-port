@@ -67,11 +67,19 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define MusicOff 0x22E0Au
 
 /* More of Vars, named as a6 offsets. */
+/* A level's cell bitmaps, a word a row from the top, bit n column n. */
+#define LadderMap (Vars + 2u)              /* +$5E's rows, each ORed with the two above */
+#define FlowerMap (Vars + 0x20u)           /* 13 rows from +$44, then 0 */
+#define FloorMap (Vars + 0x3Eu)            /* 13 rows from +$2A, then $FFFF */
+#define FlowerCells (Vars + 0x1590u)       /* (col, row) words of FlowerMap's cells, shuffled */
+#define FlowerKind (Vars + 0x15D0u)
+#define FlowerCount (Vars + 0x15D2u)       /* flowers left */
 #define Screen (Vars + 0x89Cu)             /* the screen's bitplanes, 4 planes $1DC0 apart, 34 bytes a row */
 #define BlitSource (Vars + 0x10B8u)        /* two copper list structs TaskRender restores from */
 #define BlitSource2 (Vars + 0x10BCu)
 #define ObjectEpoch (Vars + 0x140Cu)       /* bumped to end every object watching it (ObjectSpawn's default) */
 #define EnemyEpoch (Vars + 0x1412u)        /* the same for enemies; QuitGame bumps it */
+#define ObjectsHidden (Vars + 0x1498u)     /* ObjectDraw draws nothing while set */
 #define LevelCount (Vars + 0x1414u)        /* bumped as each level starts */
 #define LevelRecord (Vars + 0x1566u)       /* this level's $74-byte record */
 #define MapFirstLevel (Vars + 0x156Au)     /* the loaded map pack's first level */
@@ -95,6 +103,7 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define FadeTint (Vars + 0x3506u)          /* towards white, 0..$100 */
 #define FadeDark (Vars + 0x3508u)          /* towards black, 0..$100 */
 #define PaletteCurrent (Vars + 0x350Au)
+#define Lifts (Vars + 0x1876u)            /* two, 6 apart: +0 in use, +2 x, +4 y */
 #define LevelOver (Vars + 0x3521u)
 #define GameQuit (Vars + 0x3522u)          /* set by QuitGame */
 #define PrintFireCuts (Vars + 0x3523u)     /* PrintString stops on fire; cleared after */
@@ -104,6 +113,37 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define DemoIndex (Vars + 0x3530u)         /* 0..3 */
 #define SongRequest (Vars + 0x397Cu)
 #define SongLevel (Vars + 0x397Eu)         /* this level's song */
+
+/* Player record, $50 bytes at Player1 and Player2. */
+#define PLAYER_LEN 0x50u
+#define P_FLAG2 0x2         /* meaning unknown; enemies check it ($8DD2) */
+#define P_OUT 0x3           /* no lives drawn */
+#define P_BANK 0x4          /* its sprite bank */
+#define P_DEAD 0x5          /* set by its object as a life ends */
+#define P_HIT 0x6           /* enemies check it ($8EF0) */
+#define P_DYING 0x7
+#define P_BUSY 0x8          /* a ladder or rod move under way */
+#define P_LADDER_FRAME 0x9  /* the frame its ladders show */
+#define P_EXTRA 0xA         /* EXTRA letters, bit 0 = E */
+#define P_PLAYBACK 0xB      /* input from a demo stream */
+#define P_RECORDING 0xC     /* input recorded to a demo stream */
+#define P_INPUT 0xD         /* this frame's joystick byte: bit 0 up, 1 left, 2 down, 3 right, 7 fire */
+#define P_INPUT_PREV 0xE
+#define P_START_FLAGS 0xF   /* its object's OBJ_FLAGS at a life's start */
+#define P_START_X 0x10
+#define P_COMBO 0x12        /* flowers picked in a row, at most 4 */
+#define P_FLASH 0x14        /* ticks left blinking in */
+#define P_JOY 0x16          /* long: its JoyPort word */
+#define P_LADDERS 0x1A      /* bumped as a ladder is built; its ladders watch it */
+#define P_X 0x1C            /* its object's position, copied each frame */
+#define P_Y 0x1E
+#define P_HOLD 0x20         /* long, meaning unknown; enemies check it ($8D90) */
+#define P_SCORE 0x28
+#define P_HISCORE 0x2C
+#define P_HUD_ROW 0x36
+#define P_LIFE_COLOURS 0x38
+#define P_LIFE_CHAR 0x3C
+#define P_LIVES 0x44
 
 /* Task block, $116 bytes; a list head is a block too. */
 #define TASK_NEXT 0x0
@@ -132,6 +172,8 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define OBJ_PATH 0x158
 #define OBJ_HOME_X 0x164
 #define OBJ_HOME_Y 0x166
+#define OBJ_RECORD 0x15C       /* a player object's, and its children's, player record */
+#define OBJ_ON_LIFT 0x169
 #define OBJ_KIND 0x16A
 
 #endif

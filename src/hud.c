@@ -4,15 +4,6 @@
    and most switch to the second font for its length. */
 
 #define HUD_COLOURS 0xC55Au
-/* player record fields */
-#define P_OUT 0x3     /* no lives drawn */
-#define P_EXTRA 0xA   /* EXTRA letters, bit 0 = E */
-#define P_RECORD 0xC
-#define P_SCORE 0x28
-#define P_HUD_ROW 0x36
-#define P_LIFE_COLOURS 0x38
-#define P_LIFE_CHAR 0x3C
-#define P_LIVES 0x44
 
 /* The draws that use the second font save and restore its flag. */
 static uint8_t FontAltOn(void)
@@ -48,7 +39,7 @@ static void HudDrawScore(uint32_t p)
     wr32(TextColours, HUD_COLOURS);
     wr16(TextCol, 1); /* bit 0: lead with a space */
     wr16(TextRow, (uint16_t)(rd16(p + P_HUD_ROW) + 2));
-    if (rd8(p + P_RECORD)) {
+    if (rd8(p + P_RECORDING)) {
         wr16(TextCol, 0);
         TextPrint(0xAFF0);
     } else if (!rd8(DemoMode)) {

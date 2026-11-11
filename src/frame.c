@@ -74,8 +74,8 @@ static void VblTick(void)
 static void QuitGame(void)
 {
     wr8(AttractAbort, 0xFF);
-    wr16(Player1 + 0x44, 0); /* lives */
-    wr16(Player2 + 0x44, 0);
+    wr16(Player1 + P_LIVES, 0);
+    wr16(Player2 + P_LIVES, 0);
     wr16(Vars + 0x140E, (uint16_t)(rd16(Vars + 0x140E) + 1));
     wr16(Vars + 0x1412, (uint16_t)(rd16(Vars + 0x1412) + 1));
     wr8(Vars + 0x3522, 0xFF);
@@ -84,7 +84,7 @@ static void QuitGame(void)
 /* $BDBE */
 static void VblKeyCommands(void)
 {
-    if (rd8(DemoMode) && !(rd8(Player1 + 0xC) | rd8(Player2 + 0xC)) &&
+    if (rd8(DemoMode) && !(rd8(Player1 + P_RECORDING) | rd8(Player2 + P_RECORDING)) &&
         ((rd8(JoyPort1 + 1) | rd8(JoyPort0 + 1)) & 0x80)) {
         QuitGame();
         return;
@@ -154,11 +154,16 @@ static void VblHandler(void)
 }
 
 /* A key event belongs to the frame whose VblHandler entry comes next. */
-static void VblFrame(void)
+static void KeysIn(void)
 {
     const InputFrame *in = FrameInput();
     for (int i = 0; i < in->nkeys; i++)
         KeyboardInt(in->keys[i]);
+}
+
+static void VblFrame(void)
+{
+    KeysIn();
     VblHandler();
     Frame++;
 }
@@ -188,7 +193,13 @@ int CoreStep(void)
     VblFrame();
     if (CoreStopReason())
         return STEP_STOPPED;
-    return MainLoop(); /* then present: nothing yet */
+    int step = MainLoop(); /* then present: nothing yet */
+    /* The original's dump at frame N is taken at VblHandler N's entry, after
+       the keyboard interrupt: N's keys are in before parity compares it. The
+       next VblFrame applies them again, which changes nothing. */
+    if (step != STEP_STOPPED)
+        KeysIn();
+    return step;
 }
 
 /* Without a log: about 10 frames per track read and 1 per cylinder

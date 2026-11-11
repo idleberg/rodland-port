@@ -44,6 +44,19 @@ static void test_shift_and_masks(void)
     assert(r16(0x2000) == 0x0234 && r16(0x2002) == 0x5600);
 }
 
+/* A shifted blit shifts zeros into its first word, whatever the blit before
+   it ended on, as FS-UAE's blitter does. Within a blit, rows carry. */
+static void test_shift_starts_clear(void)
+{
+    Blitter b = {0};
+    memset(mem, 0, sizeof mem);
+    w16(0x1000, 0x1234), w16(0x1002, 0x5678);
+    reg(&b, BLTAFWM, 0xFFFF), reg(&b, BLTALWM, 0xFFFF);
+    copy_a(&b, 0x09F0, 0, 0x1000, 0x2000); /* ends on $5678 */
+    copy_a(&b, 0x49F0, 0, 0x1000, 0x3000);
+    assert(r16(0x3000) == 0x0123 && r16(0x3002) == 0x4567);
+}
+
 /* Descending: pointers start at the last word, the shift goes left. */
 static void test_descending(void)
 {
@@ -75,6 +88,7 @@ int main(void)
 {
     test_shift_and_masks();
     test_descending();
+    test_shift_starts_clear();
     test_minterm_and_modulo();
     return 0;
 }

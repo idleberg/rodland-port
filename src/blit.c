@@ -47,6 +47,7 @@ static void run(Blitter *b, uint8_t *mem, uint16_t size)
     int desc = b->con1 & 2, ash = b->con0 >> 12, bsh = b->con1 >> 12;
     int step = desc ? -2 : 2;
     int use[4] = {b->con0 & 0x200, b->con0 & 0x400, b->con0 & 0x800, b->con0 & 0x100};
+    b->aold = b->bold = 0; /* each blit shifts in zeros first, as FS-UAE's does; rows carry */
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
             for (int ch = C; ch <= A; ch++)

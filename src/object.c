@@ -3,23 +3,22 @@
 /* Objects: VBL tasks in $18C-byte blocks, fields OBJ_* in ram.h. */
 
 #define OBJ_SIZE 0x18C
-#define ObjectsHidden (Vars + 0x1498) /* ObjectDraw draws nothing while set */
 #define ObjectsFrozen (Vars + 0x188A)
 #define HurryPaused (Vars + 0x1885)
 
 /* $5100 */
-static void ObjectWatch(uint32_t word)
+void ObjectWatch(uint32_t word)
 {
     wr32(CurrentTask + OBJ_WATCH, word);
     wr16(CurrentTask + OBJ_WATCHED, rd16(word));
 }
 
 /* $50DA: nonzero once the watched word has changed. */
-static int ObjectExpired(void) { return rd16(CurrentTask + OBJ_WATCHED) != rd16(rd32(CurrentTask + OBJ_WATCH)); }
+int ObjectExpired(void) { return rd16(CurrentTask + OBJ_WATCHED) != rd16(rd32(CurrentTask + OBJ_WATCH)); }
 
 /* $53EC: a block on the VBL list, inheriting the spawner's watch, links,
    frame and position. */
-static uint32_t ObjectAlloc(int16_t prio, TaskFn entry)
+uint32_t ObjectAlloc(int16_t prio, TaskFn entry)
 {
     IntsOff();
     uint32_t o = SpawnTaskVbl(prio, OBJ_SIZE, entry), me = CurrentTask;
@@ -58,8 +57,32 @@ uint32_t ObjectSpawn(TaskFn entry)
     return o;
 }
 
+/* $53D2: a child at 0 where the spawner is, the spawner's watch too. */
+uint32_t ObjectSpawnChild(TaskFn entry) { return ObjectAlloc(0, entry); }
+
+int MapBit(uint16_t w, int16_t n, uint32_t pc)
+{
+    if ((n & 31) >= 16)
+        Untranslated("btst past a word", pc);
+    return w >> (n & 15) & 1;
+}
+
+/* $8C3E */
+int CellsNear(uint32_t a, uint32_t b, int16_t dx, int16_t dy)
+{
+    int16_t x = (int16_t)(dx + ObjX());
+    uint32_t r = sext16((uint16_t)(((int16_t)(dy + ObjY()) >> 4) * 2));
+    uint16_t w = (uint16_t)(rd16(a + r) | rd16(b + r));
+    int16_t right = (int16_t)(x + 6), left = (int16_t)(x - 6);
+    if (right >= 0x100)
+        right = 0xFF;
+    if (left < 0)
+        left = 0;
+    return MapBit(w, (int16_t)(right >> 4), 0x8C6A) || MapBit(w, (int16_t)(left >> 4), 0x8C6E);
+}
+
 /* $5476: unlinks children and parent, then TaskExit. */
-static void ObjectExit(void)
+void ObjectExit(void)
 {
     if (rd32(CurrentTask + OBJ_CHILDREN)) /* $534A */
         Untranslated("ObjectExit children", 0x5350);
@@ -69,7 +92,7 @@ static void ObjectExit(void)
 }
 
 /* $5618: frames from anim, ticks each. */
-static void ObjectAnim(uint32_t anim, uint16_t ticks)
+void ObjectAnim(uint32_t anim, uint16_t ticks)
 {
     wr32(CurrentTask + OBJ_ANIM_START, anim);
     wr32(CurrentTask + OBJ_ANIM, anim);
@@ -119,7 +142,7 @@ static void ObjectDraw(void)
 
 /* $54BC: one frame of an object: animate, draw, priority by y, yield.
    Nonzero when its watched word has changed. */
-static int ObjectStep(void)
+int ObjectStep(void)
 {
     if (rd8(ObjectsFrozen))
         Untranslated("ObjectStep frozen", 0x54B6);
@@ -131,6 +154,32 @@ static int ObjectStep(void)
         wr16(CurrentTask + TASK_PRIO, rd16(CurrentTask + OBJ_Y));
     Yield();
     return ObjectExpired();
+}
+
+/* $549E: up to n steps, fewer if the watched word moves. Nonzero when it
+   has. */
+int ObjectSteps(uint16_t n)
+{
+    while (n--)
+        if (ObjectStep())
+            break;
+    return ObjectExpired();
+}
+
+/* $54B0: steps until the watched word moves. */
+void ObjectStepUntil(void)
+{
+    while (!ObjectStep())
+        ;
+}
+
+/* $5606 */
+void ObjectAnimStop(void)
+{
+    wr32(CurrentTask + OBJ_ANIM_START, 0);
+    wr32(CurrentTask + OBJ_ANIM, 0);
+    wr16(CurrentTask + OBJ_ANIM_TICKS, 0);
+    wr16(CurrentTask + OBJ_ANIM_LEFT, 0);
 }
 
 /* $4E4E: the "Loading" figure in the colours of whoever's in, walking
@@ -155,20 +204,6 @@ void TaskLoading(void)
         wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + OBJ_DX));
     } while (!ObjectStep());
     ObjectExit();
-}
-
-/* $82BE: an enemy, by type; until InGame they all wait. */
-void TaskEnemy(void)
-{
-    uint8_t type = rd8(CurrentTask + OBJ_FRAME);
-    wr8(CurrentTask + OBJ_KIND, type);
-    if (type >= 0x16 && type <= 0x19)
-        Untranslated("TaskEnemy type", 0x6106);
-    ObjectWatch(EnemyEpoch);
-    do
-        Yield();
-    while (!rd8(InGame));
-    Untranslated("TaskEnemy", 0x82F8);
 }
 
 /* $9AC8: waits for the level's enemies to be gone. */

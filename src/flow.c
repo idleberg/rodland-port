@@ -384,13 +384,28 @@ void TaskCodeSumResume(uint32_t sp)
     CodeSumFrom((uint16_t)rd32(sp + 4), (uint16_t)rd32(sp + 8), rd32(sp + 12));
 }
 
+/* $B344 */
+static void PlayerStreamsOff(uint32_t p)
+{
+    wr8(p + P_PLAYBACK, 0);
+    wr8(p + P_RECORDING, 0);
+}
+
+/* $B34E: a demo plays its stream back (untranslated). */
+static void DemoStreamStart(uint32_t p)
+{
+    PlayerStreamsOff(p);
+    if (rd8(DemoMode))
+        Untranslated("DemoStreamStart", 0xB356);
+}
+
 /* $B38C: the port byte, or the demo stream's (untranslated). */
 static uint16_t PlayerReadInput(uint32_t p)
 {
-    uint16_t in = rd16(rd32(p + 0x16));
-    if (rd8(p + 0xB))
+    uint16_t in = rd16(rd32(p + P_JOY));
+    if (rd8(p + P_PLAYBACK))
         Untranslated("PlayerReadInput playback", 0xB3A0);
-    if (rd8(p + 0xC))
+    if (rd8(p + P_RECORDING))
         Untranslated("PlayerReadInput record", 0xB3BC);
     return in;
 }
@@ -403,7 +418,23 @@ static void PlayerLife(void)
         if (!rd8(AbortOnFire))
             Untranslated("PlayerLife out of a level", 0xB33A);
     } while (!rd8(InGame) || rd8(LevelOver));
-    Untranslated("PlayerLife", 0xB2D4);
+    uint32_t p = rd32(CurrentTask + 0x116);
+    wr8(p + P_DEAD, 0);
+    wr16(p + P_COMBO, 0);
+    uint32_t o = ObjectSpawn(TaskPlayerObject);
+    p = rd32(CurrentTask + 0x116);
+    wr32(o + OBJ_RECORD, p);
+    wr16(o + OBJ_X, rd16(p + P_START_X));
+    wr8(o + OBJ_FLAGS, rd8(p + P_START_FLAGS));
+    wr8(o + OBJ_FRAME, rd8(p + P_BANK));
+    DemoStreamStart(p);
+    do { /* the input, a frame at a time, until the object ends the life */
+        wr8(p + P_INPUT_PREV, rd8(p + P_INPUT));
+        wr8(p + P_INPUT, (uint8_t)PlayerReadInput(p));
+        WaitFrame();
+        p = rd32(CurrentTask + 0x116);
+    } while (!rd8(p + P_DEAD));
+    Untranslated("PlayerLife over", 0xB322);
 }
 
 /* $B266: 3 lives and no score, then lives until they run out. */
@@ -411,16 +442,16 @@ static void PlayerGame(void)
 {
     uint32_t p = rd32(CurrentTask + 0x116);
     wr8(p + 3, 0xFF);
-    wr16(p + 0x44, 3);
-    wr32(p + 0x28, 0);
-    wr32(p + 0x2C, 0);
-    wr8(p + 0xA, 0);
+    wr16(p + P_LIVES, 3);
+    wr32(p + P_SCORE, 0);
+    wr32(p + P_HISCORE, 0);
+    wr8(p + P_EXTRA, 0);
     do
         WaitFrame();
     while (!rd8(AbortOnFire));
     p = rd32(CurrentTask + 0x116);
-    wr16(p + 0x44, (uint16_t)(rd16(p + 0x44) - 1));
-    if (rd16(p + 0x44) & 0x8000)
+    wr16(p + P_LIVES, (uint16_t)(rd16(p + P_LIVES) - 1));
+    if (rd16(p + P_LIVES) & 0x8000)
         Untranslated("PlayerGame no lives", 0xB294);
     wr8(p + 3, 0);
     PlayerLife();

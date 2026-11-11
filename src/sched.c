@@ -25,6 +25,7 @@
 
 uint32_t CurrentTask;
 uint64_t YieldSites;
+void (*TaskExitHook)(uint32_t blk);
 static char StopReason[160];
 
 #define MAX_TASKS 256 /* ponytail: fixed table, grow it if a level runs out */
@@ -45,6 +46,7 @@ static void Fatal(const char *msg)
 static void Park(void)
 {
     mco_yield(Coros[Running]);
+    fprintf(stderr, "scheduler: %s\n", StopReason);
     Fatal("stopped task resumed");
 }
 
@@ -158,6 +160,8 @@ void TaskExit(void)
     wr32(prev + TASK_NEXT, next);
     wr32(next + TASK_PREV, prev);
     wr16(TaskCount, (uint16_t)(rd16(TaskCount) - 1));
+    if (TaskExitHook)
+        TaskExitHook(blk);
     FreeMem(blk, size);
     Exited = Running;
     Switch(); /* never resumed */

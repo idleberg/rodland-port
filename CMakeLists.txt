@@ -24,7 +24,7 @@ add_library(rodland_reflog STATIC src/reflog.c src/sha256.c)
 target_include_directories(rodland_reflog PUBLIC src)
 
 add_library(rodland_core STATIC src/core.c src/sched.c src/paula.c src/blit.c src/frame.c src/gfx.c src/hud.c
-  src/music.c src/bank.c src/flow.c src/level.c src/object.c)
+  src/music.c src/bank.c src/flow.c src/level.c src/object.c src/player.c src/enemy.c)
 target_include_directories(rodland_core PUBLIC src)
 target_link_libraries(rodland_core PUBLIC rodland_disk rodland_reflog)
 # SYSTEM: minicoro's own warnings aren't ours to fix

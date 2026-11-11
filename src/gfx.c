@@ -185,10 +185,13 @@ void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list)
     src += f + 0x16;
     uint16_t words = (uint16_t)((int16_t)(uint16_t)(row - skipl - skipr) >> 1);
     uint16_t shift = (uint16_t)(x & 0xF);
-    if (skipr || (int16_t)shift > (int16_t)rd16(f + 0x14))
-        Untranslated("SpriteDraw extra word", 0xC334); /* last word masked, mod -2, a word more */
     uint32_t masks = 0xFFFFFFFFu;
     uint16_t smod = (uint16_t)(skipl + skipr);
+    if (skipr || (int16_t)shift > (int16_t)rd16(f + 0x14)) { /* $C334: the shift spills into a word more */
+        masks = 0xFFFF0000u;
+        smod = (uint16_t)(smod - 2);
+        words++;
+    }
     shift = (uint16_t)(shift << 12);
     uint32_t con = (uint32_t)(shift | 0xFCA) << 16 | shift;
     uint16_t dmod = (uint16_t)(0x22 - words * 2);
@@ -267,7 +270,7 @@ static void TaskRenderLoop(void)
             BlitQueueRun(rd32(BlitSource2), rd32(BlitSource));
         }
         if (rd8(RenderInGame))
-            Untranslated("routine", 0xBF24);
+            FlowersAnimate();
         WaitFrame();
     }
 }

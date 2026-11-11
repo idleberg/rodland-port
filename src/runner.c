@@ -16,6 +16,8 @@ static Residue Res;
 
 static void TrackRead(uint32_t track) { Track = track; }
 
+static void TaskEnded(uint32_t blk) { residue_take_task(&Res, ram, blk); }
+
 static void TrackAlloc(uint32_t addr, uint32_t size)
 {
     if (Track && addr < Track + TRACK_LEN && Track < addr + size) {
@@ -91,6 +93,7 @@ int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FIL
     Track = 0;
     AllocHook = TrackAlloc;
     DiskReadHook = TrackRead;
+    TaskExitHook = TaskEnded;
 
     int status = PARITY_OK;
     for (uint32_t next = 0;;) {
@@ -113,6 +116,7 @@ int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FIL
     }
     AllocHook = NULL;
     DiskReadHook = NULL;
+    TaskExitHook = NULL;
     CoreAttachInput(NULL);
     status = parity_finish(&p, status);
     trace_close(&trace);

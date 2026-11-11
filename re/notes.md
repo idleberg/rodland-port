@@ -219,5 +219,5 @@ Capture breakpoints: with all ten first candidates (fourteen breakpoints with ca
 - Slow RAM: `slow_first.bin` and `slow_last.bin` in the reference dir must be equal when present; otherwise it's a harness error (exit 2).
 - Lowest supervisor `sp`: `$22A90` (`$3608(a6)`), measured in master1 (ticket 09). `SUPER_SP_LOW` in `parity.c` masks `$22A90`..`$22AB9` with no margin; if a later run goes deeper, parity names stack bytes below `$22A90`, and that's the signal to lower it.
 - Text routines' scratch (ADR 0008): `TextState` (`$18BC`..`$18C7(a6)`) and `TextBuf` (`$350E`..`$3519(a6)`) say which HUD draw ran last, which is CPU time in the original. Always masked.
-- Freed task blocks are not masked: a task that ends through `TaskExit` leaves the original's stack bytes in its freed block, which the port never wrote. First seen in the `TaskCodeSum` test; in game the SFX coroutines will hit it.
+- Freed task blocks: a task that ends through `TaskExit` leaves the original's stack bytes in its freed block, which the port never wrote. Parity keeps them masked while the port holds what it had when the task ended (ADR 0011). Master1's first case is a sound effect task freed before `$4D4`.
 - Boot-path check (`parity --boot <refdir>`): residue so far is `$3E6C`..`$3E75`. `CoreBoot` stops at `Start` (`$3A6E`) until the boot path is translated.

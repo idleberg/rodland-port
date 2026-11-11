@@ -85,6 +85,21 @@ static void test_pause_freezes_tick(void)
     assert(rd8(Paused) == 0 && rd32(TickCount) == 1 && VblRuns == 1);
 }
 
+/* The original's dump at frame N is taken at VblHandler N's entry, after the
+   keyboard interrupt, so frame N's keys are in by the time the step that
+   ends at frame N returns. VblHandler N still acts on them. */
+static void test_key_in_before_frame_compare(void)
+{
+    reset();
+    Frames[1].nkeys = 1;
+    Frames[1].keys[0] = 0x19; /* P down */
+    assert(CoreStep() == STEP_SETTLED);
+    assert(Frame == 1 && rd16(LastKeyCode) == 0x19 && rd8(KeyMatrix + 3) & 0x02);
+    assert(!rd8(Paused));
+    assert(CoreStep() == STEP_SETTLED);
+    assert(rd8(Paused) == 0xFF && rd16(LastKeyCode) == 0);
+}
+
 static int MainRuns, MainRunsSeenByVbl[8];
 
 static void TaskLoad(void)
@@ -289,6 +304,7 @@ int main(int argc, char **argv)
     test_empty_lists_settle();
     test_restless_task_hits_cap();
     test_pause_freezes_tick();
+    test_key_in_before_frame_compare();
     test_disk_io_runs_logged_vbls();
     test_disk_io_waits_for_the_logged_frame_and_busy();
     test_sync_point_waits_for_the_logged_frame();

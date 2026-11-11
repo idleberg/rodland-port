@@ -9,6 +9,10 @@ Paula orig_paula;
 Blitter orig_blitter;
 uint32_t orig_cop1lc;
 
+/* Ended tasks' stacks, as parity masks them (ADR 0011). */
+static Residue Res;
+static void TaskEnded(uint32_t blk) { residue_take_task(&Res, ram, blk); }
+
 #define MAX_STEPS 10000000L
 #define CUSTOM 0xDFF000u
 #define DMACONR 0x002u
@@ -75,6 +79,8 @@ int diff_load(const char *path, uint32_t addr)
     if (bad)
         return -1;
     diff_sync();
+    memset(&Res, 0, sizeof Res);
+    TaskExitHook = TaskEnded;
     paula_free(&paula);
     paula_free(&orig_paula);
     paula = orig_paula = (Paula){0};
@@ -173,6 +179,7 @@ uint32_t diff_compare(FILE *out)
         fclose(f);
     }
     parity_mask(ram, 0, 0, mask);
+    residue_mask(&Res, ram, mask);
     uint32_t n = parity_diff(out, &syms, ram, orig_ram, 0, RAM_SIZE, mask);
 
     size_t len = paula.log_len > orig_paula.log_len ? paula.log_len : orig_paula.log_len;

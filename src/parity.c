@@ -72,6 +72,11 @@ void residue_take(Residue *r, const uint8_t *port, uint32_t addr, uint32_t len)
     }
 }
 
+void residue_take_task(Residue *r, const uint8_t *port, uint32_t blk)
+{
+    residue_take(r, port, blk + STACK_LO, STACK_HI - STACK_LO);
+}
+
 void residue_mask(const Residue *r, const uint8_t *port, uint8_t mask[CHIP_LEN])
 {
     for (uint32_t a = 0; a < CHIP_LEN; a++)
