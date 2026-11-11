@@ -374,6 +374,38 @@ static void test_bank_free(void)
     assert(diff_compare(stderr) == 0);
 }
 
+/* EnemyGoAlong ($93D4 left, $9398 right) on an object at $70000: at the
+   screen edges, and between the edges with each mix of floor under it and
+   floor a cell along, the row word in FloorMap. A turn returns with Z clear
+   and sets the direction, state, flag and timer; a refusal sets Z. */
+static void test_enemy_go_along(void)
+{
+    static const uint16_t rows[] = {0, 0xFFFF, 0x0010, 0x0008, 0x0020, 0x0028, 0x0018, 0x0030};
+    static const int16_t xs[] = {0x10, 0x11, 0x40, 0x48, 0xEF, 0xF0};
+    const uint32_t o = 0x70000;
+    const int16_t y = 0x30;
+    int refused = 0, turned = 0;
+    for (int right = 0; right < 2; right++)
+        for (size_t r = 0; r < sizeof rows / sizeof *rows; r++)
+            for (size_t i = 0; i < sizeof xs / sizeof *xs; i++) {
+                load();
+                both16(FloorMap + ((y + 0xF) >> 4) * 2u, rows[r]);
+                both16(o + OBJ_X, (uint16_t)xs[i]), both16(o + OBJ_Y, (uint16_t)y);
+                both8(o + OBJ_FLAGS, right ? 0x80 : 0x81);
+                both8(o + 0x13C, 3), both16(o + 0x134, 7), both16(o + 0x136, 9);
+                m68k_set_reg(M68K_REG_A5, o);
+                orig_call(right ? 0x9398 : 0x93D4);
+                int orig_turned = !(orig_reg(M68K_REG_SR) & 4);
+                CurrentTask = o;
+                int turned_here = EnemyGoAlong(right);
+                assert(!CoreStopReason());
+                assert(diff_compare(stderr) == 0);
+                assert(!turned_here == !orig_turned);
+                turned += turned_here, refused += !turned_here;
+            }
+    assert(turned && refused);
+}
+
 /* Ticket 02's flows run several tasks, some spawned on the way, so these
    tests run both schedulers: each side's own RunTaskListVbl and
    RunTaskListMain passes over the same lists. Loads take no frames. */
@@ -576,6 +608,7 @@ int main(void)
     test_hiscore_new();
     test_task_loading();
     test_bank_free();
+    test_enemy_go_along();
 
     static uint8_t adf[ADF_LEN];
     char err[REFLOG_ERR_LEN];

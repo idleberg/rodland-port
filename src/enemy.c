@@ -144,13 +144,13 @@ static void EnemyChargeTick(void)
 
 /* $93D4 (left), $9398 (right): along the floor, unless at the edge or the
    floor ends a cell that way. */
-static int EnemyGoAlong(int right)
+int EnemyGoAlong(int right)
 {
     int16_t step = right ? 0x10 : -0x10;
     if (right ? ObjX() >= 0xF0 : ObjX() <= 0x10)
         return 0;
     if (!FloorNear(0, 0xF) && FloorNear(step, 0xF))
-        Untranslated("EnemyGoAlong floor ends", right ? 0x93B4 : 0x93F0); /* then refuses */
+        return 0;
     wr8(CurrentTask + E_DIR, right ? 2 : 0);
     wr16(CurrentTask + E_STATE, 0);
     ObjFlags(right ? 1 : 0, right ? 0 : 1);

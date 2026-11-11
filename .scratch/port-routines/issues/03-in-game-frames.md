@@ -41,4 +41,4 @@ Neither the step rule nor the mask changes. With `TaskHud` alive, every in-game 
   - `ObjX`/`ObjY`/`ObjFlags` are shared in core.h, along with the three `CellsNear` entries (`LadderNear` $8C26, `FloorNear` $8C2E, `FloorLadderNear` $8C36).
   - `MapBit` stops with its `btst`'s address.
   - The checks that only ever find nothing are `void` (`EnemyHits`, `EnemyWaitTick`, `EnemyChargeTick`).
-  - `EnemyGoLeft`/`Right` are now one function, `EnemyGoAlong`. Its "floor ends that way" refusal never runs before `$52A`, so it now stops as untranslated rather than going untested.
+  - `EnemyGoLeft`/`Right` are now one function, `EnemyGoAlong`. Its "floor ends that way" refusal never runs before `$52A`, so neither parity nor the flow test checked it; a mutant swapping the neighbour survived both. `test_enemy_go_along` now runs `$93D4`/`$9398` against it for both directions, the screen edges and every mix of floor under and beside it, and catches that mutant along with five others.

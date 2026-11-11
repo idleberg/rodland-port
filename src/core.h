@@ -167,6 +167,8 @@ static inline void ObjFlags(uint8_t set, uint8_t clear)
 }
 void TaskLoading(void);
 void TaskEnemy(void);
+/* $93D4 (left), $9398 (right): an enemy turns along the floor; nonzero if it did (enemy.c). */
+int EnemyGoAlong(int right);
 void TaskLevelEnd(void);
 void TaskHurry(void);
 
