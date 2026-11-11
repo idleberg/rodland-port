@@ -9,7 +9,7 @@
 
 typedef struct {
     uint32_t bp;    /* "Breakpoint at <addr>", 0 if the text has none */
-    uint32_t d0, a7; /* from the register dump printed with the hit */
+    uint32_t d0, d1, d2, a7; /* from the register dump printed with the hit */
     long vsync;     /* the vsync the emulator is in, see debug_parse_stop */
 } DebugStop;
 
@@ -38,7 +38,7 @@ void capture_free(Capture *c);
 int capture_hit(Capture *c, uint32_t pc, uint8_t joy1, uint8_t joy0);
 int capture_key(Capture *c, uint8_t code); /* decoded at $B908 */
 void capture_overrun(Capture *c, int vertb); /* INTREQR VERTB as $BD44 read it */
-int capture_load(Capture *c, uint32_t frame, uint32_t vbls); /* a DiskIo call */
+int capture_load(Capture *c, uint32_t frame, uint32_t vbls, uint32_t sector, uint32_t count); /* a DiskIo call */
 int capture_sync(Capture *c, uint32_t frame, uint32_t addr); /* a sync point reached */
 
 /* Sets each load's busy count (see reflog.h) from the settled flags, one

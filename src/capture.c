@@ -20,8 +20,13 @@ void debug_parse_stop(const char *text, long vsync, DebugStop *s)
             s->vsync++;
         else if (strncmp(l, "Breakpoint at ", 14) == 0)
             s->bp = (uint32_t)strtoul(l + 14, NULL, 16);
-        else if (strncmp(l, "  D0 ", 5) == 0)
+        else if (strncmp(l, "  D0 ", 5) == 0) {
             s->d0 = (uint32_t)strtoul(l + 5, NULL, 16);
+            if ((r = strstr(l, "D1 ")) && r < end)
+                s->d1 = (uint32_t)strtoul(r + 3, NULL, 16);
+            if ((r = strstr(l, "D2 ")) && r < end)
+                s->d2 = (uint32_t)strtoul(r + 3, NULL, 16);
+        }
         else if (strncmp(l, "  A4 ", 5) == 0 && (r = strstr(l, "A7 ")) && r < end)
             s->a7 = (uint32_t)strtoul(r + 3, NULL, 16);
     }
@@ -89,11 +94,11 @@ void capture_overrun(Capture *c, int vertb)
     c->pending.ovr = vertb ? 1 : 0;
 }
 
-int capture_load(Capture *c, uint32_t frame, uint32_t vbls)
+int capture_load(Capture *c, uint32_t frame, uint32_t vbls, uint32_t sector, uint32_t count)
 {
     if (reflog_grow(&c->log.loads, c->log.nloads, sizeof *c->log.loads))
         return -1;
-    c->log.loads[c->log.nloads++] = (InputLoad){frame, vbls, 0};
+    c->log.loads[c->log.nloads++] = (InputLoad){frame, vbls, 0, sector, count};
     return 0;
 }
 

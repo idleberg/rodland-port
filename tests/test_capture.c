@@ -24,6 +24,7 @@ static void test_parses_a_breakpoint_stop(void)
     DebugStop s;
     debug_parse_stop(HIT, 7, &s);
     assert(s.bp == 0xBD08 && s.d0 == 0xFFFFFF4B && s.a7 == 0x3C458);
+    assert(s.d1 == 0xFFFFFFFF && s.d2 == 0x23FFF);
     assert(s.vsync == 2135); /* the "- <sum>" line ends vsync 2134 */
 
     debug_parse_stop("2134/0 (80000857)\nBreakpoint at 0000E934\n", 7, &s);
@@ -50,7 +51,7 @@ static void test_frames_line_up(void)
     capture_key(&c, 0x45);
     capture_hit(&c, 0x5124, 0x01, 0x80); /* frame 1; frame 0 read 01/80 */
     capture_hit(&c, 0xAED6, 0x00, 0x08); /* frame 2, inside a load from frame 1 */
-    capture_load(&c, 1, 1);
+    capture_load(&c, 1, 1, 0x37, 0x16);
     capture_sync(&c, 2, 0xD302);
     capture_sync(&c, 2, 0x4684);
     capture_key(&c, 0xC5);
@@ -62,6 +63,7 @@ static void test_frames_line_up(void)
     assert(f[1].joy1 == 0x00 && f[1].joy0 == 0x08 && f[1].nkeys == 1 && f[1].keys[0] == 0x45);
     assert(f[2].joy1 == 0x02 && f[2].ovr == 0 && f[2].nkeys == 0); /* $C5 is past the end */
     assert(c.log.nloads == 1 && c.log.loads[0].frame == 1 && c.log.loads[0].vbls == 1);
+    assert(c.log.loads[0].sector == 0x37 && c.log.loads[0].count == 0x16);
     assert(c.log.nsyncs == 2 && c.log.syncs[0].frame == 2 && c.log.syncs[0].addr == 0xD302);
     assert(c.log.syncs[1].addr == 0x4684);
     assert(c.pc[0] == 0x4410 && c.pc[2] == 0xAED6);
@@ -74,7 +76,7 @@ static void test_picks_tier2_frames(void)
 {
     uint8_t settled[130] = {0}, pick[130];
     settled[3] = settled[52] = settled[60] = settled[120] = 1;
-    InputLoad load = {55, 4, 0}; /* returns inside frame 59 */
+    InputLoad load = {.frame = 55, .vbls = 4}; /* returns inside frame 59 */
     InputLog log = {.nframes = 130, .loads = &load, .nloads = 1};
     capture_tier2(settled, &log, pick);
     for (int i = 0; i < 130; i++)
@@ -89,14 +91,14 @@ static void test_counts_busy_frames_after_loads(void)
     settled[2] = settled[40] = settled[41] = settled[90] = 1;
     /* returns in 9: busy 10..39; returns in 20: the next load comes first;
        returns in 60, never settles before the log ends... */
-    InputLoad loads[4] = {{5, 4, 0}, {15, 5, 0}, {30, 3, 0}, {50, 10, 0}};
+    InputLoad loads[4] = {{.frame = 5, .vbls = 4}, {.frame = 15, .vbls = 5}, {.frame = 30, .vbls = 3}, {.frame = 50, .vbls = 10}};
     InputLog log = {.nframes = 100, .loads = loads, .nloads = 4};
     capture_busy(settled, &log);
     assert(loads[0].busy == 0);           /* load 2 entered in 15, before 40 */
     assert(loads[1].busy == 0);           /* load 3 entered in 30, before 40 */
     assert(loads[2].busy == 40 - 34);     /* returns in 33: 34..39 */
     assert(loads[3].busy == 90 - 61);     /* returns in 60: 61..89 */
-    InputLoad edge[2] = {{30, 3, 0}, {40, 1, 0}}; /* the next load entered in settled frame 40 */
+    InputLoad edge[2] = {{.frame = 30, .vbls = 3}, {.frame = 40, .vbls = 1}}; /* the next load entered in settled frame 40 */
     InputLog log2 = {.nframes = 100, .loads = edge, .nloads = 2};
     capture_busy(settled, &log2);
     assert(edge[0].busy == 40 - 34); /* its dump comes before that load */

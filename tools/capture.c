@@ -222,6 +222,7 @@ static void replay(const Pass *p, int pass, Capture *c)
     struct {
         uint32_t ret, a7;   /* return address and sp at entry; ret 0 when idle */
         uint32_t frame, hits; /* the frame it was called in, c->nhits then */
+        uint32_t sector, count; /* D1.w and D2.w at entry */
     } disk = {0};
     for (;;) {
         debug_parse_stop(emu_cmd("g"), vsync, &st);
@@ -279,6 +280,7 @@ static void replay(const Pass *p, int pass, Capture *c)
                 die("DiskIo entered again before it returned");
             emu_mem(st.a7, m);
             disk.ret = be32(m), disk.a7 = st.a7, disk.frame = c->nhits - 1, disk.hits = c->nhits;
+            disk.sector = st.d1 & 0xFFFF, disk.count = st.d2 & 0xFFFF;
             /* toggling a permanent breakpoint would remove it */
             if (disk.ret == VBL_HANDLER || disk.ret == KEY_DECODED || disk.ret == OVERRUN_READ ||
                 disk.ret == DISK_IO || is_sync_point(disk.ret))
@@ -291,7 +293,7 @@ static void replay(const Pass *p, int pass, Capture *c)
             if (st.a7 != disk.a7 + 4)
                 die("DiskIo's return address $%X reached with sp $%X, entered with $%X", disk.ret, st.a7, disk.a7);
             emu_cmd("f %x", disk.ret);
-            if (capture_load(c, disk.frame, c->nhits - disk.hits))
+            if (capture_load(c, disk.frame, c->nhits - disk.hits, disk.sector, disk.count))
                 die("out of memory");
             disk.ret = 0;
         } else {

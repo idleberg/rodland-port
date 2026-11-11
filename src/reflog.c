@@ -114,17 +114,21 @@ int inputlog_read(FILE *f, InputLog *log, char err[REFLOG_ERR_LEN])
             else
                 log->nframes++;
         } else if (strcmp(line, "L") == 0) {
-            char *a = rest ? strtok(rest, " ") : NULL, *b = a ? strtok(NULL, " ") : NULL;
-            char *c = b ? strtok(NULL, " ") : NULL;
-            if (hex(a, 0xFFFFFFFF, &frame) || hex(b, 0xFFFFFFFF, &vbls) || (c && hex(c, 0xFFFFFFFF, &busy)) ||
-                strtok(NULL, " "))
-                why = "L needs <frame> <vbls> [<busy>]";
+            char *t[6];
+            int n = 0;
+            for (char *tok = rest ? strtok(rest, " ") : NULL; tok && n < 6; tok = strtok(NULL, " "))
+                t[n++] = tok;
+            uint32_t sector = 0, count = 0;
+            if (n < 2 || n == 4 || n > 5 || hex(t[0], 0xFFFFFFFF, &frame) || hex(t[1], 0xFFFFFFFF, &vbls) ||
+                (n > 2 && hex(t[2], 0xFFFFFFFF, &busy)) ||
+                (n == 5 && (hex(t[3], 0xFFFF, &sector) || hex(t[4], 0xFFFF, &count))))
+                why = "L needs <frame> <vbls> [<busy> [<sector> <count>]]";
             else if (frame >= log->nframes || (log->nloads && frame < log->loads[log->nloads - 1].frame))
                 why = "L frame out of order";
             else if (reflog_grow(&log->loads, log->nloads, sizeof *log->loads))
                 why = "out of memory";
             else
-                log->loads[log->nloads++] = (InputLoad){frame, vbls, busy};
+                log->loads[log->nloads++] = (InputLoad){frame, vbls, busy, sector, count};
         } else if (strcmp(line, "S") == 0) {
             char *a = rest ? strtok(rest, " ") : NULL, *b = a ? strtok(NULL, " ") : NULL;
             uint32_t addr;
@@ -164,7 +168,9 @@ int inputlog_write(FILE *f, const InputLog *log)
         for (; l < log->nloads && log->loads[l].frame == i; l++) {
             const InputLoad *ld = &log->loads[l];
             fprintf(f, "L %X %X", ld->frame, ld->vbls);
-            if (ld->busy)
+            if (ld->count)
+                fprintf(f, " %X %X %X", ld->busy, ld->sector, ld->count);
+            else if (ld->busy)
                 fprintf(f, " %X", ld->busy);
             fputc('\n', f);
         }
@@ -199,13 +205,15 @@ const InputFrame *input_frame(const InputSource *src, uint32_t frame)
     return frame < src->log->nframes ? &src->log->frames[frame] : NULL;
 }
 
-long input_load_vbls(InputSource *src, uint32_t frame)
+long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t count)
 {
     if (src->next_load >= src->log->nloads)
         return -1;
     const InputLoad *ld = &src->log->loads[src->next_load];
     if (ld->frame < frame)
         return -1;
+    if (ld->count && (ld->sector != sector || ld->count != count))
+        return -2;
     src->next_load++;
     return (long)(ld->frame - frame + ld->vbls + ld->busy);
 }

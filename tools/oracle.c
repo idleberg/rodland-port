@@ -233,9 +233,15 @@ static void disk_io(void)
 {
     uint32_t sector = reg(M68K_REG_D1) & 0xFFFF, count = reg(M68K_REG_D2) & 0xFFFF;
     uint32_t flags = reg(M68K_REG_D3) & 0xFFFF, dest = reg(M68K_REG_A0), bad = !count || sector + count > 0x6E0;
-    long vbls = input_load_vbls(&Src, Frame - 1);
+    long vbls = input_load_vbls(&Src, Frame - 1, sector, count);
     printf("frame %X: DiskIo sector %X count %X to $%X flags %X: %ld VBLs\n", (unsigned)(Frame - 1),
            (unsigned)sector, (unsigned)count, (unsigned)dest, (unsigned)flags, vbls);
+    if (vbls == -2) {
+        const InputLoad *ld = &Src.log->loads[Src.next_load];
+        printf("frame %X: the load logged for frame %X read sector %X count %X\n", (unsigned)(Frame - 1),
+               (unsigned)ld->frame, (unsigned)ld->sector, (unsigned)ld->count);
+        exit(1);
+    }
     if (vbls < 0) {
         printf("frame %X: no DiskIo load logged for this frame or later\n", (unsigned)(Frame - 1));
         exit(1);

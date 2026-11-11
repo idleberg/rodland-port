@@ -128,7 +128,7 @@ static void TaskVblWatch(void)
 static void test_disk_io_runs_logged_vbls(void)
 {
     reset();
-    Loads[0] = (InputLoad){0, 3, 0};
+    Loads[0] = (InputLoad){.frame = 0, .vbls = 3};
     Log.nloads = 1;
     SpawnTaskMain(0, 0x116, TaskLoad);
     SpawnTaskMain(1, 0x116, TaskMainCount);
@@ -148,11 +148,32 @@ static void test_disk_io_runs_logged_vbls(void)
 static void test_disk_io_waits_for_the_logged_frame_and_busy(void)
 {
     reset();
-    Loads[0] = (InputLoad){2, 3, 4};
+    Loads[0] = (InputLoad){.frame = 2, .vbls = 3, .busy = 4};
     Log.nloads = 1;
     SpawnTaskMain(0, 0x116, TaskLoad);
     assert(CoreStep() == STEP_SETTLED);
     assert(Frame == 1 + 2 + 3 + 4 && rd32(TickCount) == Frame);
+}
+
+static void TaskLoadPack(void)
+{
+    DiskIo(0x37, 0x16, 0, 0x40000);
+    for (;;)
+        Yield();
+}
+
+static void test_disk_io_stops_on_another_load(void)
+{
+    reset();
+    Loads[0] = (InputLoad){.frame = 0, .vbls = 3, .sector = 0x37, .count = 0x15};
+    Log.nloads = 1;
+    SpawnTaskMain(0, 0x116, TaskLoadPack);
+    assert(CoreStep() == STEP_STOPPED);
+    assert(strstr(CoreStopReason(), "reads sector $37 count $16"));
+    assert(strstr(CoreStopReason(), "read sector $37 count $15"));
+    assert(Src.next_load == 0);
+    memcpy(Dump, ram, RAM_SIZE);
+    CoreSeedRam(Dump); /* drops the stop */
 }
 
 static void TaskSync(void)
@@ -307,6 +328,7 @@ int main(int argc, char **argv)
     test_key_in_before_frame_compare();
     test_disk_io_runs_logged_vbls();
     test_disk_io_waits_for_the_logged_frame_and_busy();
+    test_disk_io_stops_on_another_load();
     test_sync_point_waits_for_the_logged_frame();
     test_overrun_sets_frame_skip();
     test_fixture_disk(argc > 1 ? argv[1] : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf");

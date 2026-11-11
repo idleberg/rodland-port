@@ -59,7 +59,7 @@ One coroutine in the game's cooperative scheduler, with its own stack, run once 
 _Avoid_: thread, process, job
 
 **Load**:
-One read from the disk by the game. The task that asked for it blocks, but frames keep passing; how many is part of the input log, along with the frames of unpacking and bank setup after it (its busy frames), which the port spends inside the load.
+One read from the disk by the game. The task that asked for it blocks, but frames keep passing; how many is part of the input log, along with the frames of unpacking and bank setup after it (its busy frames), which the port spends inside the load. The log also records the load's sector and count, so a replay that reads something else stops.
 _Avoid_: disk access, loading screen
 
 **Settled frame**:

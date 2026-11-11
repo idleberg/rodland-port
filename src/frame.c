@@ -215,7 +215,12 @@ static long NominalVbls(uint16_t sector, uint16_t count)
 uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
 {
     int bad = !count || sector + count > 0x6E0; /* returns $1E before any seek */
-    long vbls = Input ? input_load_vbls(Input, Frame - 1) : bad ? 0 : NominalVbls(sector, count);
+    long vbls = Input ? input_load_vbls(Input, Frame - 1, sector, count) : bad ? 0 : NominalVbls(sector, count);
+    if (vbls == -2) {
+        const InputLoad *ld = &Input->log->loads[Input->next_load];
+        CoreStop("input log: DiskIo in frame $%X reads sector $%X count $%X, the load logged for frame $%X read sector $%X count $%X",
+                 (unsigned)(Frame - 1), sector, count, (unsigned)ld->frame, (unsigned)ld->sector, (unsigned)ld->count);
+    }
     if (vbls < 0)
         CoreStop("input log: no DiskIo load logged for frame $%X or later", (unsigned)(Frame - 1));
     if (!bad) {

@@ -14,12 +14,16 @@
      FSUAE <version>
      REC <name>
      F <frame> <joy1> <joy0> <ovr> [<key>...]   one per frame, from 0
-     L <frame> <vbls> [<busy>]                  one per DiskIo call
+     L <frame> <vbls> <busy> <sector> <count>   one per DiskIo call
      S <frame> <addr>                           one per sync point reached
 
    busy: the VBLs after the load's return during which the original's main
    list was still computing (Unpack, bank setup), up to its next settled
-   frame. 0 (and left out) when another load or a sync point comes first.
+   frame. 0 when another load or a sync point comes first.
+
+   sector, count: DiskIo's D1 and D2. Older logs have L <frame> <vbls>
+   [<busy>]; their loads have count 0 and match any call. So does a logged
+   call with count 0, which DiskIo fails before it seeks.
 
    S: the frame the main list reached a sync point in (ADR 0009), in order.
    A log with no S lines has no syncs. */
@@ -38,6 +42,7 @@ typedef struct {
     uint32_t frame; /* the frame DiskIo was entered in */
     uint32_t vbls;  /* VblHandler entries until it returned */
     uint32_t busy;  /* VblHandler entries after that, until the next settled frame */
+    uint32_t sector, count; /* count 0: not checked */
 } InputLoad;
 
 typedef struct {
@@ -85,8 +90,10 @@ const InputFrame *input_frame(const InputSource *src, uint32_t frame);
 /* The VBLs a DiskIo call entered in frame has to run before it returns: up
    to the logged entry frame (the port, with no CPU time, gets there early),
    then the load's vbls and busy. -1 if the log has no more loads or the next
-   one was logged for an earlier frame (the replay is out of step). */
-long input_load_vbls(InputSource *src, uint32_t frame);
+   one was logged for an earlier frame (the replay is out of step); -2 if the
+   next one read another sector or count. On -2 the load isn't consumed, so
+   src->log->loads[src->next_load] is the one logged. */
+long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t count);
 /* The VBLs the main list, reaching sync point addr in frame, runs before
    going on: up to the logged frame. 0 if the log has no syncs at all; -1 if
    the next logged sync is another point's, an earlier frame's, or there's

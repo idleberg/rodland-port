@@ -61,9 +61,9 @@ static void test_log_round_trip(void)
     InputSource in = {.log = &log};
     assert(input_frame(&in, 2)->joy0 == 0x08);
     assert(input_frame(&in, 3) == NULL);
-    assert(input_load_vbls(&in, 1) == 0x1C);
-    assert(input_load_vbls(&in, 1) == 1 + 3 + 5); /* entered a frame early: waits for frame 2 */
-    assert(input_load_vbls(&in, 3) == -1);        /* next load is frame 2's: too late */
+    assert(input_load_vbls(&in, 1, 0, 1) == 0x1C);
+    assert(input_load_vbls(&in, 1, 0, 1) == 1 + 3 + 5); /* entered a frame early: waits for frame 2 */
+    assert(input_load_vbls(&in, 3, 0, 1) == -1);        /* next load is frame 2's: too late */
     inputlog_free(&log);
 }
 
@@ -108,6 +108,41 @@ static void test_sync_lines(void)
     inputlog_free(&log);
 }
 
+static void test_load_sector_and_count(void)
+{
+    const char *src = HEADER
+        "F 0 00 00 0\n"
+        "L 0 2B 0 37 16\n"
+        "F 1 00 00 0\n"
+        "L 1 22 5 4D1 B\n"
+        "L 1 3\n"; /* an old line: no sector or count, not checked */
+    InputLog log;
+    char err[REFLOG_ERR_LEN];
+    assert(read_text(src, &log, err) == 0);
+    assert(log.nloads == 3);
+    assert(log.loads[0].busy == 0 && log.loads[0].sector == 0x37 && log.loads[0].count == 0x16);
+    assert(log.loads[1].busy == 5 && log.loads[1].sector == 0x4D1 && log.loads[1].count == 0xB);
+    assert(log.loads[2].count == 0);
+
+    FILE *f = tmpfile();
+    assert(inputlog_write(f, &log) == 0);
+    rewind(f);
+    char back[512];
+    size_t n = fread(back, 1, sizeof back - 1, f);
+    back[n] = '\0';
+    fclose(f);
+    assert(strcmp(back, src) == 0); /* busy kept even when 0, so the fields stay in place */
+
+    InputSource in = {.log = &log};
+    assert(input_load_vbls(&in, 0, 0x37, 0x15) == -2); /* count differs: not consumed */
+    assert(input_load_vbls(&in, 0, 0x38, 0x16) == -2); /* sector differs */
+    assert(in.next_load == 0);
+    assert(input_load_vbls(&in, 0, 0x37, 0x16) == 0x2B);
+    assert(input_load_vbls(&in, 1, 0x4D1, 0xB) == 0x22 + 5);
+    assert(input_load_vbls(&in, 1, 0x123, 0x4) == 3); /* unchecked: any sector and count */
+    inputlog_free(&log);
+}
+
 static void expect_error(const char *src, const char *want)
 {
     InputLog log;
@@ -127,7 +162,9 @@ static void test_malformed_lines_name_the_line(void)
     expect_error(HEADER "F 0 00 00\n", "line 4:");      /* missing ovr */
     expect_error(HEADER "F 0 00 00 0 4G\n", "line 4:"); /* bad key */
     expect_error(HEADER "F 0 00 00 0\nL 0\n", "line 5:");
-    expect_error(HEADER "F 0 00 00 0\nL 0 3 4 5\n", "line 5:"); /* one field too many */
+    expect_error(HEADER "F 0 00 00 0\nL 0 3 4 5\n", "line 5:"); /* sector without count */
+    expect_error(HEADER "F 0 00 00 0\nL 0 3 4 5 6 7\n", "line 5:"); /* one field too many */
+    expect_error(HEADER "F 0 00 00 0\nL 0 3 4 10000 6\n", "line 5:"); /* sector over a word */
     expect_error(HEADER "F 0 00 00 0\nL 1 3\n", "line 5:"); /* load in a frame not yet logged */
     expect_error(HEADER "F 0 00 00 0\nX 1\n", "line 5:");
     expect_error(HEADER "F 0 00 00 0\nS 0\n", "line 5:");          /* no address */
@@ -270,6 +307,7 @@ int main(int argc, char **argv)
     test_settled_rule();
     test_log_round_trip();
     test_sync_lines();
+    test_load_sector_and_count();
     test_malformed_lines_name_the_line();
     test_frame_gap_fails();
     test_adf_hash_mismatch_is_reported();
