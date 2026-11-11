@@ -131,6 +131,9 @@ static void emu_start(const char *fsuae, const char *rec, const char *adf)
     char record[PATH_LEN], floppy[PATH_LEN];
     snprintf(record, sizeof record, "--record=%s", rec);
     snprintf(floppy, sizeof floppy, "--floppy_drive_0=%s", adf);
+    /* an earlier run's high-score save would be read back; the port reads the clean ADF */
+    if (!getenv("HOME") || capture_remove_overlay(getenv("HOME"), adf))
+        die("can't remove FS-UAE's floppy overlay: %s", getenv("HOME") ? strerror(errno) : "$HOME isn't set");
     if ((emu_pid = fork()) < 0)
         die("fork: %s", strerror(errno));
     if (emu_pid == 0) {

@@ -32,6 +32,10 @@ _Avoid_: version, compatible disk
 
 ### Verification
 
+**Master run**:
+A recorded play of the original game in an emulator, replayed to capture an input log and its reference dumps. Each one is named `masterN`.
+_Avoid_: recording, session, playthrough
+
 **Reference dump**:
 A RAM snapshot from the original game running in an emulator, used as ground truth.
 _Avoid_: RAM dump, snapshot

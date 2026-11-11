@@ -64,7 +64,8 @@ target_link_libraries(rodland_capture PUBLIC rodland_reflog)
 
 add_executable(test_capture tests/test_capture.c)
 target_link_libraries(test_capture PRIVATE rodland_capture)
-add_test(NAME capture COMMAND test_capture)
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test_capture_home/Documents/FS-UAE/Save States/rodland")
+add_test(NAME capture COMMAND test_capture ${CMAKE_BINARY_DIR}/test_capture_home)
 
 # Drives FS-UAE through pipes, so POSIX only. Run it with `mise run capture`.
 if(NOT WIN32)

@@ -51,4 +51,11 @@ void capture_busy(const uint8_t *settled, InputLog *log);
    DiskIo return. pick holds log->nframes entries. */
 void capture_tier2(const uint8_t *settled, const InputLog *log, uint8_t *pick);
 
+/* FS-UAE's floppy write overlay for emu/rodland.fs-uae with adf in drive 0:
+   <home>/Documents/FS-UAE/Save States/rodland/<adf's name less .adf>.sdf.
+   The original's high-score saves land there and later runs read them back,
+   so every master run starts with it removed (mise.toml's record task too).
+   Removes it: 0 when it's gone or was never there, else -1 with errno set. */
+int capture_remove_overlay(const char *home, const char *adf);
+
 #endif

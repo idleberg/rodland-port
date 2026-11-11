@@ -118,11 +118,25 @@ static void test_counts_busy_frames_after_loads(void)
     assert(loads[3].busy == 90 - 61);
 }
 
-int main(void)
+/* home is a directory CMake made with Documents/FS-UAE/Save States/rodland in it. */
+static void test_removes_the_floppy_overlay(const char *home)
 {
+    char p[1024];
+    snprintf(p, sizeof p, "%s/Documents/FS-UAE/Save States/rodland/Rodland (1991)(Sales Curve)[cr CSL].sdf", home);
+    FILE *f = fopen(p, "w");
+    assert(f && fclose(f) == 0);
+    assert(capture_remove_overlay(home, "/r/rom/Rodland (1991)(Sales Curve)[cr CSL].adf") == 0);
+    assert(!(f = fopen(p, "r")));
+    assert(capture_remove_overlay(home, "/r/rom/Rodland (1991)(Sales Curve)[cr CSL].adf") == 0); /* none: fine */
+}
+
+int main(int argc, char **argv)
+{
+    assert(argc == 2);
     test_parses_a_breakpoint_stop();
     test_frames_line_up();
     test_picks_tier2_frames();
     test_counts_busy_frames_after_loads();
+    test_removes_the_floppy_overlay(argv[1]);
     return 0;
 }

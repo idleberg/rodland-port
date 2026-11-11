@@ -1,5 +1,6 @@
 #include "capture.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -126,6 +127,22 @@ void capture_busy(const uint8_t *settled, InputLog *log)
            itself; one entered in the settled frame comes after its dump */
         ld->busy = at < log->nframes && at <= end && settled[at] ? at - from : 0;
     }
+}
+
+int capture_remove_overlay(const char *home, const char *adf)
+{
+    const char *name = strrchr(adf, '/');
+    name = name ? name + 1 : adf;
+    size_t len = strlen(name);
+    if (len > 4 && strcmp(name + len - 4, ".adf") == 0)
+        len -= 4;
+    char path[4096];
+    int n = snprintf(path, sizeof path, "%s/Documents/FS-UAE/Save States/rodland/%.*s.sdf", home, (int)len, name);
+    if (n < 0 || (size_t)n >= sizeof path) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    return remove(path) && errno != ENOENT ? -1 : 0;
 }
 
 static void pick_from(const uint8_t *settled, uint32_t n, uint32_t from, uint8_t *pick)
