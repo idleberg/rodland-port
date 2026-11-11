@@ -2,7 +2,7 @@
 
 /* The music driver (ADR 0007), as far as master1 has run it: song changes,
    the tempo loop, notes on the channels the voices win, and the commands
-   master1's songs use. Vibrato, the other commands and loop ends stop as
+   master1's songs use. Vibrato and the other commands stop as
    untranslated. */
 
 #define SongCurrent (Vars + 0x397A)
@@ -163,6 +163,25 @@ static void MusicCmdLoop(uint32_t v, uint8_t arg, uint32_t at)
     wr32(sp + 4, at);
 }
 
+/* $1153C: command $81, the end of the innermost loop: back to its start
+   while passes are left, else off the stack. No loop open ends the track.
+   Returns where the track carries on. */
+static uint32_t MusicCmdLoopEnd(uint32_t v, uint32_t at)
+{
+    uint32_t sp = rd32(v + 0x10);
+    if (rd16(sp) != 0x4C4D) {
+        MusicCmdEnd(v);
+        return at;
+    }
+    uint16_t n = (uint16_t)(rd16(sp + 2) - 1);
+    wr16(sp + 2, n);
+    if (n)
+        return rd32(sp + 4);
+    wr32(v + 0x10, sp + 8);
+    wr16(v + 0xE, (uint16_t)(rd16(v + 0xE) + 8));
+    return at;
+}
+
 /* $10EC2: lets go of the last note's channel, then takes one for the new
    note (0 is a rest) and starts its instrument zone's sample. */
 static void VoiceNoteOn(uint32_t v)
@@ -218,6 +237,7 @@ static void VoiceSequence(uint32_t v)
         uint8_t arg = rd8(a3++);
         switch (fn) {
         case 0x11524: MusicCmdLoop(v, arg, a3); break;
+        case 0x1153C: a3 = MusicCmdLoopEnd(v, a3); break;
         case 0x1155A: MusicCmdEnd(v); break;
         case 0x115BE: wr16(v + 0xAE, arg); break;
         case 0x115C4: wr16(v + 0xB0, arg); break;

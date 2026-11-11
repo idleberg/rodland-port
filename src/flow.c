@@ -434,14 +434,18 @@ static void PlayerLife(void)
         WaitFrame();
         p = rd32(CurrentTask + 0x116);
     } while (!rd8(p + P_DEAD));
-    Untranslated("PlayerLife over", 0xB322);
+    if (rd32(p + P_SCORE) > rd32(p + P_HISCORE))
+        wr32(p + P_HISCORE, rd32(p + P_SCORE));
+    wr8(p + P_HIT, 0);
+    PlayerStreamsOff(p);
 }
 
-/* $B266: 3 lives and no score, then lives until they run out. */
+/* $B266: 3 lives and no score, then lives until they run out (or the game
+   is quit, or $3520(a6)); $1888(a6), the cheat, never runs out. */
 static void PlayerGame(void)
 {
     uint32_t p = rd32(CurrentTask + 0x116);
-    wr8(p + 3, 0xFF);
+    wr8(p + P_OUT, 0xFF);
     wr16(p + P_LIVES, 3);
     wr32(p + P_SCORE, 0);
     wr32(p + P_HISCORE, 0);
@@ -449,12 +453,17 @@ static void PlayerGame(void)
     do
         WaitFrame();
     while (!rd8(AbortOnFire));
-    p = rd32(CurrentTask + 0x116);
-    wr16(p + P_LIVES, (uint16_t)(rd16(p + P_LIVES) - 1));
-    if (rd16(p + P_LIVES) & 0x8000)
-        Untranslated("PlayerGame no lives", 0xB294);
-    wr8(p + 3, 0);
-    PlayerLife();
+    do {
+        p = rd32(CurrentTask + 0x116);
+        wr16(p + P_LIVES, (uint16_t)(rd16(p + P_LIVES) - 1));
+        if (rd16(p + P_LIVES) & 0x8000)
+            wr16(p + P_LIVES, 0);
+        wr8(p + P_OUT, 0);
+        PlayerLife();
+        p = rd32(CurrentTask + 0x116);
+        if (rd8(AttractAbort) || rd8(Vars + 0x3520))
+            return;
+    } while (rd8(Vars + 0x1888) || rd16(p + P_LIVES));
 }
 
 /* $B248..: each tick until $3524(a6) is clear and fire is pressed (or a

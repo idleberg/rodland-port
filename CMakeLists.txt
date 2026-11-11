@@ -90,14 +90,12 @@ add_test(NAME runner COMMAND test_runner ${CMAKE_BINARY_DIR}/test_runner_run)
 
 add_executable(parity tools/parity.c)
 target_link_libraries(parity PRIVATE rodland_runner)
-# The first master run (ticket 09), skipped without its data. A difference
-# is expected until routines are translated, so any run that gets as far as
-# its coverage line passes: it tracks progress and isn't a gate. Harness
-# errors still fail.
+# The first master run (ticket 09), skipped without its data. The port
+# covers all of it (port-routines ticket 04), so any difference, stop or
+# harness error fails: parity's exit status.
 add_test(NAME parity_master1 COMMAND parity tests/fixtures/master1.log work/ref/master1
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(parity_master1 PROPERTIES PASS_REGULAR_EXPRESSION "coverage: "
-                     SKIP_REGULAR_EXPRESSION "can't open")
+set_tests_properties(parity_master1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path isn't translated: it stops at Start.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_boot PROPERTIES PASS_REGULAR_EXPRESSION "untranslated: Start at \\$3A6E"

@@ -1,8 +1,9 @@
 #include "core.h"
 
-/* The player object ($A7E8) and what it spawns, as far as master1's first
-   in-game frames run it: climbing, the ladders it builds, picking flowers.
-   Walking, the rod, lifts and dying stop as untranslated.
+/* The player object ($A7E8) and what it spawns, as far as master1 runs it:
+   climbing, the ladders it builds, picking flowers, being hit and the end
+   of a life. Walking, the rod, lifts and the cell pairs stop as
+   untranslated.
 
    The object's player record is at OBJ_RECORD. Each frame's joystick byte,
    P_INPUT, is d7 in the original; the terrain checks clear the moves the
@@ -126,14 +127,16 @@ static int PlayerStep(void)
     wr16(p + P_X, (uint16_t)ObjX());
     wr16(p + P_Y, (uint16_t)ObjY());
     uint16_t t = rd16(p + P_FLASH);
-    if (!t)
-        Untranslated("PlayerStep flash over", 0xA8C2);
-    wr16(p + P_FLASH, (uint16_t)(t - 1));
     int blink = -1;
-    switch (t >> 5) {
-    case 1: blink = !(t & 3); break;
-    case 2: blink = !(t & 1); break;
-    case 3: blink = !rd8(ObjectsHidden); break;
+    if (!t) {
+        wr8(p + P_HIT, 0xFF); /* $A8C2: enemies can hit it now */
+    } else {
+        wr16(p + P_FLASH, (uint16_t)(t - 1));
+        switch (t >> 5) {
+        case 1: blink = !(t & 3); break;
+        case 2: blink = !(t & 1); break;
+        case 3: blink = !rd8(ObjectsHidden); break;
+        }
     }
     if (blink < 0)
         ObjFlags(0, 4);
@@ -177,7 +180,16 @@ static void TaskLadder(void)
     ObjectAnimStop();
     wr8(CurrentTask + OBJ_FRAME + 1, rd8(Record() + P_LADDER_FRAME));
     ObjectStepUntil();
-    Untranslated("TaskLadder gone", 0xA76A);
+    /* $A76A: the next ladder is up; this one's cells go */
+    uint16_t keep = (uint16_t)~bit;
+    for (int i = -2; i <= 2; i += 2)
+        wr16(at + (uint32_t)i, (uint16_t)(rd16(at + (uint32_t)i) & keep));
+    if (rd8(InGame)) { /* crumbles: the animation's end byte expires it */
+        wr16(CurrentTask + OBJ_WATCHED, rd16(rd32(CurrentTask + OBJ_WATCH))); /* $50EC */
+        ObjectAnim(0xA6E8, 1);
+        ObjectStepUntil();
+    }
+    ObjectExit();
 }
 
 /* $AC20: fire with up on a floor, cell-aligned: a ladder above. */
@@ -199,14 +211,53 @@ static void PlayerLadderBuild(uint8_t in)
     wr16(o + OBJ_X, (uint16_t)(x + 8));
 }
 
+/* $A998: 2 pixels the way it faces, then a step; off the screen's edge it
+   expires instead ($50E6). */
+static void PlayerFlyStep(void)
+{
+    int right = rd8(CurrentTask + OBJ_FLAGS) & 1;
+    int16_t x = (int16_t)(ObjX() + (right ? 2 : -2));
+    wr16(CurrentTask + OBJ_X, (uint16_t)x);
+    if (right ? x >= 0x108 : x <= -8)
+        wr16(CurrentTask + OBJ_WATCHED, (uint16_t)(rd16(CurrentTask + OBJ_WATCHED) - 1));
+    else
+        ObjectStep();
+}
+
+/* $A946: hit: its ladders go, the hit frames for $20 steps, then it
+   tumbles off the screen sideways, bobbing by $A9CC's bytes ($64 starts
+   them over), until the object expires. */
+static void PlayerDie(void)
+{
+    uint32_t p = Record();
+    wr8(p + P_HIT, 0);
+    wr16(p + P_LADDERS, (uint16_t)(rd16(p + P_LADDERS) + 1));
+    ObjFlags(2, 0);
+    ObjectAnim(0xA9C4, 8);
+    ObjectSteps(0x20);
+    ObjectAnim(0xA9C9, 3);
+    uint32_t at = 0xA9CC;
+    do {
+        uint8_t dy = rd8(at++);
+        if (dy == 0x64) {
+            at = 0xA9CC;
+            dy = rd8(at++);
+        }
+        wr16(CurrentTask + OBJ_Y, (uint16_t)(ObjY() + (int8_t)dy));
+        PlayerFlyStep();
+    } while (!ObjectExpired());
+}
+
 /* $A8D4 */
 static void PlayerControl(void)
 {
     if (rd8(LevelOver))
         Untranslated("PlayerControl level over", 0xA9EE);
     uint32_t p = Record();
-    if (rd8(p + P_DYING))
-        Untranslated("PlayerControl dying", 0xA946);
+    if (rd8(p + P_DYING)) {
+        PlayerDie();
+        return;
+    }
     uint8_t in = rd8(p + P_INPUT);
     if (in & 0x80) {
         if (!(in & (UP | DOWN)))
@@ -219,33 +270,45 @@ static void PlayerControl(void)
         Untranslated("PlayerControl cell pairs", 0xA902);
 }
 
-/* $ACB0: drops the moves the map won't allow; FALL with nothing below. */
-static uint8_t PlayerTerrain(uint8_t in)
+/* btst Dn,D2 in PlayerTerrain: d2's upper half is clear there (moveq at
+   $ACD0, then only word writes), so bits 16..31 read 0. */
+static int TerrainBit(uint16_t w, int16_t n) { return (n & 31) < 16 && w >> (n & 15) & 1; }
+
+/* $ACB0: drops the moves the map won't allow. Sideways at a ladder top
+   (within 8 pixels) becomes up; FALL with nothing below. */
+uint8_t PlayerTerrain(uint8_t in)
 {
     if (rd8(CurrentTask + OBJ_ON_LIFT))
         Untranslated("PlayerTerrain on a lift", 0xAD68);
     in &= (uint8_t)~FALL;
     int16_t col = (int16_t)(ObjX() >> 4);
     int16_t r = (int16_t)((int16_t)(ObjY() + 0xF) >> 4);
-    uint16_t floor = MapRow(FloorMap, r);
-    if (in & (LEFT | RIGHT))
-        Untranslated("PlayerTerrain sideways", 0xACD6);
+    uint16_t floor = MapRow(FloorMap, r); /* d3 */
+    if (in & (LEFT | RIGHT) && (ObjY() & 0xF) <= 8 && TerrainBit(MapRow(LadderMap, r) & floor, col))
+        in = (uint8_t)((in | UP) & ~(LEFT | RIGHT));
     int16_t below = (int16_t)((int16_t)(ObjY() + 0x10) >> 4);
-    if (!MapBit(MapRow(LadderMap, below), col, 0xAD02)) {
+    if (!TerrainBit(MapRow(LadderMap, below), col)) {
         in &= (uint8_t)~DOWN;
-        if ((uint16_t)(below * 2) < 0x1A)
-            Untranslated("PlayerTerrain fall", 0xAD14);
+        if ((uint16_t)(below * 2) < 0x1A && TerrainBit((uint16_t)(~MapRow(FloorMap, below) | floor), col))
+            in |= FALL;
     }
-    if (!MapBit(MapRow(LadderMap, r), col, 0xAD2E))
+    if (!TerrainBit(MapRow(LadderMap, r), col))
         in &= (uint8_t)~UP;
-    if (MapBit(floor, col, 0xAD36))
-        return in;
-    if ((uint16_t)ObjX() <= 6 || MapBit(floor, (int16_t)((int16_t)(ObjX() - 6) >> 4), 0xAD48))
-        Untranslated("PlayerTerrain left wall", 0xAD4C);
+    uint8_t walled = in; /* $AD3A: no floor here, so walls either side stop it */
+    if ((uint16_t)ObjX() <= 6 || TerrainBit(floor, (int16_t)((int16_t)(ObjX() - 6) >> 4)))
+        walled &= (uint8_t)~LEFT;
     uint16_t rx = (uint16_t)(ObjX() + 6);
-    if (rx >= 0x100 || MapBit(floor, (int16_t)((int16_t)rx >> 4), 0xAD5E))
-        Untranslated("PlayerTerrain right wall", 0xAD62);
-    return in;
+    if (rx >= 0x100 || TerrainBit(floor, (int16_t)((int16_t)rx >> 4)))
+        walled &= (uint8_t)~RIGHT;
+    /* $AD36 tests the floor bit in d3, whose upper half is what the last
+       task to yield left there (Yield saves no registers): unknown past
+       bit 15, which only matters if the walls would change something. */
+    if ((col & 31) >= 16) {
+        if (walled != in)
+            Untranslated("PlayerTerrain floor bit in d3's leftovers", 0xAD36);
+        return in;
+    }
+    return floor >> col & 1 ? in : walled;
 }
 
 /* $AE9E: up a ladder, the climbing frame flipped every 8 pixels. */
@@ -310,5 +373,14 @@ void TaskPlayerObject(void)
         in = PlayerTerrain(in);
         PlayerMove(in);
     } while (!ObjectExpired());
-    Untranslated("TaskPlayerObject end", 0xA83C);
+    /* $A83C: the life is over; in a demo, or with the enemies frozen, the
+       enemies go too */
+    wr16(PlayerMode, 1);
+    wr16(PlayersAlive, (uint16_t)(rd16(PlayersAlive) - 1));
+    p = Record();
+    wr8(p + P_DEAD, 0xFF);
+    wr16(p + P_LADDERS, (uint16_t)(rd16(p + P_LADDERS) + 1));
+    if (rd8(DemoMode) || rd8(Vars + 0x1884))
+        wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
+    ObjectExit();
 }

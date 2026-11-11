@@ -100,7 +100,9 @@ void ObjectAnim(uint32_t anim, uint16_t ticks)
     wr16(CurrentTask + OBJ_ANIM_LEFT, 1);
 }
 
-/* $55CA: the next frame when the ticks run out; $FF loops. */
+/* $55CA: the next frame when the ticks run out; $FF loops, $FE stops, any
+   other end byte stops and expires the object ($50E6: its watched copy
+   moved off). */
 static void ObjectAnimStep(void)
 {
     uint32_t o = CurrentTask;
@@ -113,8 +115,13 @@ static void ObjectAnimStep(void)
     uint32_t at = rd32(o + OBJ_ANIM);
     uint8_t f = rd8(at++);
     if (f & 0x80) {
-        if (f != 0xFF)
-            Untranslated("ObjectAnimStep end", 0x55E4);
+        if (f != 0xFF) {
+            if (f != 0xFE)
+                wr16(o + OBJ_WATCHED, (uint16_t)(rd16(o + OBJ_WATCHED) - 1));
+            wr16(o + OBJ_ANIM_LEFT, 0);
+            wr16(o + OBJ_ANIM_TICKS, 0);
+            return;
+        }
         at = rd32(o + OBJ_ANIM_START);
         f = rd8(at++);
     }

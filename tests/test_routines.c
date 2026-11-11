@@ -214,6 +214,27 @@ static void test_music_notes(void)
     assert(rd16(Vars + 0x397A) == 4 && paula.log_len > 100);
 }
 
+/* Loop ends ($1153C) on a song 5 made up at $70000: two passes of a loop
+   with a loop of two inside, so ends go back, pop, and go back again,
+   then one end with no loop open, which ends the track. */
+static void test_music_loop_end(void)
+{
+    static const uint8_t track[] = {0x80, 2, 0x30, 1, 0x80, 2, 0x31, 1, 0x81, 0, 0x81, 0, 0x81, 0, 0x30, 1};
+    load();
+    spawn(TaskMusic, 0xF45A, 1, 0x116, 0);
+    turn();
+    for (uint32_t i = 0; i < sizeof track; i++)
+        both8(0x70000 + i, track[i]);
+    both16(0x70100, 0x8200); /* end at once */
+    both32(0xF518 + 5 * 16, 0x70000);
+    for (uint32_t i = 1; i < 4; i++)
+        both32(0xF518 + 5 * 16 + i * 4, 0x70100);
+    both8(MusicOff, 0), both16(Vars + 0x397C, 5);
+    for (int i = 0; i < 20; i++)
+        turn();
+    assert(rd16(Vars + 0x397A) == 5 && !rd8(Vars + 0x3672)); /* voice 0 ended */
+}
+
 /* Free memory full of $A5 on both sides, so what a routine leaves in a
    fresh block shows. */
 static void dirty_free_memory(void)
@@ -406,6 +427,86 @@ static void test_enemy_go_along(void)
     assert(turned && refused);
 }
 
+#define CHIP524 "work/ref/master1/chip_524.bin" /* in level 0 */
+
+/* EnemyThink ($8398) on an object at $70000 in master1's level: each kind,
+   in states 0, 1, 2 and 6, its wait and charge timers out or not, at cell
+   centres on three ladders and at two floor ends, with player 1 on it, beside it, ahead,
+   behind, above and below, and for kind $D a shot on it half the time. */
+static void test_enemy_think(void)
+{
+    static const uint8_t kinds[] = {1, 2, 3, 5, 7, 8, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF};
+    static const uint16_t states[] = {0, 1, 2, 6};
+    static const int16_t near[][2] = {{0, 0}, {0x18, 0}, {0x30, 0}, {-0x30, 0}, {0x70, 0}, {8, -0x20}, {-8, 0x20}};
+    const uint32_t o = 0x70000;
+    assert(diff_load(CHIP524, 0) == 0);
+    both16(LevelIndex, 2); /* kind 2 looks from level 2 on */
+    both16(FloorMap + 7 * 2, 0x0FF0); /* level 0's floors are all full width: two ends */
+    both8(Player2 + P_HIT, 0);
+    uint32_t seen = 0, n = 0;
+    int ladders = 0, floors = 0;
+    for (int16_t y = 0x10; y < 0xC0; y += 0x10)
+        for (int16_t x = 0x18; x < 0xF0; x += 0x10) {
+            uint16_t row = rd16(FloorMap + (uint32_t)((y + 0x10) >> 4) * 2);
+            int floor = row >> (x >> 4) & 1 && (~row >> ((x >> 4) + 1) & 1 || ~row >> ((x >> 4) - 1) & 1); /* an end */
+            int ladder = rd16(LadderMap + (uint32_t)((y + 0xF) >> 4) * 2) >> (x >> 4) & 1;
+            if (ladder ? ladders == 3 : !floor)
+                continue;
+            ladder ? ladders++ : floors++;
+            for (size_t k = 0; k < sizeof kinds; k++)
+                for (size_t s = 0; s < 4; s++)
+                    for (size_t p = 0; p < sizeof near / sizeof *near; p++, n++) {
+                        both32(o + OBJ_X, (uint32_t)x << 16), both32(o + OBJ_Y, (uint32_t)y << 16);
+                        both8(o + OBJ_FRAME, kinds[k]), both8(o + OBJ_KIND, kinds[k]);
+                        both8(o + OBJ_FLAGS, n & 1), both8(o + OBJ_ON_LIFT, 0);
+                        both16(o + 0x132, n & 2 ? 0x12 : 0xA); /* speed */
+                        both16(o + 0x134, states[s]);
+                        both16(o + 0x136, n & 4 ? 5 : 0); /* timer */
+                        both16(o + 0x13A, 0), both16(o + 0x138, n & 32 ? 9 : 1); /* wait, charge */
+                        both8(o + 0x13C, (uint8_t)(n >> 3 & 3));
+                        both32(o + 0x160, Player1);
+                        both8(Player1, 0xFF), both8(Player1 + P_HIT, 0xFF), both8(Player1 + P_DYING, 0);
+                        both16(Player1 + P_X, (uint16_t)(x + near[p][0])), both16(Player1 + P_Y, (uint16_t)(y + near[p][1]));
+                        both32(Vars + 0x189E, n & 8 ? (uint32_t)x << 16 | (uint16_t)y : 0);
+                        both16(Vars + 0x18A2, n & 16 ? 0xFFFF : 1);
+                        m68k_set_reg(M68K_REG_A5, o);
+                        orig_call(0x8398);
+                        CurrentTask = o;
+                        EnemyThink();
+                        assert(!CoreStopReason());
+                        assert(diff_compare(stderr) == 0);
+                        seen |= 1u << rd16(o + 0x134);
+                    }
+        }
+    assert(ladders == 3 && floors == 2 && seen == (1u << 0 | 1u << 1 | 1u << 2 | 1u << 6 | 1u << 7 | 1u << 8));
+}
+
+/* PlayerTerrain ($ACB0) on an object at $70000 in master1's level: each
+   direction byte, along five rows, at heights through a cell. */
+static void test_player_terrain(void)
+{
+    const uint32_t o = 0x70000;
+    assert(diff_load(CHIP524, 0) == 0);
+    both8(o + OBJ_ON_LIFT, 0);
+    int changed = 0;
+    for (int16_t row = 0x30; row < 0xC0; row += 0x20)
+        for (int16_t dy = 0; dy < 0x10; dy += 3)
+            for (int16_t x = 0; x < 0x100; x += 5) {
+                both16(o + OBJ_X, (uint16_t)x), both16(o + OBJ_Y, (uint16_t)(row + dy));
+                for (uint8_t in = 0; in < 0x20; in++) {
+                    m68k_set_reg(M68K_REG_A5, o);
+                    m68k_set_reg(M68K_REG_D7, in);
+                    orig_call(0xACB0);
+                    CurrentTask = o;
+                    uint8_t got = PlayerTerrain(in);
+                    assert(!CoreStopReason());
+                    assert(got == (uint8_t)orig_reg(M68K_REG_D7));
+                    changed += got != in;
+                }
+            }
+    assert(changed && diff_compare(stderr) == 0);
+}
+
 /* Ticket 02's flows run several tasks, some spawned on the way, so these
    tests run both schedulers: each side's own RunTaskListVbl and
    RunTaskListMain passes over the same lists. Loads take no frames. */
@@ -584,6 +685,23 @@ static void test_game_flow(const uint8_t *adf)
     }
     fprintf(stderr, "score %u ladders %u y %u\n", rd32(Player1 + 0x28), rd16(Player1 + 0x1A), rd16(Player1 + 0x1E));
     assert(rd32(Player1 + 0x28) > score); /* the flower */
+
+    /* Then it stands still until an enemy gets it (ticket 04): the enemies
+       climb, the one that touches it stops to gloat, it's knocked off the
+       screen, its ladder crumbles, and the next life takes a life. */
+    both16(JoyPort1, 0);
+    uint16_t lives = rd16(Player1 + P_LIVES), ladders = rd16(Player1 + P_LADDERS);
+    int states = 0, deaths = 0, dying = 0, i = 0;
+    for (; i < 3000 && rd16(Player1 + P_LIVES) == lives; i++) {
+        frame_both(3);
+        for (uint32_t t = rd32(TaskListVbl); t != TaskListVbl; t = rd32(t))
+            if (rd32(t + OBJ_WATCH) == EnemyEpoch)
+                states |= 1 << (rd16(t + 0x134) & 15);
+        deaths += !dying && rd8(Player1 + P_DYING);
+        dying = rd8(Player1 + P_DYING);
+    }
+    assert(i < 3000 && deaths == 1 && rd16(Player1 + P_LIVES) == lives - 1);
+    assert(states == (1 << 0 | 1 << 1 | 1 << 2 | 1 << 6) && rd16(Player1 + P_LADDERS) == ladders + 2);
     disk_off();
 }
 
@@ -605,10 +723,13 @@ int main(void)
     test_fade_in();
     test_print_string();
     test_music_notes();
+    test_music_loop_end();
     test_hiscore_new();
     test_task_loading();
     test_bank_free();
     test_enemy_go_along();
+    test_enemy_think();
+    test_player_terrain();
 
     static uint8_t adf[ADF_LEN];
     char err[REFLOG_ERR_LEN];

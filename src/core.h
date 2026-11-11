@@ -169,11 +169,13 @@ void TaskLoading(void);
 void TaskEnemy(void);
 /* $93D4 (left), $9398 (right): an enemy turns along the floor; nonzero if it did (enemy.c). */
 int EnemyGoAlong(int right);
+void EnemyThink(void); /* $8398: a frame of the running enemy, by its state */
 void TaskLevelEnd(void);
 void TaskHurry(void);
 
 /* player.c */
 void TaskPlayerObject(void); /* $A7E8 */
+uint8_t PlayerTerrain(uint8_t in); /* $ACB0: the joystick byte less the moves the map won't allow */
 
 /* flow.c */
 uint32_t HiScoreNew(void);        /* $C7E4: appended to the list at $34C8(a6) */

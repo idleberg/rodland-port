@@ -1,9 +1,10 @@
 #include "core.h"
 
-/* Enemies ($82BE), as far as master1's first in-game frames run them:
-   appearing, then walking the floors and turning at cell centres. Every
-   other state, and the checks for rods, players, lifts and freezes that
-   find nothing in those frames, stop as untranslated. */
+/* Enemies ($82BE), as far as master1 runs them: appearing, walking the
+   floors, climbing ladders, turning at cell centres, looking out for a
+   player (each kind its own way) and touching one. The attack and charge
+   states (7, 8) are entered but stop when they run, as do the other
+   states and the rods, lifts and freezes. */
 
 #define E_SPEED 0x132   /* word, 16ths of a pixel a frame */
 #define E_STATE 0x134
@@ -80,21 +81,64 @@ static void EnemyLook(void)
         Untranslated("EnemyLook back", 0x8D64);
 }
 
-/* $8D6C, $8CA4, $8EBC, $8C72: a rod's beam, a player holding or rodding
-   it, a player it touches. Each one found stops: none in these frames. */
-static void EnemyHits(void)
+/* Goes to state s for t frames; the checks return it as "took the
+   frame". */
+static int EnemyState(uint16_t s, uint16_t t)
+{
+    wr16(CurrentTask + E_TIMER, t);
+    wr16(CurrentTask + E_STATE, s);
+    return 1;
+}
+
+/* |a - b| as the original's sub.w, bpl, neg.w leaves it, unsigned. */
+static uint16_t Dist(uint16_t a, uint16_t b)
+{
+    int16_t d = (int16_t)(a - b);
+    return (uint16_t)(d < 0 ? -d : d);
+}
+
+/* $8EF0: the first player record with P_HIT set whose P_X, P_Y are within
+   dx, dy of the object; 0 for none. */
+static uint32_t PlayerTouching(uint16_t dx, uint16_t dy)
+{
+    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
+        if (rd8(p + P_HIT) && Dist((uint16_t)ObjY(), rd16(p + P_Y)) < dy && Dist((uint16_t)ObjX(), rd16(p + P_X)) < dx)
+            return p;
+    return 0;
+}
+
+/* $8EBC: a player it touches dies; the enemy goes to state 6 with that
+   player, unless it's in state 4 or 5. Nonzero if it did. */
+static int EnemyTouch(void)
+{
+    uint32_t p = PlayerTouching(0xE, 0xC);
+    if (!p)
+        return 0;
+    wr8(p + P_DYING, 0xFF);
+    uint16_t s = rd16(CurrentTask + E_STATE);
+    if (s == 5 || s == 4)
+        return 0;
+    wr32(CurrentTask + OBJ_RECORD, p);
+    return EnemyState(6, 0x54);
+}
+
+/* $8D6C, $8CA4, $8EBC, $8C72: a rod's beam, a player holding it, a player
+   it touches, a player carrying it. Nonzero if one of them took the frame.
+   All but the touch stop: none in these frames. */
+static int EnemyHits(int touch)
 {
     for (uint32_t b = Beams; b <= Beams + 0x1A; b += 0x1A)
         if (rd8(b))
             Untranslated("EnemyHits beam", 0x8E2A);
-    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN) {
+    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
         if (rd8(p) && rd32(p + P_HOLD))
             Untranslated("EnemyHits held", 0x8DAE);
-        if (rd8(p + P_HIT))
-            Untranslated("EnemyHits touch", 0x8F0A);
+    if (touch && EnemyTouch())
+        return 1;
+    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
         if (rd8(p) && rd8(p + P_FLAG2))
             Untranslated("EnemyHits carried", 0x8DF0);
-    }
+    return 0;
 }
 
 /* $8C04, $8E70 */
@@ -118,28 +162,105 @@ static int EnemyFall(void)
     return 1;
 }
 
-/* $8FAE: counts E_WAIT down; what it checks once that's out stops. */
-static void EnemyWaitTick(void)
+/* p's x less the object's, from where it faces: negative (as unsigned,
+   large) behind it. */
+static uint16_t Ahead(uint32_t p)
 {
-    uint16_t t = rd16(CurrentTask + E_WAIT);
-    if (!t)
-        Untranslated("EnemyWaitTick out", 0x8FBC);
-    wr16(CurrentTask + E_WAIT, (uint16_t)(t - 1));
+    uint16_t d = (uint16_t)(rd16(p + P_X) - (uint16_t)ObjX());
+    return rd8(CurrentTask + OBJ_FLAGS) & 1 ? d : (uint16_t)-d;
 }
 
-/* $9192: below speed $18, counts E_CHARGE down; a speed-up once it's out
-   stops. */
-static void EnemyChargeTick(void)
+/* $90DE: hittable, above it, within $20 either side. */
+static int SeenAbove(uint32_t p)
 {
-    if (Kind() == 0xD)
-        Untranslated("EnemyChargeTick kind $D", 0x91FE);
-    if (rd16(CurrentTask + E_SPEED) >= 0x18)
-        return;
-    if (rd16(EnemiesLeft) == 1)
-        Untranslated("EnemyChargeTick last", 0x91B8);
-    wr16(CurrentTask + E_CHARGE, (uint16_t)(rd16(CurrentTask + E_CHARGE) - 1));
-    if (!rd16(CurrentTask + E_CHARGE))
-        Untranslated("EnemyChargeTick out", 0x91B0);
+    return rd8(p + P_HIT) && (int16_t)rd16(p + P_Y) < ObjY() && Dist(rd16(p + P_X), (uint16_t)ObjX()) <= 0x20;
+}
+
+/* $9104: hittable, level or below, $20..$40 ahead. */
+static int SeenAheadBelow(uint32_t p)
+{
+    uint16_t d = Ahead(p);
+    return rd8(p + P_HIT) && (int16_t)rd16(p + P_Y) >= ObjY() && d <= 0x40 && d >= 0x20;
+}
+
+/* $9136: hittable, level, within $40 ahead. */
+static int SeenLevel(uint32_t p) { return rd8(p + P_HIT) && rd16(p + P_Y) == (uint16_t)ObjY() && Ahead(p) <= 0x40; }
+
+/* $9160: no shot out, hittable, level, within $80 ahead. */
+static int SeenFar(uint32_t p) { return !rd32(Shot) && rd8(p + P_HIT) && rd16(p + P_Y) == (uint16_t)ObjY() && Ahead(p) <= 0x80; }
+
+/* $90D0: player 1, then player 2 (records in or not). */
+static int SeenBy(int (*seen)(uint32_t p)) { return seen(Player1) || seen(Player2); }
+
+/* $8FAE: counts E_WAIT down; once it's out, each kind looks for a player
+   its own way and goes to state 7 (an attack) on one. Nonzero if it did. */
+static int EnemyWaitTick(void)
+{
+    uint16_t t = rd16(CurrentTask + E_WAIT);
+    if (t) {
+        wr16(CurrentTask + E_WAIT, (uint16_t)(t - 1));
+        return 0;
+    }
+    switch (Kind()) {
+    case 0xA: return SeenBy(SeenAbove) && EnemyState(7, 0x32);
+    case 3: return SeenBy(SeenAheadBelow) && EnemyState(7, 0x32);
+    case 0xD:
+        if (!SeenBy(SeenFar))
+            return 0;
+        wr8(Shot, 0xFF);
+        return EnemyState(7, 0x96);
+    case 7:
+    case 0xE: return SeenBy(SeenLevel) && EnemyState(7, 0x64);
+    case 2: { /* $90A4 */
+        if (rd16(LevelIndex) < 2)
+            return 0;
+        wr16(CurrentTask + E_WAIT, 0x64);
+        int16_t n = (int16_t)(rd16(EnemiesLeft) + rd16(Vars + 0x15D6) - 6);
+        return n < 0 && EnemyState(7, 0x74);
+    }
+    case 8: { /* $904C: faces its player, then heads up or down to it */
+        wr16(CurrentTask + E_WAIT, 0x64);
+        wr32(CurrentTask + 0x12E, 0);
+        uint32_t p = rd32(CurrentTask + E_TARGET);
+        ObjFlags(0, 1);
+        if ((int16_t)rd16(p + P_X) > ObjX())
+            ObjFlags(1, 0);
+        int16_t py = (int16_t)rd16(p + P_Y);
+        if (py == ObjY())
+            return 0;
+        wr32(CurrentTask + 0x16C, py > ObjY() ? 0x1000 : (uint32_t)-0x1000);
+        return EnemyState(7, 0x64);
+    }
+    default: return 0;
+    }
+}
+
+/* $9192: below speed $18, counts E_CHARGE down (not for the last enemy);
+   once it's out, below speed $10, some kinds charge (state 8). Kind $D
+   instead turns to a shot near it. Nonzero if it did. */
+static int EnemyChargeTick(void)
+{
+    if (Kind() == 0xD) { /* $91FE */
+        uint32_t s = rd32(Shot);
+        if (!s || Dist((uint16_t)s, (uint16_t)ObjY()) >= 0xC || Dist((uint16_t)(s >> 16), (uint16_t)ObjX()) >= 0xC)
+            return 0;
+        ObjFlags(0, 1);
+        if ((int16_t)rd16(Vars + 0x18A2) >= 0)
+            ObjFlags(1, 0);
+        return EnemyState(8, 0x64);
+    }
+    uint16_t speed = rd16(CurrentTask + E_SPEED);
+    if (speed >= 0x18)
+        return 0;
+    if (rd16(EnemiesLeft) != 1) {
+        wr16(CurrentTask + E_CHARGE, (uint16_t)(rd16(CurrentTask + E_CHARGE) - 1));
+        if (rd16(CurrentTask + E_CHARGE) || speed >= 0x10)
+            return 0;
+    }
+    switch (Kind()) {
+    case 4: case 6: case 0xC: case 0xB: case 9: case 0xE: case 3: case 0xA: return EnemyState(8, 0x64);
+    default: return 0;
+    }
 }
 
 /* $93D4 (left), $9398 (right): along the floor, unless at the edge or the
@@ -158,13 +279,25 @@ int EnemyGoAlong(int right)
     return 1;
 }
 
-/* $934C (up, pc $935E), $9372 (down, pc $9384): onto a ladder, which
-   stops. */
-static int EnemyGoLadder(int16_t dy, uint32_t pc)
+/* $934C (up), $9372 (down): onto a ladder there, state 1 up or 2 down.
+   Kind 8 doesn't climb. */
+static int EnemyGoLadder(int down)
 {
-    if (Kind() != 8 && LadderNear(0, dy))
-        Untranslated("EnemyGoLadder", pc);
-    return 0;
+    if (Kind() == 8 || !LadderNear(0, down ? 0x10 : 0xF))
+        return 0;
+    wr8(CurrentTask + E_DIR, down ? 3 : 1);
+    return EnemyState(down ? 2 : 1, 4);
+}
+
+/* $933A: dir 0 left, 1 up, 2 right, 3 down. */
+static int EnemyGo(uint16_t dir)
+{
+    switch (dir & 3) {
+    case 0: return EnemyGoAlong(0);
+    case 1: return EnemyGoLadder(0);
+    case 2: return EnemyGoAlong(1);
+    default: return EnemyGoLadder(1);
+    }
 }
 
 /* $9324: dir, unless blocked or back the way it came. */
@@ -173,35 +306,58 @@ static int EnemyTry(uint16_t dir)
     dir &= 3;
     if (dir == rd8(CurrentTask + E_BLOCKED) || dir == (rd8(CurrentTask + E_DIR) ^ 2))
         return 0;
-    switch (dir) {
-    case 0: return EnemyGoAlong(0);
-    case 1: return EnemyGoLadder(0xF, 0x935E);
-    case 2: return EnemyGoAlong(1);
-    default: return EnemyGoLadder(0x10, 0x9384);
-    }
+    return EnemyGo(dir);
 }
 
-/* $9292: the four ways round from the one after trail. */
+/* $9292: the four ways round from the one after trail, then back. Kinds 3
+   and $B won't step off a floor's end; $F, 9 and $C won't climb away from
+   their player. */
 static void EnemyChooseDir(uint8_t trail)
 {
     wr8(CurrentTask + E_BLOCKED, 0xFF);
     uint8_t k = Kind();
-    if (k == 3 || k == 0xB)
-        Untranslated("EnemyChooseDir kind 3/$B", 0x92A8);
-    if (k == 0xF || k == 9 || k == 0xC)
-        Untranslated("EnemyChooseDir kind $F/9/$C", 0x92DC);
+    if (k == 3 || k == 0xB) {
+        if (!FloorNear(0x10, 0x10))
+            wr8(CurrentTask + E_BLOCKED, 2);
+        if (!FloorNear(-0x10, 0x10))
+            wr8(CurrentTask + E_BLOCKED, 0);
+    }
+    if (k == 0xF || k == 9 || k == 0xC) {
+        int16_t py = (int16_t)rd16(rd32(CurrentTask + E_TARGET) + P_Y);
+        if (py != ObjY())
+            wr8(CurrentTask + E_BLOCKED, py > ObjY() ? 1 : 3);
+    }
     for (uint16_t i = 1; i <= 4; i++)
         if (EnemyTry((uint16_t)(trail + i)))
             return;
-    Untranslated("EnemyChooseDir back", 0x9316);
+    EnemyGo(rd8(CurrentTask + E_DIR) ^ 2u);
 }
 
-/* $94FA: player 1's position, raised or lowered for kinds 3 and $A. */
+/* $94FA: player 1's y, $30 higher for kind 3, $30 lower for kind $A. */
 static int16_t EnemyTargetY(void)
 {
-    if (Kind() == 3 || Kind() == 0xA)
-        Untranslated("EnemyTargetY kind", 0x950E);
-    return (int16_t)rd16(Player1 + P_Y);
+    int16_t y = (int16_t)rd16(Player1 + P_Y);
+    if (Kind() == 3)
+        y = (int16_t)(y - 0x30);
+    if (Kind() == 0xA)
+        y = (int16_t)(y + 0x30);
+    return y;
+}
+
+/* $940A: level with its player: kinds 7, 9, $F and 5 go along to it, the
+   rest try towards it. Nonzero if it went. Kind $14, the frozen look, goes
+   away from it; freezes stop before that. */
+static int EnemyLevelWith(void)
+{
+    uint32_t p = rd32(CurrentTask + E_TARGET);
+    if (rd16(p + P_Y) != (uint16_t)ObjY())
+        return 0;
+    int16_t px = (int16_t)rd16(p + P_X), x = ObjX();
+    switch (Kind()) {
+    case 7: case 9: case 0xF: case 5: return EnemyGoAlong(px > x);
+    case 0x14: Untranslated("EnemyLevelWith frozen", 0x944C); return 0;
+    default: return EnemyTry(px <= x ? 0 : 2);
+    }
 }
 
 /* $9236: every 4 frames at a cell centre on a floor, a new way from the
@@ -212,10 +368,15 @@ static void EnemyTurn(void)
     wr16(CurrentTask + E_TIMER, (uint16_t)t);
     if (t >= 0 || ObjY() & 0xF || !FloorNear(0, 0x10) || (ObjX() + 8) & 0xE)
         return;
-    if (EnemyTargetY() < ObjY()) /* $9468 */
-        Untranslated("EnemyTurn towards", 0x9472);
-    if (rd16(rd32(CurrentTask + E_TARGET) + P_Y) == (uint16_t)ObjY()) /* $940A */
-        Untranslated("EnemyTurn level with", 0x9418);
+    if (EnemyTargetY() < ObjY() && (rd8(Lifts) || rd8(Lifts + 6))) /* $9468: a lift up to it */
+        Untranslated("EnemyTurn lift", 0x9476);
+    if (EnemyLevelWith()) {
+        /* $928C stores the direction through a0, meant to be the trail
+           cell; here it's still FloorNear's FloorMap, so row 0's high byte
+           takes it. */
+        wr8(FloorMap, rd8(CurrentTask + E_DIR));
+        return;
+    }
     uint32_t cell = Trails + sext16((uint16_t)(((ObjX() + 8) >> 4) + ((ObjY() + 8) & 0xF0)));
     EnemyChooseDir(rd8(cell));
     wr8(cell, rd8(CurrentTask + E_DIR));
@@ -225,17 +386,20 @@ static void EnemyTurn(void)
 static void EnemyWalk(void)
 {
     EnemyLook();
-    EnemyHits();
+    if (EnemyHits(1))
+        return;
     EnemyLifts();
-    if (EnemyFall()) { /* $8464 */
-        if (Kind() == 8)
-            Untranslated("EnemyWalk fall kind 8", 0x8478);
-        ObjectAnimStop();
-        wr8(CurrentTask + OBJ_FRAME + 1, 0xE);
+    if (EnemyFall()) { /* $8464: the falling frame; kind 8 flaps ($8478) */
+        if (Kind() != 8) {
+            ObjectAnimStop();
+            wr8(CurrentTask + OBJ_FRAME + 1, 0xE);
+        } else if (rd32(CurrentTask + OBJ_ANIM_START) != 0x84C0) {
+            ObjectAnim(0x84C0, 2);
+        }
         return;
     }
-    EnemyWaitTick();
-    EnemyChargeTick();
+    if (EnemyWaitTick() || EnemyChargeTick())
+        return;
     int32_t dx = (int32_t)((uint32_t)rd16(CurrentTask + E_SPEED) << 16) >> 4;
     if (!(rd8(CurrentTask + OBJ_FLAGS) & 1))
         dx = -dx;
@@ -245,13 +409,59 @@ static void EnemyWalk(void)
     EnemyTurn();
 }
 
-/* $8398 */
-static void EnemyThink(void)
+/* $84C8 (up), $8542 (down): states 1 and 2, along a ladder at E_SPEED,
+   flipped every 4 pixels; off its end, back to walking, facing at
+   random ($94E4). */
+static void EnemyClimb(int down)
 {
-    uint16_t s = rd16(CurrentTask + E_STATE);
-    if (s)
-        Untranslated("EnemyThink state", 0x83A4);
-    EnemyWalk();
+    EnemyLook();
+    if (EnemyHits(1))
+        return;
+    wr8(CurrentTask + OBJ_ON_LIFT, 0);
+    if (Kind() == 8 || !LadderNear(0, down ? 0x10 : 0xF)) {
+        ObjFlags(0, 1);
+        if (RandomNext() & 0x80)
+            ObjFlags(1, 0);
+        EnemyState(0, 4);
+        return;
+    }
+    uint32_t dy = (uint32_t)rd16(CurrentTask + E_SPEED) << 16 >> 4;
+    wr32(CurrentTask + OBJ_Y, rd32(CurrentTask + OBJ_Y) + (down ? dy : (uint32_t)-dy));
+    ObjectAnimStop();
+    wr8(CurrentTask + OBJ_FRAME + 1, 0xA);
+    ObjFlags(0, 1);
+    if ((ObjY() + 2) & 4)
+        ObjFlags(1, 0);
+    EnemyTurn();
+}
+
+/* $875A: state 6, after touching a player: stands with $879E's frames
+   until E_TIMER runs out, then walks. */
+static void EnemyGloat(void)
+{
+    EnemyLook();
+    if (EnemyHits(0))
+        return;
+    EnemyLifts();
+    EnemyFall();
+    uint16_t t = rd16(CurrentTask + E_TIMER);
+    wr16(CurrentTask + E_TIMER, (uint16_t)(t - 1));
+    if (!t)
+        EnemyState(0, 4);
+    else if (rd32(CurrentTask + OBJ_ANIM_START) != 0x879E)
+        ObjectAnim(0x879E, 7);
+}
+
+/* $8398 */
+void EnemyThink(void)
+{
+    switch (rd16(CurrentTask + E_STATE)) {
+    case 0: EnemyWalk(); break;
+    case 1: EnemyClimb(0); break;
+    case 2: EnemyClimb(1); break;
+    case 6: EnemyGloat(); break;
+    default: Untranslated("EnemyThink state", 0x83A4);
+    }
 }
 
 /* $82BE: an enemy, by type; until InGame they all wait. */

@@ -103,6 +103,7 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define FadeTint (Vars + 0x3506u)          /* towards white, 0..$100 */
 #define FadeDark (Vars + 0x3508u)          /* towards black, 0..$100 */
 #define PaletteCurrent (Vars + 0x350Au)
+#define Shot (Vars + 0x189Eu)             /* long: x, y words of kind $D's shot, 0 none; +4 its direction */
 #define Lifts (Vars + 0x1876u)            /* two, 6 apart: +0 in use, +2 x, +4 y */
 #define LevelOver (Vars + 0x3521u)
 #define GameQuit (Vars + 0x3522u)          /* set by QuitGame */
@@ -120,8 +121,8 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define P_OUT 0x3           /* no lives drawn */
 #define P_BANK 0x4          /* its sprite bank */
 #define P_DEAD 0x5          /* set by its object as a life ends */
-#define P_HIT 0x6           /* enemies check it ($8EF0) */
-#define P_DYING 0x7
+#define P_HIT 0x6           /* set once it's done blinking in: enemies can touch it ($8EF0) */
+#define P_DYING 0x7         /* set by the enemy that touched it */
 #define P_BUSY 0x8          /* a ladder or rod move under way */
 #define P_LADDER_FRAME 0x9  /* the frame its ladders show */
 #define P_EXTRA 0xA         /* EXTRA letters, bit 0 = E */
