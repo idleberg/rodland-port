@@ -5,12 +5,13 @@
 
 #include "parity.h"
 
-/* Seeds the core from <refdir>/chip_0.bin, then steps log's frames, calling
+/* Seeds the core from <refdir>/chip_<from>.bin, then steps log's frames from
+   there (input_seek skips the loads and syncs before it), calling
    parity_frame before each step (and for frames a DiskIo ran inside one).
    Stops at the first difference or core stop. The core's ADF must already
    be loaded. Also fails when slow_first.bin and slow_last.bin in refdir
    differ. Prints the report and coverage line to out. Returns PARITY_*. */
-int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FILE *out);
+int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Symbols *syms, FILE *out);
 
 /* The boot-path check: CoreBoot from cleared RAM, then compares all of chip
    RAM with <refdir>/chip_0.bin minus the boot residue. Returns PARITY_*.

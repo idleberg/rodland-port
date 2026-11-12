@@ -1,5 +1,6 @@
-/* oracle <log> <refdir> <last frame> [<pcs out> [<ref out>]]: runs the
-   original game on Musashi from <refdir>/chip_0.bin under the port's frame model, to frame
+/* oracle [--from <frame>] <log> <refdir> <last frame> [<pcs out> [<ref out>]]:
+   runs the original game on Musashi from <refdir>/chip_<frame>.bin (hex,
+   default 0, as parity's --from) under the port's frame model, to frame
    <last frame> (hex), and compares it with every chip_<frame>.bin on the way
    like parity does. It answers two questions before translating: what the
    original executes in those frames (<pcs out>: one executed address a line,
@@ -307,8 +308,13 @@ static void read_file(const char *path, uint8_t *to, size_t len)
 
 int main(int argc, char **argv)
 {
-    if (argc < 4 || argc > 6) {
-        fputs("usage: oracle <log> <refdir> <last frame> [<pcs out> [<ref out>]]\n", stderr);
+    uint32_t from = 0;
+    if (argc > 2 && strcmp(argv[1], "--from") == 0)
+        from = (uint32_t)strtoul(argv[2], NULL, 16), argc -= 2, argv += 2;
+    /* <ref out>'s trace has to start at frame 0 */
+    if (argc < 4 || argc > 6 || (argc == 6 && from)) {
+        fputs("usage: oracle [--from <frame>] <log> <refdir> <last frame> [<pcs out> [<ref out>]]\n"
+              "  (no <ref out> with --from)\n", stderr);
         return 2;
     }
     char err[REFLOG_ERR_LEN], path[600];
@@ -326,9 +332,11 @@ int main(int argc, char **argv)
     }
     fclose(f);
     read_file(getenv("ADF") ? getenv("ADF") : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf", Adf, ADF_LEN);
-    trace_chip_path(argv[2], 0, path, sizeof path);
+    trace_chip_path(argv[2], from, path, sizeof path);
     read_file(path, Mem, MEM);
     Src = (InputSource){.log = &log};
+    input_seek(&Src, from);
+    Frame = from;
     uint32_t last = (uint32_t)strtoul(argv[3], NULL, 16), differ = 0;
     RefDir = argv[2];
     if (argc == 6) {
@@ -346,14 +354,14 @@ int main(int argc, char **argv)
     m68k_init();
     m68k_set_cpu_type(M68K_CPU_TYPE_68000);
     m68k_pulse_reset();
-    /* chip_0 is taken at VblHandler entry with every main task parked at a
+    /* the start dump is taken at VblHandler entry with every main task parked at a
        yield (or with the stale sp a mid-draw TaskHud leaves), so the main
        loop starts afresh, in supervisor mode on MainInit's stack. */
     m68k_set_reg(M68K_REG_SR, 0x2000);
     m68k_set_reg(M68K_REG_A7, SUPER_SP_TOP);
     m68k_set_reg(M68K_REG_A6, 0x1F488); /* Vars */
     m68k_set_reg(M68K_REG_PC, MAIN_LOOP);
-    Boundary = 1; /* chip_0 itself */
+    Boundary = 1; /* the start dump itself */
     while (Frame <= last) {
         keys();
         differ += compare(argv[2], &syms) != 0;

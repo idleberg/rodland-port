@@ -69,16 +69,18 @@ static void make_run(uint32_t plant)
 /* Runs parity, returning its status; the report lands in Report. */
 static char Report[4096];
 
-static int run(void)
+static int run_from(uint32_t from)
 {
     FILE *out = tmpfile();
     assert(out);
-    int rc = parity_run(&Log, Dir, &Syms, out);
+    int rc = parity_run(&Log, Dir, from, &Syms, out);
     rewind(out);
     Report[fread(Report, 1, sizeof Report - 1, out)] = '\0';
     fclose(out);
     return rc;
 }
+
+static int run(void) { return run_from(0); }
 
 static void expect_text(const char *want)
 {
@@ -163,6 +165,24 @@ static void test_slow_ram_must_not_change(void)
     remove_in("slow_last.bin");
 }
 
+/* A run whose frame 0 caught the main list mid-routine starts from a later
+   settled frame's dump instead. */
+static void test_starts_from_a_later_dump(void)
+{
+    static uint8_t chip1[CHIP_LEN];
+    make_run(0);
+    memcpy(chip1, Chip0, CHIP_LEN);
+    chip1[TickCount + 3] = 1;
+    chip1[JoyPort1 + 1] = 0x01, chip1[JoyPort0 + 1] = 0x02;
+    remove_in("chip_0.bin"); /* never read */
+    assert(run_from(1) == PARITY_ERROR);
+    expect_text("chip_1.bin");
+    write_file("chip_1.bin", chip1, CHIP_LEN);
+    assert(run_from(1) == PARITY_OK);
+    expect_text("coverage: 2/3 frames compared");
+    remove_in("chip_1.bin");
+}
+
 static void test_missing_dump_is_harness_error(void)
 {
     make_run(0);
@@ -188,6 +208,7 @@ int main(int argc, char **argv)
     test_untranslated_task_stops();
     test_track_buffer_is_masked();
     test_slow_ram_must_not_change();
+    test_starts_from_a_later_dump();
     test_missing_dump_is_harness_error();
     symbols_free(&Syms);
     puts("ok");

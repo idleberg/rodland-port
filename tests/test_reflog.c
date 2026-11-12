@@ -108,6 +108,32 @@ static void test_sync_lines(void)
     inputlog_free(&log);
 }
 
+/* A run started from frame 2's dump: what the main list did before it is in
+   the dump, so only the loads and syncs from frame 2 on are left to meet. */
+static void test_seek_skips_earlier_loads_and_syncs(void)
+{
+    const char *src = HEADER
+        "F 0 00 00 0\n"
+        "S 0 BC68\n"
+        "L 0 1\n"
+        "F 1 00 00 0\n"
+        "S 1 BC68\n"
+        "F 2 00 00 0\n"
+        "S 2 BC68\n"
+        "L 2 3\n";
+    InputLog log;
+    char err[REFLOG_ERR_LEN];
+    assert(read_text(src, &log, err) == 0);
+    InputSource in = {.log = &log};
+    input_seek(&in, 2);
+    assert(in.next_sync == 2 && in.next_load == 1);
+    assert(input_sync_vbls(&in, 2, 0xBC68) == 0);
+    assert(input_load_vbls(&in, 2, 0, 1) == 3);
+    input_seek(&in, 0);
+    assert(in.next_sync == 0 && in.next_load == 0);
+    inputlog_free(&log);
+}
+
 static void test_load_sector_and_count(void)
 {
     const char *src = HEADER
@@ -307,6 +333,7 @@ int main(int argc, char **argv)
     test_settled_rule();
     test_log_round_trip();
     test_sync_lines();
+    test_seek_skips_earlier_loads_and_syncs();
     test_load_sector_and_count();
     test_malformed_lines_name_the_line();
     test_frame_gap_fails();

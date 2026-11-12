@@ -85,6 +85,9 @@ typedef struct {
     uint32_t next_sync;
 } InputSource;
 
+/* Points the cursors at the first load and sync logged in frame or later,
+   for a run started from frame's dump (the ones before it are in the dump). */
+void input_seek(InputSource *src, uint32_t frame);
 /* NULL past the end of the log. */
 const InputFrame *input_frame(const InputSource *src, uint32_t frame);
 /* The VBLs a DiskIo call entered in frame has to run before it returns: up

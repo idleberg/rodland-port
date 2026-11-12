@@ -1,6 +1,6 @@
 # 01: Start every master run without a floppy overlay
 
-Status: ready-for-agent
+Status: resolved
 
 Spec: [Widen parity to a whole one-player game](../spec.md).
 
@@ -12,10 +12,10 @@ Spec: [Widen parity to a whole one-player game](../spec.md).
 
 **Blocked by:** None (can start immediately).
 
-- [ ] `mise run record <run>` deletes the overlay and starts recording.
-- [ ] The capture driver deletes the overlay before starting FS-UAE, and its tests cover that.
-- [ ] master1 is re-captured with no overlay, and any difference from the fixture is explained under `## Answer`.
-- [ ] `mise run test` passes, `parity_master1` included.
+- [x] `mise run record <run>` deletes the overlay and starts recording.
+- [x] The capture driver deletes the overlay before starting FS-UAE, and its tests cover that.
+- [x] master1 is re-captured with no overlay, and any difference from the fixture is explained under `## Answer`.
+- [x] `mise run test` passes, `parity_master1` included.
 
 ## Answer
 
@@ -27,6 +27,6 @@ Re-captured as `work/ref/master1nov/` (`mise run capture work/rec/master1.rec ma
 - **The oracle matches the clean capture**: `oracle work/ref/master1nov/input.log work/ref/master1nov 6A9` finds 0 bytes different at every tier 2 dump.
 - **The port doesn't.** `parity work/ref/master1nov/input.log work/ref/master1nov` stops at frame `$24C` (tier 1, last good tier 2 `$241`): `FreeListChip+$419` is `CA` where the capture has `D0`, and `FreeListChip+$5C2` is `00 00` where it has `38 11`. 32 of 1706 frames compared. So the overlay hid a translation bug: the overlay run's timing never reached it.
 
-Not refreshed yet: `tests/fixtures/master1.log` still holds the overlay capture, so `parity_master1` still passes against `work/ref/master1/`.
+Not refreshed yet: `tests/fixtures/master1.log` still holds the overlay capture, so `parity_master1` still passes against `work/ref/master1/`. Passing parity on the clean capture and refreshing the fixture moved to [ticket 06](06-master1-without-overlay.md).
 
 ## Comments

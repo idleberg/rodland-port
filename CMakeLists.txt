@@ -97,6 +97,10 @@ target_link_libraries(parity PRIVATE rodland_runner)
 add_test(NAME parity_master1 COMMAND parity tests/fixtures/master1.log work/ref/master1
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# The attract demos, no input (widen-parity ticket 02), skipped without its data.
+add_test(NAME parity_demo1 COMMAND parity tests/fixtures/demo1.log work/ref/demo1
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(parity_demo1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path isn't translated: it stops at Start.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_boot PROPERTIES PASS_REGULAR_EXPRESSION "untranslated: Start at \\$3A6E"

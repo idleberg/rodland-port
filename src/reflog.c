@@ -200,6 +200,15 @@ int inputlog_check_adf(const InputLog *log, const uint8_t *adf, size_t len, char
     return fail(err, "ADF SHA-256 is %s, the log was recorded on %s", got, log->adf_sha256);
 }
 
+void input_seek(InputSource *src, uint32_t frame)
+{
+    src->next_load = src->next_sync = 0;
+    while (src->next_load < src->log->nloads && src->log->loads[src->next_load].frame < frame)
+        src->next_load++;
+    while (src->next_sync < src->log->nsyncs && src->log->syncs[src->next_sync].frame < frame)
+        src->next_sync++;
+}
+
 const InputFrame *input_frame(const InputSource *src, uint32_t frame)
 {
     return frame < src->log->nframes ? &src->log->frames[frame] : NULL;

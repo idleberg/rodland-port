@@ -26,10 +26,10 @@ static void TrackAlloc(uint32_t addr, uint32_t size)
     }
 }
 
-static int read_chip0(const char *refdir, uint8_t chip[CHIP_LEN], FILE *out)
+static int read_chip(const char *refdir, uint32_t frame, uint8_t chip[CHIP_LEN], FILE *out)
 {
     char path[600];
-    trace_chip_path(refdir, 0, path, sizeof path);
+    trace_chip_path(refdir, frame, path, sizeof path);
     FILE *f = fopen(path, "rb");
     size_t got = f ? fread(chip, 1, CHIP_LEN, f) : 0;
     if (f)
@@ -63,7 +63,7 @@ static int slow_ram_same(const char *refdir)
     return same;
 }
 
-int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FILE *out)
+int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Symbols *syms, FILE *out)
 {
     static uint8_t chip[CHIP_LEN];
     char err[REFLOG_ERR_LEN];
@@ -77,7 +77,7 @@ int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FIL
         trace_close(&trace);
         return PARITY_ERROR;
     }
-    if (read_chip0(refdir, chip, out)) {
+    if (read_chip(refdir, from, chip, out)) {
         trace_close(&trace);
         return PARITY_ERROR;
     }
@@ -87,16 +87,17 @@ int parity_run(const InputLog *log, const char *refdir, const Symbols *syms, FIL
     p.trace = &trace, p.syms = syms, p.out = out, p.residue = &Res;
     memset(&Res, 0, sizeof Res);
     InputSource src = {.log = log};
+    input_seek(&src, from);
     CoreSeedRam(chip);
     CoreAttachInput(&src);
-    Frame = 0;
+    Frame = from;
     Track = 0;
     AllocHook = TrackAlloc;
     DiskReadHook = TrackRead;
     TaskExitHook = TaskEnded;
 
     int status = PARITY_OK;
-    for (uint32_t next = 0;;) {
+    for (uint32_t next = from;;) {
         for (; status == PARITY_OK && next <= Frame && next < log->nframes; next++) {
             if (rd32(DiskTrackBuf))
                 Track = rd32(DiskTrackBuf);
@@ -134,7 +135,7 @@ int parity_boot(const char *refdir, const Symbols *syms, FILE *out)
     memset(ram, 0, RAM_SIZE);
     CoreSeedRam(NULL);
     CoreBoot(); /* ponytail: an untranslated stop here exits 1 from CoreStop, see sched.c */
-    if (read_chip0(refdir, chip, out))
+    if (read_chip(refdir, 0, chip, out))
         return PARITY_ERROR;
     memset(mask, 0, sizeof mask);
     memset(mask + RESIDUE_LO, 1, RESIDUE_HI - RESIDUE_LO);
