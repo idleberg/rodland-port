@@ -15,9 +15,9 @@ Spec: [Widen parity to a whole one-player game](../spec.md).
 **Blocked by:** 01 (Start every master run without a floppy overlay).
 
 - [x] `demo1` is recorded and captured without an overlay, and its anchors are recorded here.
-- [x] Its fixture log and `parity_demo1` ctest are in (the log is refreshed once more after the re-capture with the new sync points).
-- [ ] `parity_demo1` passes the whole run.
-- [ ] `mise run test` passes, every parity ctest included.
+- [x] Its fixture log and `parity_demo1` ctest are in, the log refreshed from the re-capture with the nine sync points.
+- [x] `parity_demo1` passes the whole run.
+- [ ] `mise run test` passes, every parity ctest included. Blocked: `parity_master1`'s fixture predates the new sync points, and the clean re-capture (`master1nov`) still stops at `$24C` (ticket 06).
 
 ## Comments
 
@@ -36,7 +36,7 @@ Measured from `work/ref/demo1` (`mise run capture work/rec/demo1.rec demo1 8231`
 
 ### Sync points
 
-The run needs three more (ADR 0009), nine in all: `$44EA` (`Attract`'s `clr.w SongRequest`: the song request lands inside a load's busy frames), `$CA74` (the high-score table, after its glyphs, before the reveal task) and `$BC46` (`FadeOut`'s `bsr WaitFrame` after each `PaletteRefresh`, as `$BC68` is for `FadeIn`). Until the re-capture they were checked with hand-placed `S` lines: parity passes all of demo1 (4146/7332 frames), the oracle matches every dump but the freed-stack byte ADR 0011 masks, and the old master1 capture still passes.
+The run needs three more (ADR 0009), nine in all: `$44EA` (`Attract`'s `clr.w SongRequest`: the song request lands inside a load's busy frames), `$CA74` (the high-score table, after its glyphs, before the reveal task) and `$BC46` (`FadeOut`'s `bsr WaitFrame` after each `PaletteRefresh`, as `$BC68` is for `FadeIn`). Hand-placed `S` lines checked them first, and the re-capture (2026-11-13) logged the same `S` lines at the same frames: parity passes all of demo1 (4146/7332 frames), the oracle matches every dump but the freed-stack byte ADR 0011 masks, and the old master1 capture still passes.
 
 ### Comments
 
