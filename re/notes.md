@@ -201,12 +201,12 @@ Checked with `tools/oracle.c` (`mise run oracle`), a Musashi run of the original
 |---|---|---|
 | `$4684` | `PictureScreen`, `bsr FadeOut` | `Unpack` after `PictureLoad`: `$23D`, where `busy` would wait to `$241`, since `TaskHud` keeps the fade's frames unsettled |
 | `$BA5A` | `PictureBlit`, `bra BlitQueueAdd` | the four plane blits, which spin on `BBUSY` (master1's PC at `$288` is in the helper at `$BA5E`), and `then()`, the title text (`$1CA`) |
-| `$D542` | `PictureShow`, `bsr PictureShowText` | the page set-up before the text, whose 4-tick character cadence otherwise runs one character ahead |
+| `$D4FC` | `PictureShow`, `bsr ScreenClear`, each page | `TextToLists` before the first page, so the page's clear blit is still queued at the next vsync (master1 without the overlay, `$24C`); it also lands the page set-up before the text, whose 4-tick character cadence otherwise runs one character ahead. It replaced `$D542` (`bsr PictureShowText`), which it makes redundant: master1 and demo1 pass without it |
 | `$4E18` | `LoadingScreen`, spawning `TaskLoading` | "Loading" printed (`$2AD`); the figure's animation phase depends on it |
 | `$48F4` | `LevelPlay`, `bsr FadeOut` | `MapDraw` (`$453`..`$455`) and the level setup |
 | `$BC68` | `FadeIn`, `bsr WaitFrame` | `PaletteRefresh`, once a step: one of level 1's steps takes 2 frames (`$462`..`$464`) |
 
-Candidates that turned out not to be needed: `$D302` (`$BA5A` already lands the title's clear in `$1CA`), `$4896` and the `BankMirror` calls, `$4904`, and the `$D4FC`/`$D54A`/`$D55A` page points. With these the oracle matches master1's tier 1 at every settled frame through `$46E`, and its dumps up to `$28A`. At `$452` and `$458` what's left is MFM in the two freed track buffers (`$3FF88`, live `$1F5`..`$214`, and `$550D0`, `$2AE`..`$44A`): a block allocated over one leaves bytes unwritten, so the original's MFM shows through where the port has zeros. The residue mask (ADR 0010) covers them, and the oracle compares clean through `$46E`.
+Candidates that turned out not to be needed: `$D302` (`$BA5A` already lands the title's clear in `$1CA`), `$4896` and the `BankMirror` calls, `$4904`, and the `$D54A`/`$D55A` page points. With these the oracle matches master1's tier 1 at every settled frame through `$46E`, and its dumps up to `$28A`. At `$452` and `$458` what's left is MFM in the two freed track buffers (`$3FF88`, live `$1F5`..`$214`, and `$550D0`, `$2AE`..`$44A`): a block allocated over one leaves bytes unwritten, so the original's MFM shows through where the port has zeros. The residue mask (ADR 0010) covers them, and the oracle compares clean through `$46E`.
 
 Capture breakpoints: with all ten first candidates (fourteen breakpoints with capture's own) FS-UAE's replay left master1 at frame 2; each set of five or six tried replayed exactly. Keep the set small.
 

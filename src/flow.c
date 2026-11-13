@@ -65,9 +65,9 @@ void HiScoreInit(void)
 
 #define TableShown (Vars + 0x34D0)    /* set when the table's reveal is done */
 #define EntryRunning (Vars + 0x34D1)  /* a name entry is open (ticket 04) */
-#define WalkDX 0x16C                  /* a walker's step, 16.16 */
-#define WalkTarget 0x170              /* where it stops on the second pass */
-#define WalkDelay 0x172               /* frames between its passes */
+#define WALK_DX 0x16C                 /* a walker's step, 16.16 */
+#define WALK_TARGET 0x170             /* where it stops on the second pass */
+#define WALK_DELAY 0x172              /* frames between its passes */
 
 /* $CB50: one line: rank (Top for 1), score, name, level. */
 static void HiScoreLine(uint32_t rank, uint32_t e)
@@ -139,7 +139,7 @@ static void HiScoreTable(void)
 }
 
 /* $CE02: walks across the screen at its first height, then again at the
-   top until near WalkTarget, then its last animation until the epoch
+   top until near WALK_TARGET, then its last animation until the epoch
    moves on. */
 static void Walk(void)
 {
@@ -147,19 +147,19 @@ static void Walk(void)
     ObjectAnim(0xCE92, 6);
     uint16_t x0 = rd16(me + OBJ_X);
     do
-        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + WalkDX));
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + WALK_DX));
     while (!ObjectStep() && (int16_t)rd16(me + OBJ_X) >= -0x10 && (int16_t)rd16(me + OBJ_X) < 0x110);
     wr16(me + OBJ_X, x0);
     wr16(me + OBJ_Y, 0x1C);
-    if (rd16(me + WalkDelay))
-        YieldN(rd16(me + WalkDelay));
+    if (rd16(me + WALK_DELAY))
+        YieldN(rd16(me + WALK_DELAY));
     for (;;) {
-        int16_t d = (int16_t)(rd16(me + OBJ_X) - rd16(me + WalkTarget));
+        int16_t d = (int16_t)(rd16(me + OBJ_X) - rd16(me + WALK_TARGET));
         if (d < 0)
             d = (int16_t)-d;
         if (d - 1 <= 0)
             break;
-        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + WalkDX));
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + WALK_DX));
         if (ObjectStep())
             break;
     }
@@ -175,9 +175,9 @@ static void WalkSet(uint16_t x, uint16_t y, uint16_t target, uint32_t dx, uint16
     uint32_t me = CurrentTask;
     wr16(me + OBJ_X, x);
     wr16(me + OBJ_Y, y);
-    wr16(me + WalkTarget, target);
-    wr32(me + WalkDX, dx);
-    wr16(me + WalkDelay, delay);
+    wr16(me + WALK_TARGET, target);
+    wr32(me + WALK_DX, dx);
+    wr16(me + WALK_DELAY, delay);
     wr8(me + OBJ_FRAME, bank);
 }
 
@@ -313,6 +313,7 @@ static void PictureShow(void)
         wr8(FireReleased, rd8(entry + 6));
         if (rd8(AbortOnFire) ? FireEdge() : AttractAbortCheck())
             break;
+        SyncPoint(0xD4FC);
         ScreenClear();
         PaletteSet(rd32(rd32(entry + 0xC) + sext16((uint16_t)(page << 2))));
         CopperWrite(0xDBBC);
@@ -322,7 +323,6 @@ static void PictureShow(void)
             PictureShowImage();
             wr32(PictureStrip, rd32(PictureStrip) + 0x2400);
         }
-        SyncPoint(0xD542);
         PictureShowText(page, rd32(entry + 8));
         if (!rd8(AttractAbort))
             WaitTicksAbortable(50); /* $49F0 */

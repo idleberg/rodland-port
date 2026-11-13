@@ -233,13 +233,13 @@ long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t
 const uint32_t SyncPoints[] = {
     0x4684, /* PictureScreen: bsr FadeOut, after PictureLoad's Unpack */
     0xBA5A, /* PictureBlit: bra BlitQueueAdd, after the plane blits and then() */
-    0xD542, /* PictureShow: bsr PictureShowText, after the page's image */
     0x4E18, /* LoadingScreen: spawning TaskLoading, after "Loading" is printed */
     0x48F4, /* LevelPlay: bsr FadeOut, after MapDraw and the level setup */
     0xBC68, /* FadeIn: bsr WaitFrame, after each step's PaletteRefresh */
     0x44EA, /* Attract: clr.w SongRequest, after HiScoreInit or the last demo */
     0xCA74, /* the high-score table: sf $34D0(a6), after its glyphs, before the reveal task */
     0xBC46, /* FadeOut: bsr WaitFrame, after each step's PaletteRefresh */
+    0xD4FC, /* PictureShow: bsr ScreenClear, each page, after TextToLists on the first */
 };
 const int NSyncPoints = (int)(sizeof SyncPoints / sizeof *SyncPoints);
 

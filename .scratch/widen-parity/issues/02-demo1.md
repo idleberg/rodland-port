@@ -1,6 +1,6 @@
 # 02: Parity covers the attract demos (`demo1`)
 
-Status: ready-for-agent
+Status: done
 
 Spec: [Widen parity to a whole one-player game](../spec.md).
 
@@ -17,7 +17,7 @@ Spec: [Widen parity to a whole one-player game](../spec.md).
 - [x] `demo1` is recorded and captured without an overlay, and its anchors are recorded here.
 - [x] Its fixture log and `parity_demo1` ctest are in, the log refreshed from the re-capture with the nine sync points.
 - [x] `parity_demo1` passes the whole run.
-- [ ] `mise run test` passes, every parity ctest included. Blocked: `parity_master1`'s fixture predates the new sync points, and the clean re-capture (`master1nov`) still stops at `$24C` (ticket 06).
+- [x] `mise run test` passes, every parity ctest included (ticket 06's re-capture).
 
 ## Comments
 
@@ -54,3 +54,5 @@ The run needs three more (ADR 0009), nine in all: `$44EA` (`Attract`'s `clr.w So
 - `TaskLevelEnd` in full ($9AEA), `PlayerLevelOver` ($A9EE), `LevelPlay`'s end ($4950), `MapPackFree` ($5FE0), `FrameFree`'s mirror ($B810), `PlayGame`'s loop and demo ending ($45D8..$4630), `PlayerLife` out of a game ($B33A).
 - Yield saves no registers, and two stray writes follow one: `PlayerSmash`'s `sf $1(a4)` ($ABCC) and the beam's `sf (a3)` ($9E88). The port keeps `LeftA3`/`LeftA4` where the original leaves them (`SpriteDraw`, record loads, the player checks, `TaskPlayer`'s waits) and writes through those.
 - Musashi differential tests: `test_hiscore_show` (full and cut short) and `test_demo` (both demos, all of the above, from demo1's `$A29`, loads instant; the enemies are ended at frame 1500 so the hurry-up never comes). The Musashi harness reads Kickstart ROM as 0, like the oracle.
+- Per-routine Musashi tests for the leaf routines (review follow-up): `test_player_checks` (`PlayerTouching` $8EF0, `PlayerNear` $8F2E, `PlayerHolding` $8D90, with d7 and a4), `test_object_on_lift` ($8C04), `test_print_number` (`PrintNumber` $C73C, `PrintSpace` $C76A), `test_scroll_down_from` ($C0B4) and `ScreenFill` ($BBCA) in `test_screen_clear`. The tasks and the routines `static` to their files stay covered by `test_demo`'s per-frame compare.
+- Sync point `$D542` became `$D4FC` (ticket 06); demo1 re-captured with it, fixture refreshed.

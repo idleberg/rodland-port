@@ -247,9 +247,7 @@ static void LevelCellPairs(uint32_t rec)
     LevelCellPair(rec + 0xC, CellPairs + 8);
 }
 
-#define LIFT_DY 0x12E   /* long, 16.16: up is negative */
 #define LIFT_SLOT 0x16C /* long: its entry in Lifts */
-#define BOB_DY 0x12E    /* long, 16.16 */
 #define BOB_LEFT 0x136  /* frames to the turn */
 #define BOB_SPAN 0x16C  /* frames between turns */
 
@@ -288,10 +286,10 @@ static void TaskLift(void)
         wr16(me + OBJ_Y, 0xF0);
         wr8(me + OBJ_FRAME, 0x10);
         wr8(me + OBJ_FRAME + 1, (uint8_t)((RandomNext() & 3) + 0xC));
-        wr32(me + LIFT_DY, (uint32_t)-(int32_t)((RandomNext() & 0x3FFF) + 0x4001));
+        wr32(me + OBJ_DY, (uint32_t)-(int32_t)((RandomNext() & 0x3FFF) + 0x4001));
         wr8(me + LIFT_SLOT, 0);
         do {
-            uint32_t slot = rd32(me + LIFT_SLOT), dy = rd32(me + LIFT_DY);
+            uint32_t slot = rd32(me + LIFT_SLOT), dy = rd32(me + OBJ_DY);
             wr8(slot, 0xFF);
             wr32(me + OBJ_Y, rd32(me + OBJ_Y) + dy);
             wr16(slot + 4, (uint16_t)((dy + rd32(me + OBJ_Y)) >> 16));
@@ -330,17 +328,17 @@ static void TaskBobber(void)
     wr8(me + OBJ_FRAME, 0x10);
     wr8(me + OBJ_FRAME + 1, 0x10);
     wr16(me + OBJ_Y + 2, 0x8000);
-    wr32(me + BOB_DY, 0x4000);
+    wr32(me + OBJ_DY, 0x4000);
     uint16_t span = (uint16_t)((rd16(me + OBJ_X) >> 5) + 0x50);
     wr16(me + BOB_LEFT, span);
     wr16(me + BOB_SPAN, (uint16_t)(span * 2));
     do {
         if (rd16(me + BOB_LEFT) >= 0xC)
-            wr32(me + OBJ_Y, rd32(me + OBJ_Y) + rd32(me + BOB_DY));
+            wr32(me + OBJ_Y, rd32(me + OBJ_Y) + rd32(me + OBJ_DY));
         wr16(me + BOB_LEFT, (uint16_t)(rd16(me + BOB_LEFT) - 1));
         if (!rd16(me + BOB_LEFT)) {
             wr16(me + BOB_LEFT, rd16(me + BOB_SPAN));
-            wr32(me + BOB_DY, (uint32_t)-(int32_t)rd32(me + BOB_DY));
+            wr32(me + OBJ_DY, (uint32_t)-(int32_t)rd32(me + OBJ_DY));
         }
         uint32_t p = PlayerTouching(0xC, 0x18);
         if (p)

@@ -7,10 +7,11 @@
 
 /* Differential tests for the routines master1's first settled frame needs
    (port-routines ticket 01) and its attract and menu frames (ticket 02), from
-   master1's frame 0 RAM. Skipped without work/ref/master1; the loader tests
+   master1's frame 0 RAM. Skipped without work/ref/master1overlay (master1 as
+   captured with the floppy overlay, before widen-parity ticket 06); the loader tests
    also need the ADF. */
 
-#define CHIP0 "work/ref/master1/chip_0.bin"
+#define CHIP0 "work/ref/master1overlay/chip_0.bin"
 
 static void load(void) { assert(diff_load(CHIP0, 0) == 0); }
 
@@ -251,22 +252,27 @@ static void queues_empty(void)
 }
 
 /* ScreenClear ($BBD6) as a task: waits for master1's queued clears, clears,
-   queues one more and waits for TaskRender again. */
+   queues one more and waits for TaskRender again. Then ScreenFill ($BBCA),
+   the same with every bit set and ScreenCleared left alone. */
 static void test_screen_clear(void)
 {
-    load();
-    Body = ScreenClear, Done = 0;
-    for (uint32_t a = 0; a < 0x380 * 34; a++)
-        wr8(rd32(Vars + 0x89C) + a, 0x5A);
-    spawn(TaskBody, 0xBBD6, 0, 0x116, 0);
-    turn(); /* master1's queues still full */
-    queues_empty();
-    turn();
-    turn();
-    assert(!Done);
-    queues_empty();
-    turn();
-    assert(Done && orig_reg(M68K_REG_PC) == ORIG_SENTINEL);
+    static void (*const fns[])(void) = {ScreenClear, ScreenFill};
+    static const uint32_t entries[] = {0xBBD6, 0xBBCA};
+    for (int i = 0; i < 2; i++) {
+        load();
+        Body = fns[i], Done = 0;
+        for (uint32_t a = 0; a < 0x380 * 34; a++)
+            wr8(rd32(Vars + 0x89C) + a, 0x5A);
+        spawn(TaskBody, entries[i], 0, 0x116, 0);
+        turn(); /* master1's queues still full */
+        queues_empty();
+        turn();
+        turn();
+        assert(!Done);
+        queues_empty();
+        turn();
+        assert(Done && orig_reg(M68K_REG_PC) == ORIG_SENTINEL);
+    }
 }
 
 /* FadeIn ($BC66) of the title palette, tinted and darkened. */
@@ -361,7 +367,7 @@ static void test_bank_load(const uint8_t *adf)
    each frame), then exits when $1414(a6) moves on. */
 static void test_task_loading(void)
 {
-    assert(diff_load("work/ref/master1/chip_458.bin", 0) == 0);
+    assert(diff_load("work/ref/master1overlay/chip_458.bin", 0) == 0);
     spawn(TaskLoading, 0x4E4E, 1, 0x18C, 0);
     for (int i = 0; i < 300; i++) {
         queues_empty();
@@ -381,7 +387,7 @@ static void test_task_loading(void)
    its frames' masks, then the bank. */
 static void test_bank_free(void)
 {
-    assert(diff_load("work/ref/master1/chip_458.bin", 0) == 0);
+    assert(diff_load("work/ref/master1overlay/chip_458.bin", 0) == 0);
     assert(rd32(BankPtrs + 2 * 4));
     dirty_free_memory();
     both16(Vars + 0x151E + 2 * 2, 1);
@@ -427,7 +433,7 @@ static void test_enemy_go_along(void)
     assert(turned && refused);
 }
 
-#define CHIP524 "work/ref/master1/chip_524.bin" /* in level 0 */
+#define CHIP524 "work/ref/master1overlay/chip_524.bin" /* in level 0 */
 
 /* EnemyThink ($8398) on an object at $70000 in master1's level: each kind,
    in states 0, 1, 2 and 6, its wait and charge timers out or not, at cell
@@ -505,6 +511,123 @@ static void test_player_terrain(void)
                 }
             }
     assert(changed && diff_compare(stderr) == 0);
+}
+
+/* PlayerTouching ($8EF0), PlayerNear ($8F2E) and PlayerHolding ($8D90) on
+   an object at $70000, a $C x $18 box (d0, d1): each player in or out, hit-able
+   and its rod out or not, at offsets in, on and past the box's edges. The
+   original answers in d7 and leaves a4 on the player it stopped at. */
+static void test_player_checks(void)
+{
+    static const uint32_t entries[] = {0x8EF0, 0x8F2E, 0x8D90};
+    static uint32_t (*const fns[])(uint16_t, uint16_t) = {PlayerTouching, PlayerNear, PlayerHolding};
+    static const int16_t offs[] = {-0x20, -0x18, -0x17, -0xC, -0xB, 0, 0xB, 0xC, 0x17, 0x18};
+    const size_t n = sizeof offs / sizeof *offs;
+    const uint32_t o = 0x70000;
+    int found[3] = {0}, none = 0;
+    assert(diff_load(CHIP524, 0) == 0);
+    both16(o + OBJ_X, 0x80), both16(o + OBJ_Y, 0x60);
+    for (int f = 0; f < 3; f++)
+        for (unsigned flags = 0; flags < 16; flags++)
+            for (size_t i = 0; i < n; i++)
+                for (size_t j = 0; j < n; j++) {
+                    /* player 1 at (i, j), player 2 at (j, i) */
+                    for (int k = 0; k < 2; k++) {
+                        uint32_t p = k ? Player2 : Player1;
+                        uint16_t x = (uint16_t)(0x80 + offs[k ? j : i]), y = (uint16_t)(0x60 + offs[k ? i : j]);
+                        int armed = flags >> (k + 2) & 1;
+                        both8(p, flags >> k & 1 ? 0xFF : 0);
+                        both8(p + P_HIT, armed ? 0xFF : 0);
+                        both16(p + P_X, x), both16(p + P_Y, y);
+                        both32(p + P_HOLD, armed ? (uint32_t)x << 16 | y : 0);
+                    }
+                    m68k_set_reg(M68K_REG_A5, o);
+                    m68k_set_reg(M68K_REG_D0, 0xC);
+                    m68k_set_reg(M68K_REG_D1, 0x18);
+                    orig_call(entries[f]);
+                    CurrentTask = o;
+                    LeftA4 = 0;
+                    uint32_t got = fns[f](0xC, 0x18);
+                    assert(!CoreStopReason());
+                    assert(diff_compare(stderr) == 0);
+                    assert(!got == !orig_reg(M68K_REG_D7));
+                    assert(LeftA4 == orig_reg(M68K_REG_A4));
+                    assert(!got || got == LeftA4);
+                    found[f] += got != 0, none += !got;
+                }
+    assert(found[0] && found[1] && found[2] && none);
+}
+
+/* ObjectOnLift ($8C04) on an object at $70000: each lift in use or not,
+   its top on, near and past the object's feet and across, and the same
+   with the lift's top at the top of the screen. Nonzero d0 on the original. */
+static void test_object_on_lift(void)
+{
+    static const int16_t dys[] = {-6, -5, -4, 0, 4, 5, 6};
+    static const int16_t dxs[] = {-0xA, -9, 0, 9, 0xA};
+    const uint32_t o = 0x70000;
+    int on = 0, off = 0;
+    assert(diff_load(CHIP524, 0) == 0);
+    for (unsigned use = 0; use < 4; use++)
+        for (int16_t y = -0x10; y <= 0x60; y += 0x70)
+            for (size_t i = 0; i < sizeof dys / sizeof *dys; i++)
+                for (size_t j = 0; j < sizeof dxs / sizeof *dxs; j++) {
+                    both16(o + OBJ_X, 0x80), both16(o + OBJ_Y, (uint16_t)y), both8(o + OBJ_ON_LIFT, 0x55);
+                    both8(Lifts, use & 1 ? 0xFF : 0);
+                    both16(Lifts + 2, (uint16_t)(0x80 + dxs[j])), both16(Lifts + 4, (uint16_t)(y + 0x18 + dys[i]));
+                    both8(Lifts + 6, use & 2 ? 0xFF : 0);
+                    both16(Lifts + 8, (uint16_t)(0x80 - dxs[j])), both16(Lifts + 10, (uint16_t)(y + 0x18 - dys[i]));
+                    m68k_set_reg(M68K_REG_A5, o);
+                    orig_call(0x8C04);
+                    CurrentTask = o;
+                    int got = ObjectOnLift();
+                    assert(!CoreStopReason());
+                    assert(diff_compare(stderr) == 0);
+                    assert(!got == !orig_reg(M68K_REG_D0));
+                    on += got, off += !got;
+                }
+    assert(on && off);
+}
+
+/* PrintNumber ($C73C) for values of every width in widths 1 to 7, each
+   followed by PrintSpace ($C76A). */
+static void test_print_number(void)
+{
+    static const uint32_t values[] = {0, 7, 42, 1234, 99999, 1234567, 9999999, 12345678};
+    load();
+    both16(PrintDelay, 0);
+    both32(PrintColours, 0x4C86);
+    for (uint16_t digits = 1; digits <= 7; digits++)
+        for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+            both16(PrintCol, 1), both16(PrintRow, (uint16_t)(digits * 2));
+            m68k_set_reg(M68K_REG_D0, values[i]);
+            m68k_set_reg(M68K_REG_D1, digits);
+            orig_call(0xC73C);
+            PrintNumber(values[i], digits);
+            orig_call(0xC76A);
+            PrintSpace();
+            assert(!CoreStopReason());
+            assert(diff_compare(stderr) == 0);
+        }
+}
+
+/* ScrollDownFrom ($C0B4): 1, 8 and $DF rows from a patterned source into
+   the list being drawn, the shown list's play area under them. */
+static void test_scroll_down_from(void)
+{
+    static const uint16_t rows[] = {1, 8, 0xDF};
+    const uint32_t src = 0x70000;
+    load();
+    for (uint32_t a = 0; a < 4 * 0x1DC0; a++)
+        both8(src + a, (uint8_t)(a * 7 + 3));
+    for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) {
+        m68k_set_reg(M68K_REG_D0, rows[i]);
+        m68k_set_reg(M68K_REG_A0, src);
+        orig_call(0xC0B4);
+        ScrollDownFrom(rows[i], src);
+        assert(!CoreStopReason());
+        assert(diff_compare(stderr) == 0);
+    }
 }
 
 /* Ticket 02's flows run several tasks, some spawned on the way, so these
@@ -610,7 +733,7 @@ static void test_hiscore_new(void)
    then the rest of the loop skipped and the title freed. */
 static void test_attract(const uint8_t *adf)
 {
-    assert(diff_load("work/ref/master1/chip_105.bin", 0) == 0);
+    assert(diff_load("work/ref/master1overlay/chip_105.bin", 0) == 0);
     dirty_free_memory();
     disk_instant(adf);
     TaskListsInit();
@@ -818,6 +941,10 @@ int main(void)
     test_enemy_go_along();
     test_enemy_think();
     test_player_terrain();
+    test_player_checks();
+    test_object_on_lift();
+    test_print_number();
+    test_scroll_down_from();
 
     static uint8_t adf[ADF_LEN];
     char err[REFLOG_ERR_LEN];
