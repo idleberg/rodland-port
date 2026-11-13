@@ -8,7 +8,6 @@
    probably floors, flower spots and ladder tops. Branches master1's level 0
    doesn't take stop as untranslated. */
 
-#define CellPairs (Vars + 0x1580)   /* two, 8 bytes each, from the record's +8 and +$C */
 #define TileMasks (Vars + 0x3502)
 #define TILE_GFX 0x1E808u
 
@@ -53,12 +52,23 @@ uint16_t LevelMapPack(uint16_t level, uint16_t *first)
 /* $5FB2 */
 void MapPackRequest(uint16_t pack) { wr16(MapPackWanted, pack); }
 
+/* $5FB8 */
+void MapPackUnref(void) { wr16(MapPackWanted, 0); }
+
+/* $5FE0: the loaded map pack's block, its unpacked size plus $110. */
+static void MapPackFree(void)
+{
+    uint16_t sector, count, pack = rd16(MapPackLoaded);
+    wr16(MapPackLoaded, 0);
+    FreeMem(rd32(MapPack), PackLookup(pack, &sector, &count) + 0x110);
+}
+
 /* $5FBE: frees the loaded map pack if another one is asked for. */
 void MapPackFreeStale(void)
 {
     uint16_t loaded = rd16(MapPackLoaded);
     if (loaded && loaded != rd16(MapPackWanted))
-        Untranslated("MapPackFree", 0x5FE0);
+        MapPackFree();
 }
 
 /* $5EF4: +0 the number of maps, the palette at +$C, then the maps from
@@ -237,13 +247,140 @@ static void LevelCellPairs(uint32_t rec)
     LevelCellPair(rec + 0xC, CellPairs + 8);
 }
 
-/* $5D34 (+2/+3) and $5DE0 (+4/+6): objects master1's level 0 has none of. */
-static void LevelExtras(uint32_t rec)
+#define LIFT_DY 0x12E   /* long, 16.16: up is negative */
+#define LIFT_SLOT 0x16C /* long: its entry in Lifts */
+#define BOB_DY 0x12E    /* long, 16.16 */
+#define BOB_LEFT 0x136  /* frames to the turn */
+#define BOB_SPAN 0x16C  /* frames between turns */
+
+/* $9BAC: a shot lift's pieces, until the epoch moves on. */
+void TaskLiftPieces(void)
 {
-    if (!(rd8(rec + 2) & 0x80) || !(rd8(rec + 3) & 0x80))
-        Untranslated("LevelExtras", 0x5D4C);
-    if (!(rd16(rec + 4) & 0x8000) || !(rd16(rec + 6) & 0x8000))
-        Untranslated("LevelExtras", 0x5DF0);
+    ObjectAnim(0x9BC4, 5);
+    wr8(CurrentTask + OBJ_FRAME, 0x12);
+    ObjectStepUntil();
+    ObjectExit();
+}
+
+/* $9CAC: a rod held on it shoots it: pieces, 50 points, sound $D. */
+static int LiftShot(void)
+{
+    if (!PlayerHolding(0x14, 0x10))
+        return 0;
+    ObjectAlloc(0, TaskLiftPieces); /* $53EA */
+    ScorePopup(0x32);
+    PlaySfx(0xD);
+    return 1;
+}
+
+/* $9C24: once in game, rises from the bottom at a random speed with a
+   random frame, its Lifts entry holding its x and its top a frame ahead;
+   from the bottom again once off the top or shot. */
+static void TaskLift(void)
+{
+    uint32_t me = CurrentTask;
+    do
+        Yield();
+    while (!rd8(InGame));
+    for (;;) {
+        ObjFlags(2, 0);
+        wr16(me + TASK_PRIO, 0xFF);
+        wr16(me + OBJ_Y, 0xF0);
+        wr8(me + OBJ_FRAME, 0x10);
+        wr8(me + OBJ_FRAME + 1, (uint8_t)((RandomNext() & 3) + 0xC));
+        wr32(me + LIFT_DY, (uint32_t)-(int32_t)((RandomNext() & 0x3FFF) + 0x4001));
+        wr8(me + LIFT_SLOT, 0);
+        do {
+            uint32_t slot = rd32(me + LIFT_SLOT), dy = rd32(me + LIFT_DY);
+            wr8(slot, 0xFF);
+            wr32(me + OBJ_Y, rd32(me + OBJ_Y) + dy);
+            wr16(slot + 4, (uint16_t)((dy + rd32(me + OBJ_Y)) >> 16));
+            wr16(slot + 2, rd16(me + OBJ_X));
+            if (ObjectStep()) {
+                wr8(rd32(me + LIFT_SLOT), 0);
+                ObjectExit();
+            }
+        } while (!LiftShot() && ObjY() >= -0x10);
+    }
+}
+
+/* $9D52: the bobbing hazard's mount, until the epoch moves on. */
+static void TaskBobberMount(void)
+{
+    ObjFlags(2, 0);
+    wr16(CurrentTask + TASK_PRIO, 0xFE);
+    wr8(CurrentTask + OBJ_FRAME, 0x10);
+    wr8(CurrentTask + OBJ_FRAME + 1, 0x1C);
+    ObjectStepUntil();
+    ObjectExit();
+}
+
+/* $9CCE: once in game, a hazard over its mount bobbing up and down, a
+   span set by its column, resting near each end; a player it touches
+   dies. */
+static void TaskBobber(void)
+{
+    uint32_t me = CurrentTask;
+    do
+        Yield();
+    while (!rd8(InGame));
+    ObjectAlloc(0, TaskBobberMount); /* $53EA */
+    ObjFlags(2, 0);
+    wr16(me + TASK_PRIO, 0xFF);
+    wr8(me + OBJ_FRAME, 0x10);
+    wr8(me + OBJ_FRAME + 1, 0x10);
+    wr16(me + OBJ_Y + 2, 0x8000);
+    wr32(me + BOB_DY, 0x4000);
+    uint16_t span = (uint16_t)((rd16(me + OBJ_X) >> 5) + 0x50);
+    wr16(me + BOB_LEFT, span);
+    wr16(me + BOB_SPAN, (uint16_t)(span * 2));
+    do {
+        if (rd16(me + BOB_LEFT) >= 0xC)
+            wr32(me + OBJ_Y, rd32(me + OBJ_Y) + rd32(me + BOB_DY));
+        wr16(me + BOB_LEFT, (uint16_t)(rd16(me + BOB_LEFT) - 1));
+        if (!rd16(me + BOB_LEFT)) {
+            wr16(me + BOB_LEFT, rd16(me + BOB_SPAN));
+            wr32(me + BOB_DY, (uint32_t)-(int32_t)rd32(me + BOB_DY));
+        }
+        uint32_t p = PlayerTouching(0xC, 0x18);
+        if (p)
+            wr8(p + P_DYING, 0xFF);
+    } while (!ObjectStep());
+    ObjectExit();
+}
+
+/* $5D4A: a lift in column d (none when negative), with its Lifts entry. */
+static void LiftSpawn(uint8_t d, uint32_t slot)
+{
+    if (d & 0x80)
+        return;
+    uint32_t o = ObjectSpawn(TaskLift);
+    wr32(o + LIFT_SLOT, slot);
+    wr16(o + OBJ_X, (uint16_t)((int16_t)(int8_t)d << 4));
+}
+
+/* $5DEE: a bobber at the cell in w's bytes (column, row; none when
+   negative). */
+static void BobberSpawn(uint16_t w)
+{
+    if (w & 0x8000)
+        return;
+    uint32_t o = ObjectSpawn(TaskBobber);
+    wr16(o + OBJ_X, (uint16_t)((int16_t)(int8_t)(w >> 8) << 4));
+    wr16(o + OBJ_Y, (uint16_t)(((int16_t)(int8_t)w << 4) + 8));
+}
+
+/* $5D34 (+2/+3), $5DE0 (+4/+6) */
+static void LevelLifts(uint32_t rec)
+{
+    LiftSpawn(rd8(rec + 2), Lifts);
+    LiftSpawn(rd8(rec + 3), Lifts + 6);
+}
+
+static void LevelBobbers(uint32_t rec)
+{
+    BobberSpawn(rd16(rec + 4));
+    BobberSpawn(rd16(rec + 6));
 }
 
 /* $5E3C: one enemy entry: x, y, kind, path. */
@@ -285,6 +422,7 @@ void LevelSetup(void)
     LevelFlowers(rec);
     LevelLadders(rec);
     LevelCellPairs(rec);
-    LevelExtras(rec);
+    LevelLifts(rec);
+    LevelBobbers(rec);
     EnemiesSpawn(rec);
 }

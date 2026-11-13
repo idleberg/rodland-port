@@ -76,15 +76,26 @@ void BlitStart(uint32_t con, uint32_t masks, uint32_t c, uint32_t b, uint32_t a,
                uint16_t bmod, uint16_t amod, uint16_t dmod, uint16_t size);
 void BlitQueueWait(void);
 void ScreenClear(void);
+void ScreenFill(void);                         /* $BBCA */
+void ScrollDownFrom(uint16_t n, uint32_t src); /* $C0B4 */
+void PlayAreaRestore(void);                    /* $C212 */
 void PaletteSet(uint32_t pal);
 void FadeIn(void);
 void TextPrint(uint32_t s);
 void TextNumber(uint32_t value, uint16_t digits);
 void PrintString(uint32_t s);
+void PrintSpace(void);                              /* $C76A */
+void PrintNumber(uint32_t value, uint16_t digits); /* $C73C */
 void PaletteRefresh(void);
 void FadeOut(void);
 void BlitQueueAdd(uint16_t size, uint16_t mod, uint16_t off);
 void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list);
+/* a3 (the frame's mask) and a4 (its last plane's destination) as the last
+   SpriteDraw left them. Yield saves no registers, so code that uses a3 or
+   a4 after a yield without reloading writes through these.
+   ponytail: only SpriteDraw's are kept; another routine that sets a3 or a4
+   between the draw and the yield isn't followed. */
+extern uint32_t LeftA3, LeftA4;
 void PictureBlit(uint16_t off, uint16_t width, uint16_t height, uint16_t stride, uint32_t src, void (*then)(void));
 void TextToLists(void);
 void TextToScreen(void);
@@ -130,6 +141,7 @@ uint32_t LevelRecordSet(void);
 uint16_t LevelMapPack(uint16_t level, uint16_t *first);
 void MapPackRequest(uint16_t pack);
 void MapPackFreeStale(void);
+void MapPackUnref(void); /* $5FB8 */
 void MapPackLoadPending(void);
 void MapDraw(void);
 void LevelSetup(void);
@@ -140,6 +152,8 @@ void TileDraw(uint16_t col, uint16_t row, uint16_t tile, int queue); /* $BF5E */
 uint32_t ObjectSpawn(TaskFn entry);
 uint32_t ObjectAlloc(int16_t prio, TaskFn entry); /* $53EC */
 uint32_t ObjectSpawnChild(TaskFn entry);          /* $53D2 */
+int ObjectOnLift(void);                           /* $8C04, $9BC8 */
+void TaskLiftPieces(void);                        /* $9BAC (level.c) */
 void ObjectWatch(uint32_t word);                  /* $5100 */
 int ObjectExpired(void);                          /* $50DA: the watched word moved */
 int ObjectStep(void);                             /* $54BC: nonzero once expired */
@@ -170,17 +184,28 @@ void TaskEnemy(void);
 /* $93D4 (left), $9398 (right): an enemy turns along the floor; nonzero if it did (enemy.c). */
 int EnemyGoAlong(int right);
 void EnemyThink(void); /* $8398: a frame of the running enemy, by its state */
+uint32_t PlayerTouching(uint16_t dx, uint16_t dy); /* $8EF0: a player hit-able within dx, dy, or 0 */
+uint32_t PlayerHolding(uint16_t dx, uint16_t dy); /* $8D90: a player whose rod is held within dx, dy, or 0 */
+uint32_t PlayerNear(uint16_t dx, uint16_t dy);    /* $8F2E: a player in within dx, dy, or 0 */
+
+/* bonus.c */
+TaskFn BonusTask(uint32_t addr); /* the bonus at a $266C table address */
+void TaskBonusPoints(void);      /* $A5AC */
 void TaskLevelEnd(void);
 void TaskHurry(void);
 
 /* player.c */
 void TaskPlayerObject(void); /* $A7E8 */
+void ScorePopup(uint16_t pts);  /* $A64E */
 uint8_t PlayerTerrain(uint8_t in); /* $ACB0: the joystick byte less the moves the map won't allow */
 
 /* flow.c */
 uint32_t HiScoreNew(void);        /* $C7E4: appended to the list at $34C8(a6) */
 void HiScoreInit(void);           /* $C7B8 */
 void Attract(void);               /* $44CA */
+void HiScoreShow(void);           /* $C824 */
+void RunDemo(void);               /* $4536 */
+void PictureFree(void);           /* $D4AC */
 void PictureScreen(uint16_t n);   /* $467E */
 void LevelPlay(void);             /* $481E: up to InGame, then untranslated */
 void GameFlowMain(void);          /* $44AE */

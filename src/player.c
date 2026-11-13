@@ -9,7 +9,6 @@
    P_INPUT, is d7 in the original; the terrain checks clear the moves the
    map won't allow and set bit 4 for a fall. */
 
-#define PlayerEpoch (Vars + 0x140E) /* QuitGame bumps it */
 #define PlayersAlive (Vars + 0x1840)
 #define PlayerMode (Vars + 0x3632) /* 2 while a player object lives, 1 after; meaning unknown */
 
@@ -24,18 +23,14 @@
 #define RIGHT 0x08
 #define FALL 0x10
 
-static uint32_t Record(void) { return rd32(CurrentTask + OBJ_RECORD); }
+/* movea.l $15C(a5),a4: the original keeps it in a4 (LeftA4). */
+static uint32_t Record(void) { return LeftA4 = rd32(CurrentTask + OBJ_RECORD); }
 
 /* A cell bitmap's word for map row r. */
 static uint16_t MapRow(uint32_t map, int16_t r) { return rd16(map + sext16((uint16_t)(r * 2))); }
 
-/* $9BC8: stands on a lift. */
-static void PlayerLifts(void)
-{
-    wr8(CurrentTask + OBJ_ON_LIFT, 0);
-    if (rd8(Lifts) || rd8(Lifts + 6))
-        Untranslated("PlayerLifts", 0x9BDC);
-}
+/* $9BC8 */
+static void PlayerLifts(void) { ObjectOnLift(); }
 
 /* $A67C: a score popup's points ($A6C4's values, frames $11 on) drifting
    up for $30 frames. */
@@ -64,15 +59,21 @@ static void TaskScorePopup(void)
     ObjectExit();
 }
 
-/* $A64E: pts points to the record, shown where the object is. */
-static void ScorePopup(uint16_t pts)
+/* $A64E: pts points to the record, shown where the object is. A lift's
+   record is whatever its block held (a level's spawner has none); in
+   Kickstart ROM the original's add goes nowhere. */
+void ScorePopup(uint16_t pts)
 {
     uint32_t o = ObjectSpawnChild(TaskScorePopup);
     wr16(o + OBJ_X, (uint16_t)ObjX());
     wr16(o + OBJ_Y, (uint16_t)ObjY());
     wr16(o + O_POINTS, pts);
-    uint32_t p = Record();
-    wr32(p + P_SCORE, rd32(p + P_SCORE) + sext16(pts));
+    uint32_t p = (Record() + P_SCORE) & 0xFFFFFF;
+    if (p >= 0xF80000)
+        return;
+    if (p >= RAM_SIZE)
+        Untranslated("ScorePopup record past chip RAM", 0xA674);
+    wr32(p, rd32(p) + sext16(pts));
 }
 
 /* $9952: picks the flower in column x >> 4 at the object's feet, if any:
@@ -248,11 +249,218 @@ static void PlayerDie(void)
     } while (!ObjectExpired());
 }
 
+/* $A866: up to n frames, fewer if it expires. Nonzero if it has. */
+static int PlayerSteps(int16_t n)
+{
+    while (--n >= 0)
+        if (PlayerStep())
+            break;
+    return ObjectExpired();
+}
+
+/* $9B82: the rod's tip, until the epoch moves on. */
+static void TaskRodTip(void)
+{
+    ObjectAnim(0x9BA0, 2);
+    ObjFlags(2, 0);
+    wr8(CurrentTask + OBJ_FRAME, 0x12);
+    ObjectStepUntil();
+    ObjectExit();
+}
+
+/* $9B14: the caught enemy's glow, 32 pixels ahead on its side, following
+   the player until P_CARRY's x changes. */
+static void TaskCarried(void)
+{
+    uint32_t me = CurrentTask;
+    ObjectAnim(0x9B7E, 2);
+    ObjFlags(2, 0);
+    wr8(me + OBJ_FRAME, 0x12);
+    uint32_t p = Record();
+    int right = (int16_t)(rd16(p + P_CARRY) - rd16(me + OBJ_X)) >= 0;
+    ObjFlags(right ? 1 : 0, right ? 0 : 1);
+    wr16(me + OBJ_X, (uint16_t)(rd16(me + OBJ_X) + (right ? 0x20 : -0x20)));
+    wr16(me + OBJ_Y, (uint16_t)(ObjY() + 7));
+    uint16_t x = rd16(p + P_CARRY);
+    while (!ObjectStep()) {
+        p = Record();
+        wr16(me + OBJ_Y, (uint16_t)(rd16(p + P_Y) + 7));
+        if (!rd16(p + P_CARRY) || rd16(p + P_CARRY) != x)
+            break;
+    }
+    ObjectExit();
+}
+
+/* $AB54: swings the caught enemy over the player's head, 4 positions 2
+   frames each ($ABF8, mirrored $AC08), then down on the other side: a
+   smash. */
+static void PlayerSmash(void)
+{
+    uint32_t p = Record();
+    if (rd8(p + P_BUSY))
+        return;
+    wr8(p + P_BUSY, 0xFF);
+    wr16(p + P_COMBO, 0);
+    ObjectAnim(0xAC18, 2);
+    uint32_t at = rd8(CurrentTask + OBJ_FLAGS) & 1 ? 0xAC08 : 0xABF8;
+    for (int n = 4; n; n--, at += 4) {
+        p = Record();
+        wr16(p + P_CARRY, (uint16_t)(rd16(p + P_X) + rd16(at)));
+        wr16(p + P_CARRY + 2, (uint16_t)(rd16(p + P_Y) + rd16(at + 2)));
+        PlayerStep();
+        PlayerStep();
+        if (!rd32(Record() + P_CARRY))
+            break;
+    }
+    p = Record();
+    wr8(p + P_FLAG2, 0xFF);
+    if (rd32(p + P_CARRY)) {
+        p = Record();
+        wr8(p + P_SMASH, 0xFF);
+        PlayerStep();
+        /* $ABCC's sf $1(a4) comes after a yield, which saves no registers:
+           it writes through the last task's a4, not the record, so P_SMASH
+           stays set until the caught enemy clears it ($86DE) */
+        wr8(LeftA4 + 1, 0);
+        PlayerStep();
+        PlayerStep();
+        PlayerStep();
+    }
+    wr8(CurrentTask + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS) ^ 1);
+    PlayerStep();
+    ObjectSpawnChild(TaskCarried);
+    wr8(Record() + P_FLAG2, 0);
+}
+
+/* $AA50: fire on its own, standing on a floor, a ladder or a lift: the
+   rod, its tip 32 pixels ahead for 7 frames. An enemy it catches clears
+   P_HOLD and sets P_CARRY; it's held until the player falls, dies or
+   moves, and fire smashes it. */
+static void PlayerRod(void)
+{
+    uint32_t me = CurrentTask, p = Record();
+    if (rd8(p + P_BUSY))
+        return;
+    if (!rd8(me + OBJ_ON_LIFT)) {
+        int16_t col = (int16_t)(ObjX() >> 4), r = (int16_t)((int16_t)(ObjY() + 0x10) >> 4);
+        if ((col & 31) >= 16) /* d2's upper half is a leftover there */
+            Untranslated("PlayerRod past column 15", 0xAA76);
+        if (!((MapRow(FloorMap, r) | MapRow(LadderMap, r)) >> col & 1))
+            return;
+    }
+    wr8(p + P_BUSY, 0xFF);
+    ObjectAnim(0xAB4E, 4);
+    PlayerSteps(6);
+    int right = rd8(me + OBJ_FLAGS) & 1;
+    uint32_t tip = ObjectSpawnChild(TaskRodTip);
+    wr8(tip + OBJ_FLAGS, (uint8_t)(right ? rd8(tip + OBJ_FLAGS) | 1 : rd8(tip + OBJ_FLAGS) & ~1));
+    wr16(tip + OBJ_X, (uint16_t)(rd16(tip + OBJ_X) + (right ? 0x20 : -0x20)));
+    wr16(tip + OBJ_Y, (uint16_t)(rd16(tip + OBJ_Y) + 7));
+    p = Record();
+    wr16(p + P_HOLD, rd16(tip + OBJ_X));
+    wr16(p + P_HOLD + 2, (uint16_t)(rd16(tip + OBJ_Y) - 7));
+    PlaySfx(0);
+    PlayerSteps(6);
+    p = Record();
+    if (!rd32(p + P_HOLD)) {
+        ObjectSpawnChild(TaskCarried);
+        for (;;) {
+            int expired = PlayerStep();
+            p = Record();
+            if (expired || !rd32(p + P_CARRY))
+                break;
+            wr16(p + P_CARRY + 2, rd16(me + OBJ_Y));
+            if (rd8(p + P_DYING) || PlayerTerrain(0) & FALL) /* only FALL is read: d7 is a leftover */
+                break;
+            uint8_t in = rd8(p + P_INPUT);
+            if (in & 0x80) {
+                PlayerSmash();
+                continue;
+            }
+            wr8(p + P_BUSY, 0);
+            if (in & 0xF)
+                break;
+        }
+    }
+    p = Record();
+    wr8(p + P_BUSY, 0xFF);
+    wr8(p + P_SMASH, 0);
+    wr32(p + P_HOLD, 0);
+    wr32(p + P_CARRY, 0);
+}
+
+/* $AA24: the warp's sparkle ($AA44) for $12 frames, the bank put back. */
+static void PlayerWarp(void)
+{
+    uint8_t bank = rd8(CurrentTask + OBJ_FRAME);
+    wr8(CurrentTask + OBJ_FRAME, 0x12);
+    ObjectAnim(0xAA44, 6);
+    ObjectSteps(0x12);
+    wr8(CurrentTask + OBJ_FRAME, bank);
+}
+
+/* $A92C: the end at x, y is on the object's row, within 8 pixels. x keeps
+   what the original's d2 is left with. */
+static int PairEndHere(uint16_t *x, uint16_t y)
+{
+    if (y != (uint16_t)ObjY())
+        return 0;
+    int16_t d = (int16_t)(*x - (uint16_t)ObjX());
+    uint16_t dist = (uint16_t)(d < 0 ? -d : d);
+    *x = (uint16_t)(dist - 8);
+    return dist <= 8;
+}
+
+/* $A920: either end of the pair at a here: the other end into to. If the
+   second end's row matched but not its column, the first check's leftover
+   d2 becomes the x, as in the original. */
+static int CellPairHere(uint32_t a, uint16_t to[2])
+{
+    uint16_t x0 = rd16(a), y0 = rd16(a + 2), x1 = rd16(a + 4), y1 = rd16(a + 6);
+    if (!PairEndHere(&x1, y1)) {
+        uint16_t t = x0;
+        x0 = x1, x1 = t;
+        t = y0, y0 = y1, y1 = t;
+        if (!PairEndHere(&x1, y1))
+            return 0;
+    }
+    to[0] = x0, to[1] = y0;
+    return 1;
+}
+
+/* $A902: up away from a ladder, at an end of a cell pair: to its other end. */
+static void PlayerCellPairs(void)
+{
+    uint16_t to[2];
+    if (!CellPairHere(CellPairs, to) && !CellPairHere(CellPairs + 8, to))
+        return;
+    wr16(CurrentTask + OBJ_X, to[0]);
+    wr16(CurrentTask + OBJ_Y, to[1]);
+    PlayerWarp();
+}
+
+/* $A9EE: the level's over: shown, the warp-out sparkle ($AA1C) for $18
+   frames, then bank $12 until the epoch moves on; the life is given back
+   and the player is out. */
+static void PlayerLevelOver(void)
+{
+    ObjFlags(0, 4);
+    ObjectAnim(0xAA1C, 6);
+    ObjectSteps(0x18);
+    wr8(CurrentTask + OBJ_FRAME, 0x12);
+    ObjectStepUntil();
+    uint32_t p = Record();
+    wr16(p + P_LIVES, (uint16_t)(rd16(p + P_LIVES) + 1));
+    wr8(p + P_OUT, 0xFF);
+}
+
 /* $A8D4 */
 static void PlayerControl(void)
 {
-    if (rd8(LevelOver))
-        Untranslated("PlayerControl level over", 0xA9EE);
+    if (rd8(LevelOver)) {
+        PlayerLevelOver();
+        return;
+    }
     uint32_t p = Record();
     if (rd8(p + P_DYING)) {
         PlayerDie();
@@ -260,26 +468,41 @@ static void PlayerControl(void)
     }
     uint8_t in = rd8(p + P_INPUT);
     if (in & 0x80) {
-        if (!(in & (UP | DOWN)))
-            Untranslated("PlayerControl rod", 0xAA50);
-        PlayerLadderBuild(in);
+        if (in & (UP | DOWN))
+            PlayerLadderBuild(in);
+        else
+            PlayerRod();
         return;
     }
     wr8(p + P_BUSY, 0);
     if (in & UP && !LadderNear(0, 0xF))
-        Untranslated("PlayerControl cell pairs", 0xA902);
+        PlayerCellPairs();
 }
 
 /* btst Dn,D2 in PlayerTerrain: d2's upper half is clear there (moveq at
    $ACD0, then only word writes), so bits 16..31 read 0. */
 static int TerrainBit(uint16_t w, int16_t n) { return (n & 31) < 16 && w >> (n & 15) & 1; }
 
+/* $AD68: on a lift: no falling or down, and up only at a ladder. d2's
+   upper half is whatever the caller left, so a column past 15 can't be
+   told. */
+static uint8_t PlayerTerrainLift(uint8_t in)
+{
+    in &= (uint8_t)~(FALL | DOWN);
+    int16_t col = (int16_t)(ObjX() >> 4);
+    if ((col & 31) >= 16)
+        Untranslated("PlayerTerrain on a lift past column 15", 0xAD84);
+    if (!(MapRow(LadderMap, (int16_t)((int16_t)(ObjY() + 0xF) >> 4)) >> col & 1))
+        in &= (uint8_t)~UP;
+    return in;
+}
+
 /* $ACB0: drops the moves the map won't allow. Sideways at a ladder top
    (within 8 pixels) becomes up; FALL with nothing below. */
 uint8_t PlayerTerrain(uint8_t in)
 {
     if (rd8(CurrentTask + OBJ_ON_LIFT))
-        Untranslated("PlayerTerrain on a lift", 0xAD68);
+        return PlayerTerrainLift(in);
     in &= (uint8_t)~FALL;
     int16_t col = (int16_t)(ObjX() >> 4);
     int16_t r = (int16_t)((int16_t)(ObjY() + 0xF) >> 4);
@@ -311,11 +534,13 @@ uint8_t PlayerTerrain(uint8_t in)
     return floor >> col & 1 ? in : walled;
 }
 
-/* $AE9E: up a ladder, the climbing frame flipped every 8 pixels. */
-static void PlayerClimbUp(void)
+/* $AE9E (up), $AE8E (down): along a ladder, the climbing frame flipped
+   every 8 pixels. */
+static void PlayerClimb(int down)
 {
-    wr16(CurrentTask + O_FACING, 1);
-    wr32(CurrentTask + OBJ_Y, rd32(CurrentTask + OBJ_Y) - rd32(CurrentTask + OBJ_DX));
+    wr16(CurrentTask + O_FACING, down ? 4 : 1);
+    uint32_t dy = rd32(CurrentTask + OBJ_DX);
+    wr32(CurrentTask + OBJ_Y, rd32(CurrentTask + OBJ_Y) + (down ? dy : (uint32_t)-dy));
     wr8(CurrentTask + OBJ_FRAME + 1, 0xA);
     ObjectAnimStop();
     ObjFlags(1, 0);
@@ -332,22 +557,55 @@ static void PlayerStand(void)
         ObjectAnim(0xAE74, 0xF);
 }
 
+/* $ADA4 (left), $AD8E (right): a step along the floor, facing that way,
+   with the walking animation. */
+static void PlayerWalk(int right)
+{
+    uint32_t me = CurrentTask, dx = rd32(me + OBJ_DX);
+    wr16(me + O_FACING, right ? 8 : 2);
+    wr32(me + OBJ_X, rd32(me + OBJ_X) + (right ? dx : (uint32_t)-dx));
+    ObjFlags(right ? 1 : 0, right ? 0 : 1);
+    if (rd32(me + OBJ_ANIM_START) != 0xADCA)
+        ObjectAnim(0xADCA, 5);
+}
+
+/* $ADDA: a pixel down, drifting sideways if asked; sound 3 as it starts. */
+static void PlayerFall(uint8_t in)
+{
+    uint32_t me = CurrentTask, dx = rd32(me + OBJ_DX);
+    if (in & (LEFT | RIGHT)) {
+        int right = !(in & LEFT);
+        ObjFlags(right ? 1 : 0, right ? 0 : 1);
+        wr16(me + O_FACING, 0x12);
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + (right ? dx : (uint32_t)-dx));
+    }
+    int was = rd8(me + OBJ_FLAGS) & 8;
+    ObjFlags(8, 0);
+    if (!was)
+        PlaySfx(3);
+    wr8(me + OBJ_FRAME + 1, 0x13);
+    wr16(me + OBJ_Y, (uint16_t)(ObjY() + 1));
+    ObjectAnimStop();
+}
+
 /* $ADD0: the move, then a frame (its pea $A878). */
 static int PlayerMove(uint8_t in)
 {
-    if (in & FALL)
-        Untranslated("PlayerMove fall", 0xADDA);
-    ObjFlags(0, 8);
-    if (in & LEFT)
-        Untranslated("PlayerMove left", 0xADA4);
-    if (in & RIGHT)
-        Untranslated("PlayerMove right", 0xAD8E);
-    if (in & UP)
-        PlayerClimbUp();
-    else if (in & DOWN)
-        Untranslated("PlayerMove down", 0xAE8E);
-    else
-        PlayerStand();
+    if (in & FALL) {
+        PlayerFall(in);
+    } else {
+        ObjFlags(0, 8);
+        if (in & LEFT)
+            PlayerWalk(0);
+        else if (in & RIGHT)
+            PlayerWalk(1);
+        else if (in & UP)
+            PlayerClimb(0);
+        else if (in & DOWN)
+            PlayerClimb(1);
+        else
+            PlayerStand();
+    }
     return PlayerStep();
 }
 

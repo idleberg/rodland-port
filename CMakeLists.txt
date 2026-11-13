@@ -24,7 +24,7 @@ add_library(rodland_reflog STATIC src/reflog.c src/sha256.c)
 target_include_directories(rodland_reflog PUBLIC src)
 
 add_library(rodland_core STATIC src/core.c src/sched.c src/paula.c src/blit.c src/frame.c src/gfx.c src/hud.c
-  src/music.c src/bank.c src/flow.c src/level.c src/object.c src/player.c src/enemy.c)
+  src/music.c src/bank.c src/flow.c src/level.c src/object.c src/player.c src/enemy.c src/bonus.c)
 target_include_directories(rodland_core PUBLIC src)
 target_link_libraries(rodland_core PUBLIC rodland_disk rodland_reflog)
 # SYSTEM: minicoro's own warnings aren't ours to fix
@@ -97,8 +97,9 @@ target_link_libraries(parity PRIVATE rodland_runner)
 add_test(NAME parity_master1 COMMAND parity tests/fixtures/master1.log work/ref/master1
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
-# The attract demos, no input (widen-parity ticket 02), skipped without its data.
-add_test(NAME parity_demo1 COMMAND parity tests/fixtures/demo1.log work/ref/demo1
+# The attract demos, no input (widen-parity ticket 02), skipped without its
+# data. Its frame 0 caught FadeIn mid-step; frame 2 is the first settled one.
+add_test(NAME parity_demo1 COMMAND parity --from 2 tests/fixtures/demo1.log work/ref/demo1
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_demo1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path isn't translated: it stops at Start.

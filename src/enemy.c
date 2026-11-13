@@ -15,10 +15,11 @@
 #define E_BLOCKED 0x13D /* a direction not to take, $FF none */
 #define E_TARGET 0x160  /* the player record it goes for */
 #define E_FALLING 0x168
+#define E_HITS 0x140    /* smashes left, 3 at the start */
+#define E_BONUS OBJ_PATH /* +$158: the code of the bonus it leaves */
 
 #define Trails (Vars + 0x15DE) /* a byte a map cell: the way the last enemy left it */
 #define Freeze (Vars + 0x1884) /* word */
-#define Beams (Vars + 0x1842)  /* two, $1A apart */
 
 static uint8_t Kind(void) { return rd8(CurrentTask + OBJ_FRAME); } /* its bank */
 
@@ -97,14 +98,42 @@ static uint16_t Dist(uint16_t a, uint16_t b)
     return (uint16_t)(d < 0 ? -d : d);
 }
 
+/* The player checks walk a4 over Player1 then Player2: it's left on the
+   one that matched, else on Player2. */
+static uint32_t LeftP(uint32_t p)
+{
+    LeftA4 = p == Player1 ? Player1 : Player2;
+    return p;
+}
+
 /* $8EF0: the first player record with P_HIT set whose P_X, P_Y are within
    dx, dy of the object; 0 for none. */
-static uint32_t PlayerTouching(uint16_t dx, uint16_t dy)
+uint32_t PlayerTouching(uint16_t dx, uint16_t dy)
 {
     for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
         if (rd8(p + P_HIT) && Dist((uint16_t)ObjY(), rd16(p + P_Y)) < dy && Dist((uint16_t)ObjX(), rd16(p + P_X)) < dx)
-            return p;
-    return 0;
+            return LeftP(p);
+    return LeftP(0);
+}
+
+/* $8F2E: the first player in within dx, dy of the object; 0 for none. */
+uint32_t PlayerNear(uint16_t dx, uint16_t dy)
+{
+    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
+        if (rd8(p) && Dist((uint16_t)ObjY(), rd16(p + P_Y)) < dy && Dist((uint16_t)ObjX(), rd16(p + P_X)) < dx)
+            return LeftP(p);
+    return LeftP(0);
+}
+
+/* $8D90: the first player in whose rod is held (P_HOLD, x and y words)
+   within dx, dy of the object; 0 for none. */
+uint32_t PlayerHolding(uint16_t dx, uint16_t dy)
+{
+    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
+        if (rd8(p) && rd32(p + P_HOLD) && Dist((uint16_t)ObjY(), rd16(p + P_HOLD + 2)) < dy &&
+            Dist((uint16_t)ObjX(), rd16(p + P_HOLD)) < dx)
+            return LeftP(p);
+    return LeftP(0);
 }
 
 /* $8EBC: a player it touches dies; the enemy goes to state 6 with that
@@ -122,32 +151,113 @@ static int EnemyTouch(void)
     return EnemyState(6, 0x54);
 }
 
-/* $8D6C, $8CA4, $8EBC, $8C72: a rod's beam, a player holding it, a player
-   it touches, a player carrying it. Nonzero if one of them took the frame.
-   All but the touch stop: none in these frames. */
-static int EnemyHits(int touch)
+static void TaskSmashPieces(void);
+
+/* $8E1A: a place of a beam in use within its half width and height of the
+   object; 0 for none. */
+static uint32_t BeamOn(void)
 {
-    for (uint32_t b = Beams; b <= Beams + 0x1A; b += 0x1A)
-        if (rd8(b))
-            Untranslated("EnemyHits beam", 0x8E2A);
-    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
-        if (rd8(p) && rd32(p + P_HOLD))
-            Untranslated("EnemyHits held", 0x8DAE);
-    if (touch && EnemyTouch())
-        return 1;
-    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
-        if (rd8(p) && rd8(p + P_FLAG2))
-            Untranslated("EnemyHits carried", 0x8DF0);
+    for (uint32_t b = Beams; b <= Beams + 0x1A; b += 0x1A) {
+        if (!rd8(b))
+            continue;
+        for (uint32_t at = b + 0xA; at < b + 0x1A; at += 4)
+            if (Dist((uint16_t)ObjX(), rd16(at)) < rd16(b + 6) && Dist((uint16_t)ObjY(), rd16(at + 2)) < rd16(b + 8))
+                return at;
+    }
     return 0;
 }
 
-/* $8C04, $8E70 */
-static void EnemyLifts(void)
+/* $8D6C: a beam on it: the beam's place cleared, its pieces and a points
+   bonus, and it expires. */
+static int EnemyHitBeam(void)
 {
-    wr8(CurrentTask + OBJ_ON_LIFT, 0);
-    if (rd8(Lifts) || rd8(Lifts + 6))
-        Untranslated("EnemyLifts", 0x8E88);
+    uint32_t at = BeamOn();
+    if (!at)
+        return 0;
+    wr32(at, 0);
+    ObjectAlloc(0, TaskSmashPieces);
+    ObjectAlloc(0, TaskBonusPoints);
+    wr16(CurrentTask + OBJ_WATCHED, (uint16_t)(rd16(CurrentTask + OBJ_WATCHED) - 1));
+    wr16(CurrentTask + E_STATE, 0);
+    return 1;
 }
+
+/* $8C7C, $8CFA: knocked away from player p, up 8 pixels: state $A. */
+static int EnemyKnocked(uint32_t p)
+{
+    wr32(CurrentTask + OBJ_RECORD, p);
+    wr16(CurrentTask + OBJ_DX, (int16_t)rd16(p + P_X) > ObjX() ? 0xFFFF : 1);
+    wr16(CurrentTask + OBJ_Y, (uint16_t)(ObjY() - 8));
+    return EnemyState(0xA, 0x32);
+}
+
+/* $8F6A: the glow on a caught enemy, at P_CARRY until it's let go. */
+static void TaskCaughtGlow(void)
+{
+    uint32_t me = CurrentTask;
+    ObjectAnim(0x8FA4, 2);
+    ObjFlags(2, 0);
+    wr8(me + OBJ_FRAME, 0x12);
+    wr16(me + TASK_PRIO, 0xFF);
+    uint32_t at;
+    while ((at = rd32((LeftA4 = rd32(me + OBJ_RECORD)) + P_CARRY)) != 0) {
+        wr16(me + OBJ_Y, (uint16_t)at);
+        wr16(me + OBJ_X, (uint16_t)(at >> 16));
+        if (ObjectStep())
+            break;
+    }
+    ObjectExit();
+}
+
+/* $8CA4: a rod tip on it: caught (state 4, 10 pixels towards the player,
+   the hold now P_CARRY) if the player is within $38 across, else
+   knocked away. */
+static int EnemyHitHeld(void)
+{
+    uint32_t p = PlayerHolding(0x20, 0x10);
+    if (!p)
+        return 0;
+    wr16(CurrentTask + E_CHARGE, 0x32);
+    wr32(CurrentTask + OBJ_RECORD, p);
+    if (Dist(rd16(p + P_X), (uint16_t)ObjX()) > 0x38)
+        return EnemyKnocked(p);
+    wr32(p + P_CARRY, rd32(p + P_HOLD));
+    wr32(p + P_HOLD, 0);
+    int16_t d = (int16_t)rd16(p + P_X) > ObjX() ? -0xA : 0xA;
+    wr16(p + P_CARRY, (uint16_t)(rd16(p + P_CARRY) + d));
+    wr16(CurrentTask + OBJ_X, (uint16_t)(ObjX() + d));
+    ObjectAlloc(0, TaskCaughtGlow); /* $53EA */
+    wr16(CurrentTask + E_STATE, 4);
+    return 1;
+}
+
+/* $8DD2: the first player in whose swinging catch (P_FLAG2, P_CARRY) is
+   within dx, dy of the object; 0 for none. */
+static uint32_t PlayerSwinging(uint16_t dx, uint16_t dy)
+{
+    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
+        if (rd8(p) && rd8(p + P_FLAG2) && rd32(p + P_CARRY) && Dist((uint16_t)ObjY(), rd16(p + P_CARRY + 2)) < dy &&
+            Dist((uint16_t)ObjX(), rd16(p + P_CARRY)) < dx)
+            return LeftP(p);
+    return LeftP(0);
+}
+
+/* $8C72: hit by a swung enemy: knocked away. */
+static int EnemyHitSwung(void)
+{
+    uint32_t p = PlayerSwinging(0x20, 0x10);
+    return p ? EnemyKnocked(p) : 0;
+}
+
+/* $8D6C, $8CA4, $8EBC, $8C72: a beam, a rod tip, a player it touches, a
+   swung enemy. Nonzero if one of them took the frame. */
+static int EnemyHits(int touch)
+{
+    return EnemyHitBeam() || EnemyHitHeld() || (touch && EnemyTouch()) || EnemyHitSwung();
+}
+
+/* $8C04 */
+static void EnemyLifts(void) { ObjectOnLift(); }
 
 /* $8BD2: a pixel down where there's no floor under it. */
 static int EnemyFall(void)
@@ -360,6 +470,34 @@ static int EnemyLevelWith(void)
     }
 }
 
+/* $9492: a lift in use whose top is at most $40 below the object, no
+   farther across than down; 0 for none. */
+static uint32_t LiftBelow(void)
+{
+    for (uint32_t l = Lifts; l <= Lifts + 6; l += 6) {
+        if (!rd8(l))
+            continue;
+        uint16_t down = (uint16_t)(rd16(l + 4) - (uint16_t)ObjY());
+        int16_t across = (int16_t)(rd16(l + 2) - (uint16_t)ObjX());
+        if (down <= 0x40 && (across < 0 ? -across : across) <= (int16_t)down)
+            return l;
+    }
+    return 0;
+}
+
+/* $9468: its target above it and a lift below: turns towards the lift
+   if it's more than 16 pixels off. Nonzero if it turned. */
+static int EnemyLiftChase(void)
+{
+    if (EnemyTargetY() >= ObjY())
+        return 0;
+    uint32_t l = LiftBelow();
+    if (!l)
+        return 0;
+    int16_t d = (int16_t)(ObjX() - (int16_t)rd16(l + 2));
+    return d <= -0x10 ? EnemyGoAlong(1) : d >= 0x10 ? EnemyGoAlong(0) : 0;
+}
+
 /* $9236: every 4 frames at a cell centre on a floor, a new way from the
    cell's trail, which it then leaves its own way in. */
 static void EnemyTurn(void)
@@ -368,9 +506,7 @@ static void EnemyTurn(void)
     wr16(CurrentTask + E_TIMER, (uint16_t)t);
     if (t >= 0 || ObjY() & 0xF || !FloorNear(0, 0x10) || (ObjX() + 8) & 0xE)
         return;
-    if (EnemyTargetY() < ObjY() && (rd8(Lifts) || rd8(Lifts + 6))) /* $9468: a lift up to it */
-        Untranslated("EnemyTurn lift", 0x9476);
-    if (EnemyLevelWith()) {
+    if (EnemyLiftChase() || EnemyLevelWith()) {
         /* $928C stores the direction through a0, meant to be the trail
            cell; here it's still FloorNear's FloorMap, so row 0's high byte
            takes it. */
@@ -452,6 +588,310 @@ static void EnemyGloat(void)
         ObjectAnim(0x879E, 7);
 }
 
+/* $8616: state $A, knocked: slides away, flipping every 4 frames, for
+   E_TIMER frames, then walks. */
+static void EnemyKnockedBack(void)
+{
+    EnemyLook();
+    if (EnemyHitBeam() || EnemyHitHeld())
+        return;
+    EnemyLifts();
+    EnemyFall();
+    ObjectAnimStop();
+    wr8(CurrentTask + OBJ_FRAME + 1, 0xD);
+    uint16_t t = rd16(CurrentTask + E_TIMER);
+    wr16(CurrentTask + E_TIMER, (uint16_t)(t - 1));
+    if (!t) {
+        EnemyState(0, 4);
+        return;
+    }
+    t--;
+    if (!(t & 3))
+        wr8(CurrentTask + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS) ^ 1);
+    int16_t d = (int16_t)(t - 0x28);
+    if (d < 0)
+        return;
+    if ((int16_t)rd16(CurrentTask + OBJ_DX) < 0)
+        d = (int16_t)-d;
+    wr16(CurrentTask + OBJ_X, (uint16_t)(ObjX() + d));
+}
+
+/* $9BA6: a smashed enemy's pieces: sound 5, then a lift's pieces. */
+static void TaskSmashPieces(void)
+{
+    PlaySfx(5);
+    TaskLiftPieces();
+}
+
+/* $870A: the last smash: its pieces and its bonus, 100 points, sound 5,
+   and it expires. */
+static void EnemyDie(uint32_t p)
+{
+    wr32(p + P_CARRY, 0);
+    ObjectAlloc(0, TaskSmashPieces);
+    ObjectAlloc(0, BonusTask(rd8(HurryPaused) ? 0xA4AC : rd32(CurrentTask + E_BONUS)));
+    ScorePopup(0x64);
+    PlaySfx(5);
+    wr16(CurrentTask + OBJ_WATCHED, (uint16_t)(rd16(CurrentTask + OBJ_WATCHED) - 1));
+}
+
+/* $8670: state 4, caught: held at P_CARRY, facing the player; let go at
+   the screen's edges or when the hold ends (state 3). A smash over a floor
+   or ladder takes a hit: state 5, or the last one kills it. */
+static void EnemyCaught(void)
+{
+    uint32_t me = CurrentTask;
+    EnemyLook();
+    ObjectAnimStop();
+    wr8(me + OBJ_FRAME + 1, 0xB);
+    uint32_t p = LeftA4 = rd32(me + OBJ_RECORD);
+    if (rd32(p + P_CARRY)) {
+        wr16(me + OBJ_Y, rd16(p + P_CARRY + 2));
+        int16_t x = (int16_t)rd16(p + P_CARRY);
+        wr16(me + OBJ_X, (uint16_t)x);
+        if (x != (int16_t)rd16(p + P_X))
+            ObjFlags(x < (int16_t)rd16(p + P_X) ? 1 : 0, x < (int16_t)rd16(p + P_X) ? 0 : 1);
+        if (x > 1 && x < 0xFF) {
+            if (!rd8(p + P_SMASH))
+                return;
+            wr8(p + P_SMASH, 0);
+            if (FloorLadderNear(0, 0x14)) {
+                wr16(me + E_HITS, (uint16_t)(rd16(me + E_HITS) - 1));
+                if (!rd16(me + E_HITS)) {
+                    EnemyDie(p);
+                    return;
+                }
+                EnemyState(5, 7);
+                ScorePopup(0x32);
+                PlaySfx(1);
+                return;
+            }
+        } else {
+            wr16(me + OBJ_X, x <= 1 ? 1 : 0xFF);
+            wr16(me + OBJ_Y, (uint16_t)(ObjY() - 0x20));
+        }
+    }
+    wr32(p + P_CARRY, 0);
+    EnemyState(3, 0x2C);
+}
+
+/* $85BC: state 3, dropped: stunned for E_TIMER frames, flipping ever
+   slower, then walks. */
+static void EnemyDropped(void)
+{
+    EnemyLook();
+    if (EnemyHitBeam() || EnemyHitHeld() || EnemyHitSwung())
+        return;
+    EnemyLifts();
+    EnemyFall();
+    ObjectAnimStop();
+    wr8(CurrentTask + OBJ_FRAME + 1, 0xD);
+    uint16_t t = rd16(CurrentTask + E_TIMER);
+    wr16(CurrentTask + E_TIMER, (uint16_t)(t - 1));
+    if (!t) {
+        EnemyState(0, 4);
+        return;
+    }
+    t--;
+    uint16_t d = (uint16_t)(t - (uint16_t)((int16_t)t >> 2));
+    ObjFlags(d & 4 ? 0 : 1, d & 4 ? 1 : 0);
+}
+
+/* $953A: kind 3's throw, from 16 pixels ahead and 8 up: a pixel a frame
+   sideways, rising at first, falling faster each frame up to $18000 and
+   then straight down. A player it touches dies. Until off the bottom. */
+static void TaskThrow(void)
+{
+    uint32_t me = CurrentTask;
+    ObjectWatch(ShotEpoch);
+    ObjFlags(2, 0);
+    wr16(me + TASK_PRIO, 0xFF);
+    ObjectAnim(0x95C8, 3);
+    uint32_t dx = rd8(me + OBJ_FLAGS) & 1 ? 0x10000u : 0xFFFF0000u;
+    ObjFlags(0, 1);
+    wr32(me + OBJ_DX, dx);
+    wr32(me + OBJ_X, rd32(me + OBJ_X) + (dx << 4));
+    wr32(me + OBJ_DY, 0xFFFE8000u);
+    wr16(me + OBJ_Y, (uint16_t)(ObjY() - 8));
+    do {
+        uint32_t x = rd32(me + OBJ_DX), y = rd32(me + OBJ_DY) + 0x1000;
+        if ((int32_t)y >= 0x18000)
+            y = 0x18000, x = 0;
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + x);
+        wr32(me + OBJ_Y, rd32(me + OBJ_Y) + y);
+        wr32(me + OBJ_DX, x);
+        wr32(me + OBJ_DY, y);
+        uint32_t p = PlayerTouching(0xC, 0xC);
+        if (p)
+            wr8(p + P_DYING, 0xFF);
+    } while (!ObjectStep() && (uint16_t)ObjY() < 0xE0);
+    ObjectExit();
+}
+
+#define SHOT_OWNER 0x16C /* long: the enemy a reach comes from */
+#define SHOT_TIP 0x170   /* long: the reach's tip, for its middle */
+#define SHOT_LEFT 0x136  /* frames left */
+
+/* $9802: the middle of kind 7's reach, halfway between the enemy and the
+   tip, for $35 frames. */
+static void TaskReachMiddle(void)
+{
+    uint32_t me = CurrentTask;
+    ObjectAnimStop();
+    wr8(me + OBJ_FRAME + 1, 0x14);
+    wr16(me + SHOT_LEFT, 0x34);
+    do {
+        int16_t x = (int16_t)(rd16(rd32(me + SHOT_OWNER) + OBJ_X) + rd16(rd32(me + SHOT_TIP) + OBJ_X));
+        wr16(me + OBJ_X, (uint16_t)(x >> 1));
+        if (ObjectStep())
+            break;
+        wr16(me + SHOT_LEFT, (uint16_t)(rd16(me + SHOT_LEFT) - 1));
+    } while ((int16_t)rd16(me + SHOT_LEFT) >= 0);
+    ObjectExit();
+}
+
+/* $978A (kind 7), $9726 (kind $E): a reach out of the enemy on its facing
+   side, out and back over len+1 frames: min(t, len - t) * mul + base
+   pixels, at most cap. A player it touches dies. It watches the enemy's
+   state, so it ends if the enemy is hit. */
+static void Reach(uint16_t len, int mul, int16_t base, int16_t cap)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + SHOT_LEFT, len);
+    do {
+        uint16_t t = rd16(me + SHOT_LEFT), d = (uint16_t)(len - t);
+        if (d >= t)
+            d = t;
+        int16_t off = (int16_t)(d * mul + base);
+        if (off > cap)
+            off = cap;
+        if (!(rd8(me + OBJ_FLAGS) & 1))
+            off = (int16_t)-off;
+        wr16(me + OBJ_X, (uint16_t)(rd16(rd32(me + SHOT_OWNER) + OBJ_X) + off));
+        uint32_t p = PlayerTouching(0xC, 0xC);
+        if (p)
+            wr8(p + P_DYING, 0xFF);
+        if (ObjectStep())
+            break;
+        wr16(me + SHOT_LEFT, (uint16_t)(rd16(me + SHOT_LEFT) - 1));
+    } while ((int16_t)rd16(me + SHOT_LEFT) >= 0);
+    ObjectExit();
+}
+
+static void TaskReach7(void)
+{
+    uint32_t me = CurrentTask, mid = ObjectAlloc(0, TaskReachMiddle); /* $53EA */
+    wr8(mid + OBJ_FLAGS, rd8(me + OBJ_FLAGS));
+    wr32(mid + SHOT_OWNER, rd32(me + SHOT_OWNER));
+    wr32(mid + SHOT_TIP, me);
+    ObjectAnimStop();
+    wr8(me + OBJ_FRAME + 1, 0x13);
+    Reach(0x34, 4, 8, 0x40);
+}
+
+static void TaskReachE(void)
+{
+    ObjectAnim(0x9786, 0xC);
+    Reach(0x54, 2, 0x10, 0x20);
+}
+
+/* $53EA, then the shot takes the enemy's flags. */
+static uint32_t EnemyShoot(TaskFn fn)
+{
+    uint32_t o = ObjectAlloc(0, fn);
+    wr8(o + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS));
+    return o;
+}
+
+/* $88EC, $891A: a reach, tied to the enemy and watching its state. */
+static void EnemyReach(TaskFn fn)
+{
+    uint32_t me = CurrentTask, o = EnemyShoot(fn);
+    wr32(o + SHOT_OWNER, me);
+    wr32(o + OBJ_WATCH, me + E_STATE);
+    wr16(o + OBJ_WATCHED, rd16(me + E_STATE));
+}
+
+/* $8964: anim, unless it's already the one running. */
+static void EnemyAnimOnce(uint32_t anim, uint16_t ticks)
+{
+    if (rd32(CurrentTask + OBJ_ANIM_START) != anim)
+        ObjectAnim(anim, ticks);
+}
+
+/* $87A2: state 7, attacking, each kind its own way, until E_TIMER runs
+   out (or it's frozen, hit, on a lift or falling): then walks. */
+static void EnemyAttack(void)
+{
+    uint32_t me = CurrentTask;
+    if (rd16(Freeze))
+        goto walk;
+    if (EnemyHitBeam() || EnemyHitHeld() || EnemyTouch() || EnemyHitSwung())
+        return;
+    if (ObjectOnLift() || (Kind() != 8 && EnemyFall()))
+        goto walk;
+    uint16_t t = rd16(me + E_TIMER);
+    wr16(me + E_TIMER, (uint16_t)(t - 1));
+    if (!t)
+        goto walk;
+    t--;
+    switch (Kind()) {
+    case 2:
+        if (t == 0x20)
+            Untranslated("EnemyAttack kind 2 shot", 0x882E);
+        EnemyAnimOnce(0x8982, 6);
+        return;
+    case 3:
+        if (t == 0xA)
+            EnemyShoot(TaskThrow);
+        EnemyAnimOnce(0x8992, 0xA);
+        return;
+    case 0xA:
+        if (t == 0 || t == 8 || t == 0x10)
+            Untranslated("EnemyAttack kind $A shot", 0x894E);
+        EnemyAnimOnce(0x8997, 4);
+        return;
+    case 0xE:
+        if (t == 0x54)
+            EnemyReach(TaskReachE);
+        EnemyAnimOnce(0x89AC, 4);
+        return;
+    case 7:
+        if (t == 0x34)
+            EnemyReach(TaskReach7);
+        EnemyAnimOnce(0x89A1, 8);
+        return;
+    case 8:
+        if (t >= 0x52) {
+            EnemyAnimOnce(0x89BC, 2);
+            return;
+        }
+        Untranslated("EnemyAttack kind 8 swoop", 0x887A);
+        return;
+    case 0xD:
+        if (t == 0x66)
+            Untranslated("EnemyAttack kind $D shot", 0x88CE);
+        EnemyAnimOnce(0x89B2, 8);
+        return;
+    }
+walk:
+    EnemyWaitTimer();
+    EnemyState(0, 4);
+}
+
+/* $8738: state 5, after a smash: a player it touches dies; E_TIMER frames,
+   then caught again. */
+static void EnemySmashed(void)
+{
+    EnemyTouch();
+    EnemyLook();
+    ObjectAnimStop();
+    wr8(CurrentTask + OBJ_FRAME + 1, 0xC);
+    wr16(CurrentTask + E_TIMER, (uint16_t)(rd16(CurrentTask + E_TIMER) - 1));
+    if (!rd16(CurrentTask + E_TIMER))
+        wr16(CurrentTask + E_STATE, 4);
+}
+
 /* $8398 */
 void EnemyThink(void)
 {
@@ -459,8 +899,13 @@ void EnemyThink(void)
     case 0: EnemyWalk(); break;
     case 1: EnemyClimb(0); break;
     case 2: EnemyClimb(1); break;
+    case 4: EnemyCaught(); break;
+    case 5: EnemySmashed(); break;
     case 6: EnemyGloat(); break;
-    default: Untranslated("EnemyThink state", 0x83A4);
+    case 0xA: EnemyKnockedBack(); break;
+    case 3: EnemyDropped(); break;
+    case 7: EnemyAttack(); break;
+    case 8: Untranslated("EnemyThink state 8", 0x89C0); break;
     }
 }
 

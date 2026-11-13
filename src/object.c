@@ -4,7 +4,6 @@
 
 #define OBJ_SIZE 0x18C
 #define ObjectsFrozen (Vars + 0x188A)
-#define HurryPaused (Vars + 0x1885)
 
 /* $5100 */
 void ObjectWatch(uint32_t word)
@@ -180,6 +179,26 @@ void ObjectStepUntil(void)
         ;
 }
 
+/* $8C04, $9BC8: onto a lift in use whose top is at its feet, within 4
+   pixels up or down and 9 across; nonzero if so. */
+int ObjectOnLift(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(me + OBJ_ON_LIFT, 0);
+    for (uint32_t l = Lifts; l <= Lifts + 6; l += 6) {
+        int16_t top = (int16_t)rd16(l + 4);
+        if (!rd8(l) || top <= 0x10)
+            continue;
+        int16_t dy = (int16_t)(ObjY() + 0x18 - top), dx = (int16_t)(ObjX() - (int16_t)rd16(l + 2));
+        if ((uint16_t)(dy < 0 ? -dy : dy) >= 5 || (uint16_t)(dx < 0 ? -dx : dx) >= 0xA)
+            continue;
+        wr16(me + OBJ_Y, (uint16_t)(top - 0x1C));
+        wr8(me + OBJ_ON_LIFT, 0xFF);
+        return 1;
+    }
+    return 0;
+}
+
 /* $5606 */
 void ObjectAnimStop(void)
 {
@@ -213,16 +232,26 @@ void TaskLoading(void)
     ObjectExit();
 }
 
-/* $9AC8: waits for the level's enemies to be gone. */
+/* $9AC8: once the level's enemies are gone, $C8 frames (a quarter of
+   that with no bonuses out; none in a demo or with $3522(a6)), then the
+   level is over. Ends early if the epoch moves on or it's over already. */
 void TaskLevelEnd(void)
 {
     ObjectWatch(ObjectEpoch);
-    do {
+    for (int16_t n = 0xC8;;) {
         WaitFrame();
         if (ObjectExpired() || rd8(LevelOver))
-            Untranslated("TaskLevelEnd exit", 0x9B06);
-    } while (rd16(EnemiesLeft));
-    Untranslated("TaskLevelEnd", 0x9AEA);
+            TaskExit();
+        if (rd16(EnemiesLeft))
+            continue;
+        if (rd8(DemoMode) || rd8(Vars + 0x3522))
+            break;
+        n = (int16_t)(n - (rd16(Vars + 0x15D6) ? 1 : 4)); /* bonuses out */
+        if (n <= 0)
+            break;
+    }
+    wr8(LevelOver, 0xFF);
+    TaskExit();
 }
 
 /* $9A82: after $BB8 ticks (not counting while $1885(a6) is set), hurry. */

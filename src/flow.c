@@ -63,11 +63,165 @@ void HiScoreInit(void)
     HiScoreLoad();
 }
 
-/* $C824: the high score table, unless a player is in. */
-static void HiScoreShow(void)
+#define TableShown (Vars + 0x34D0)    /* set when the table's reveal is done */
+#define EntryRunning (Vars + 0x34D1)  /* a name entry is open (ticket 04) */
+#define WalkDX 0x16C                  /* a walker's step, 16.16 */
+#define WalkTarget 0x170              /* where it stops on the second pass */
+#define WalkDelay 0x172               /* frames between its passes */
+
+/* $CB50: one line: rank (Top for 1), score, name, level. */
+static void HiScoreLine(uint32_t rank, uint32_t e)
 {
-    if (!AnyPlayerActive())
-        Untranslated("HiScoreShow", 0xC82A);
+    if (rank == 1) {
+        wr16(PrintCol, (uint16_t)(rd16(PrintCol) - 1));
+        PrintString(0xCBAC);
+    } else {
+        PrintNumber(rank, 2);
+    }
+    PrintSpace(), PrintSpace();
+    PrintNumber(rd32(e + 0x12), 6);
+    PrintSpace(), PrintSpace();
+    PrintString(e + 8);
+    PrintSpace(), PrintSpace();
+    PrintNumber((uint16_t)(rd16(e + 0x16) + 1), 2);
+}
+
+/* $CAE6: the heading, then a line an entry, 2 rows apart. */
+static void HiScoreText(void)
+{
+    wr16(PrintDelay, 0);
+    wr32(PrintColours, 0xCEA2);
+    PrintString(0xCB32);
+    wr32(PrintColours, 0xCEC2);
+    uint32_t rank = 1;
+    for (uint32_t e = rd32(HiScores); e != HiScores; e = rd32(e), rank++) {
+        wr16(PrintCol, 4);
+        HiScoreLine(rank, e);
+        wr32(PrintColours, 0xCEE2);
+        wr16(PrintRow, (uint16_t)(rd16(PrintRow) + 2));
+    }
+}
+
+/* $CA92: scrolls the table in from the top, a row a frame, unless cut
+   short; then the whole of it, twice, unless only the abort cut it. */
+static void TaskHiScoreReveal(void)
+{
+    uint32_t row = rd32(Screen) + 0x1DC0;
+    wr8(AttractAbort, 0);
+    for (int n = 0xE0; n; n--) {
+        row -= 0x22;
+        if (AttractAbortCheck())
+            break;
+        ScrollDownFrom(1, row);
+        WaitFrame();
+    }
+    if (rd8(EntryRunning) || !rd8(AttractAbort)) {
+        PlayAreaRestore();
+        WaitFrame();
+        PlayAreaRestore();
+    }
+    wr8(TableShown, 0xFF);
+    TaskExit();
+}
+
+/* $CA68: the table drawn into the screen, then revealed. */
+static void HiScoreTable(void)
+{
+    TextToScreen();
+    HiScoreText();
+    TextToLists();
+    SyncPoint(0xCA74);
+    wr8(TableShown, 0);
+    SpawnTaskVblRetry(0, 0x116, TaskHiScoreReveal);
+    do
+        Yield();
+    while (!rd8(TableShown));
+}
+
+/* $CE02: walks across the screen at its first height, then again at the
+   top until near WalkTarget, then its last animation until the epoch
+   moves on. */
+static void Walk(void)
+{
+    uint32_t me = CurrentTask;
+    ObjectAnim(0xCE92, 6);
+    uint16_t x0 = rd16(me + OBJ_X);
+    do
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + WalkDX));
+    while (!ObjectStep() && (int16_t)rd16(me + OBJ_X) >= -0x10 && (int16_t)rd16(me + OBJ_X) < 0x110);
+    wr16(me + OBJ_X, x0);
+    wr16(me + OBJ_Y, 0x1C);
+    if (rd16(me + WalkDelay))
+        YieldN(rd16(me + WalkDelay));
+    for (;;) {
+        int16_t d = (int16_t)(rd16(me + OBJ_X) - rd16(me + WalkTarget));
+        if (d < 0)
+            d = (int16_t)-d;
+        if (d - 1 <= 0)
+            break;
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + WalkDX));
+        if (ObjectStep())
+            break;
+    }
+    if (rd8(me + OBJ_FRAME) == 2 && rd16(LastKeyCode) == 0x40)
+        Untranslated("Walk key", 0xCE70);
+    ObjectAnim(0xCE97, 10);
+    ObjectStepUntil();
+    ObjectExit();
+}
+
+static void WalkSet(uint16_t x, uint16_t y, uint16_t target, uint32_t dx, uint16_t delay, uint8_t bank)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_X, x);
+    wr16(me + OBJ_Y, y);
+    wr16(me + WalkTarget, target);
+    wr32(me + WalkDX, dx);
+    wr16(me + WalkDelay, delay);
+    wr8(me + OBJ_FRAME, bank);
+}
+
+/* $CD7E, $CDAC, $CDD6: the three walkers. */
+static void TaskWalker2(void)
+{
+    YieldN(0x82);
+    WalkSet(0x10C, 0xA0, 0x80, 0xFFFE8000u, 0, 2);
+    Walk();
+}
+
+static void TaskWalker0(void)
+{
+    WalkSet(0xFFF0, 0x70, 0x60, 0x10000, 0, 0);
+    ObjFlags(1, 0);
+    Walk();
+}
+
+static void TaskWalker1(void)
+{
+    YieldN(0x14);
+    WalkSet(0x110, 0xA0, 0xA0, 0xFFFF0000u, 0x1E, 1);
+    Walk();
+}
+
+/* $C824: the high score table with the walkers, for $226 ticks or until
+   cut short, unless a player is in. */
+void HiScoreShow(void)
+{
+    if (AnyPlayerActive())
+        return;
+    ScreenClear();
+    WaitFrame();
+    WaitFrame();
+    PaletteSet(0x4B06);
+    ScreenFill();
+    HiScoreTable();
+    if (rd8(AttractAbort))
+        return;
+    ObjectSpawn(TaskWalker0);
+    ObjectSpawn(TaskWalker1);
+    ObjectSpawn(TaskWalker2);
+    WaitTicksAbortable(0x226);
+    wr16(ObjectEpoch, (uint16_t)(rd16(ObjectEpoch) + 1));
 }
 
 /* $D29E: pack 37, kept at TitlePicture. */
@@ -127,7 +281,7 @@ static void PictureLoad(uint16_t n)
 }
 
 /* $D4AC */
-static void PictureFree(void) { FreeMem(rd32(Picture), rd32(PictureSize)); }
+void PictureFree(void) { FreeMem(rd32(Picture), rd32(PictureSize)); }
 
 /* $D564: the next $C0 x $60 picture of the strip at $34E4(a6). */
 static void PictureShowImage(void) { PictureBlit(0x224, 0xC0, 0x60, 0x900, rd32(PictureStrip), NULL); }
@@ -179,11 +333,33 @@ static void PictureShow(void)
     CopperClear(0xDBBC);
 }
 
-/* $4536 */
-static void RunDemo(void)
+static void PlayGame(void);
+
+/* $4536: a demo: both players join on their streams for DemoIndex's level;
+   their EXTRA letters, scores and the level are put back after. */
+void RunDemo(void)
 {
-    if (!AnyPlayerActive())
-        Untranslated("RunDemo", 0x453C);
+    if (AnyPlayerActive())
+        return;
+    wr32(Vars + 0x3528, 0); /* meaning unknown */
+    for (uint32_t i = 0; i < 0xE0; i += 4)
+        wr32(Vars + 0x15DE + i, 0); /* the enemies' trails */
+    uint8_t extra1 = rd8(Player1 + P_EXTRA), extra2 = rd8(Player2 + P_EXTRA);
+    uint32_t score1 = rd32(Player1 + P_SCORE), score2 = rd32(Player2 + P_SCORE);
+    uint16_t level = rd16(LevelIndex);
+    wr8(DemoMode, 0xFF);
+    do
+        WaitFrame();
+    while (!AnyPlayerActive());
+    PlayGame();
+    wr16(DemoIndex, (uint16_t)((rd16(DemoIndex) + 1) & 3));
+    wr8(JoinBlocked, 0);
+    wr8(DemoMode, 0);
+    wr16(LevelIndex, level);
+    wr32(Player2 + P_SCORE, score2);
+    wr32(Player1 + P_SCORE, score1);
+    wr8(Player2 + P_EXTRA, extra2);
+    wr8(Player1 + P_EXTRA, extra1);
 }
 
 /* $44CA: title, pictures and demos until a player joins. */
@@ -196,6 +372,7 @@ void Attract(void)
     BankLoadPending();
     TitlePictureLoad();
     while (!AnyPlayerActive()) {
+        SyncPoint(0x44EA);
         wr16(SongRequest, 0);
         if (!rd16(DemoIndex))
             wr16(SongRequest, 4);
@@ -234,7 +411,14 @@ static void LevelBanksRef(uint32_t rec)
     BankRef(rd8(rec + 0x11));
 }
 
-/* $481E: one level, from loading it to InGame. */
+/* $4802 */
+static void LevelBanksUnref(uint32_t rec)
+{
+    BankUnref(rd8(rec + 0x10));
+    BankUnref(rd8(rec + 0x11));
+}
+
+/* $481E: one level, from loading it to its end. */
 void LevelPlay(void)
 {
     if (!AnyPlayerActive())
@@ -282,15 +466,49 @@ void LevelPlay(void)
     do
         Yield();
     while (AnyPlayerActive() && !rd8(LevelOver));
-    Untranslated("LevelPlay end", 0x4950);
+    /* $4950: every object, shot, enemy and player ends, and the level's
+       banks and map pack are let go */
+    WaitTicks(0x1E);
+    wr8(InGame, 0);
+    wr16(ObjectEpoch, (uint16_t)(rd16(ObjectEpoch) + 1));
+    wr16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+    wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
+    wr8(RenderInGame, 0);
+    BlitQueueWait();
+    wr16(PlayerEpoch, (uint16_t)(rd16(PlayerEpoch) + 1));
+    MapPackUnref();
+    LevelBanksUnref(rd32(LevelRecord));
+    for (size_t i = 0; i < sizeof banks / sizeof *banks; i++)
+        BankUnref(banks[i]);
+    wr8(ScreenCleared, 0);
+}
+
+/* $49BC: a player with all of EXTRA gets the bonus game (untranslated). */
+static void ExtraCheck(void)
+{
+    if (rd8(DemoMode) || !AnyPlayerActive())
+        return;
+    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
+        if (rd8(p) && rd8(p + P_EXTRA) == 0x1F)
+            Untranslated("ExtraCheck bonus game", 0x49E2);
+}
+
+/* $464A: the pictures after levels 1, 13 and 39 (untranslated). */
+static void LevelPictures(void)
+{
+    if (rd8(DemoMode) || !AnyPlayerActive())
+        return;
+    uint16_t next = (uint16_t)(rd16(LevelIndex) + 1);
+    if (next == 2 || next == 0xE || next == 0x28)
+        Untranslated("LevelPictures", 0x4674);
 }
 
 /* $45A2: levels from 0 until the players are out. */
 static void PlayGame(void)
 {
     wr16(LevelIndex, 0);
-    if (rd8(DemoMode))
-        Untranslated("PlayGame demo", 0x45AC);
+    if (rd8(DemoMode)) /* DemoLevels, $459A */
+        wr16(LevelIndex, rd16(0x459A + rd16(DemoIndex) * 2u));
     wr16(Vars + 0x352E, 0); /* both: meaning unknown */
     wr8(Vars + 0x3520, 0);
     wr8(AbortOnFire, 0xFF);
@@ -298,8 +516,32 @@ static void PlayGame(void)
         WaitFrame();
     if (!rd8(DemoMode))
         PictureScreen(1);
-    LevelPlay();
-    Untranslated("PlayGame", 0x45D8);
+    for (;;) {
+        LevelPlay();
+        ExtraCheck();
+        LevelPictures();
+        wr8(JoinBlocked, 0xFF);
+        if (!rd8(DemoMode) && AnyPlayerActive()) /* $46A2 */
+            Untranslated("PlayGame between levels", 0x46B0);
+        if (rd8(DemoMode) || !AnyPlayerActive())
+            break;
+        wr16(LevelIndex, (uint16_t)(rd16(LevelIndex) + 1));
+        if (rd16(LevelIndex) >= 0x28)
+            break;
+    }
+    /* $4600 */
+    wr8(AbortOnFire, 0);
+    wr16(SongRequest, 0);
+    BankFreeUnused();
+    MapPackFreeStale();
+    FadeOut();
+    ScreenClear();
+    wr16(FadeDark, 0);
+    PaletteRefresh();
+    if (rd8(Vars + 0x3520))
+        Untranslated("PlayGame picture 5", 0x4626);
+    if (!rd8(DemoMode)) /* $4D00 */
+        Untranslated("GameOverScreen", 0x4D06);
 }
 
 /* $44AE..: the high scores, then attract and game, forever. */
@@ -384,6 +626,13 @@ void TaskCodeSumResume(uint32_t sp)
     CodeSumFrom((uint16_t)rd32(sp + 4), (uint16_t)rd32(sp + 8), rd32(sp + 12));
 }
 
+/* TaskPlayer's waits: it yields with its record in a4 ($B23E..$B33A). */
+static void PlayerWaitFrame(void)
+{
+    LeftA4 = rd32(CurrentTask + 0x116);
+    WaitFrame();
+}
+
 /* $B344 */
 static void PlayerStreamsOff(uint32_t p)
 {
@@ -391,21 +640,35 @@ static void PlayerStreamsOff(uint32_t p)
     wr8(p + P_RECORDING, 0);
 }
 
-/* $B34E: a demo plays its stream back (untranslated). */
+/* $B34E: in a demo, DemoIndex's stream from the start, played back, or
+   recorded if down (4) is held. */
 static void DemoStreamStart(uint32_t p)
 {
     PlayerStreamsOff(p);
-    if (rd8(DemoMode))
-        Untranslated("DemoStreamStart", 0xB356);
+    if (!rd8(DemoMode))
+        return;
+    wr32(p + P_STREAM_AT, rd32(p + P_STREAMS) - 2 + sext16((uint16_t)(rd16(DemoIndex) * 0x100)));
+    wr16(p + P_STREAM_LEFT - 1, 1);
+    wr8(p + P_INPUT, 0xFF);
+    wr8(p + ((uint8_t)rd16(rd32(p + P_JOY)) == 4 ? P_RECORDING : P_PLAYBACK), 0xFF);
 }
 
-/* $B38C: the port byte, or the demo stream's (untranslated). */
+/* $B38C: the port word, or in playback the stream's byte, each held for
+   the frames after it. */
 static uint16_t PlayerReadInput(uint32_t p)
 {
     uint16_t in = rd16(rd32(p + P_JOY));
-    if (rd8(p + P_PLAYBACK))
-        Untranslated("PlayerReadInput playback", 0xB3A0);
-    if (rd8(p + P_RECORDING))
+    if (rd8(p + P_PLAYBACK)) {
+        uint32_t at = rd32(p + P_STREAM_AT);
+        wr8(p + P_STREAM_LEFT, (uint8_t)(rd8(p + P_STREAM_LEFT) - 1));
+        if (!rd8(p + P_STREAM_LEFT)) {
+            at += 2;
+            wr8(p + P_STREAM_LEFT, rd8(at + 1));
+        }
+        wr32(p + P_STREAM_AT, at);
+        return rd8(at);
+    }
+    if (rd8(p + P_RECORDING)) /* the demo recorder: out of scope */
         Untranslated("PlayerReadInput record", 0xB3BC);
     return in;
 }
@@ -414,9 +677,11 @@ static uint16_t PlayerReadInput(uint32_t p)
 static void PlayerLife(void)
 {
     do {
-        WaitFrame();
-        if (!rd8(AbortOnFire))
-            Untranslated("PlayerLife out of a level", 0xB33A);
+        PlayerWaitFrame();
+        if (!rd8(AbortOnFire)) { /* $B33A: the game's over: no lives left */
+            wr16(rd32(CurrentTask + 0x116) + P_LIVES, 0);
+            return;
+        }
     } while (!rd8(InGame) || rd8(LevelOver));
     uint32_t p = rd32(CurrentTask + 0x116);
     wr8(p + P_DEAD, 0);
@@ -431,7 +696,7 @@ static void PlayerLife(void)
     do { /* the input, a frame at a time, until the object ends the life */
         wr8(p + P_INPUT_PREV, rd8(p + P_INPUT));
         wr8(p + P_INPUT, (uint8_t)PlayerReadInput(p));
-        WaitFrame();
+        PlayerWaitFrame();
         p = rd32(CurrentTask + 0x116);
     } while (!rd8(p + P_DEAD));
     if (rd32(p + P_SCORE) > rd32(p + P_HISCORE))
@@ -451,7 +716,7 @@ static void PlayerGame(void)
     wr32(p + P_HISCORE, 0);
     wr8(p + P_EXTRA, 0);
     do
-        WaitFrame();
+        PlayerWaitFrame();
     while (!rd8(AbortOnFire));
     do {
         p = rd32(CurrentTask + 0x116);
@@ -479,7 +744,7 @@ static void TaskPlayerWait(void)
                 wr8(rd32(CurrentTask + 0x116), 0);
             }
         }
-        WaitFrame();
+        PlayerWaitFrame();
     }
 }
 

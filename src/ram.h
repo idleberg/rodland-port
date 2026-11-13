@@ -78,6 +78,9 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define BlitSource (Vars + 0x10B8u)        /* two copper list structs TaskRender restores from */
 #define BlitSource2 (Vars + 0x10BCu)
 #define ObjectEpoch (Vars + 0x140Cu)       /* bumped to end every object watching it (ObjectSpawn's default) */
+#define HurryPaused (Vars + 0x1885u)       /* meaning unknown: enemies leave $A4AC, objects freeze ($54B6) */
+#define PlayerEpoch (Vars + 0x140Eu)       /* the same for the players' objects; QuitGame bumps it */
+#define ShotEpoch (Vars + 0x1410u)         /* the same for enemies' shots */
 #define EnemyEpoch (Vars + 0x1412u)        /* the same for enemies; QuitGame bumps it */
 #define ObjectsHidden (Vars + 0x1498u)     /* ObjectDraw draws nothing while set */
 #define LevelCount (Vars + 0x1414u)        /* bumped as each level starts */
@@ -104,6 +107,8 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define FadeDark (Vars + 0x3508u)          /* towards black, 0..$100 */
 #define PaletteCurrent (Vars + 0x350Au)
 #define Shot (Vars + 0x189Eu)             /* long: x, y words of kind $D's shot, 0 none; +4 its direction */
+#define Beams (Vars + 0x1842u)            /* two bonus beams, $1A apart (bonus.c) */
+#define CellPairs (Vars + 0x1580u)        /* two, 8 bytes each (x, y of each end), from the record's +8 and +$C */
 #define Lifts (Vars + 0x1876u)            /* two, 6 apart: +0 in use, +2 x, +4 y */
 #define LevelOver (Vars + 0x3521u)
 #define GameQuit (Vars + 0x3522u)          /* set by QuitGame */
@@ -117,7 +122,8 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 
 /* Player record, $50 bytes at Player1 and Player2. */
 #define PLAYER_LEN 0x50u
-#define P_FLAG2 0x2         /* meaning unknown; enemies check it ($8DD2) */
+#define P_SMASH 0x1         /* set for a frame as a smash lands */
+#define P_FLAG2 0x2         /* set while a smash swings round; enemies check it ($8DD2) */
 #define P_OUT 0x3           /* no lives drawn */
 #define P_BANK 0x4          /* its sprite bank */
 #define P_DEAD 0x5          /* set by its object as a life ends */
@@ -138,13 +144,17 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define P_LADDERS 0x1A      /* bumped as a ladder is built; its ladders watch it */
 #define P_X 0x1C            /* its object's position, copied each frame */
 #define P_Y 0x1E
-#define P_HOLD 0x20         /* long, meaning unknown; enemies check it ($8D90) */
+#define P_HOLD 0x20         /* long: the rod tip's x and y words while it's out; enemies check it ($8D90) */
+#define P_CARRY 0x24        /* long: where the caught enemy is held, x and y words; 0 for none */
 #define P_SCORE 0x28
 #define P_HISCORE 0x2C
 #define P_HUD_ROW 0x36
 #define P_LIFE_COLOURS 0x38
 #define P_LIFE_CHAR 0x3C
 #define P_LIVES 0x44
+#define P_STREAMS 0x46      /* long: its demo streams, $100 bytes each */
+#define P_STREAM_AT 0x4A    /* long: the stream's current (byte, frames) pair */
+#define P_STREAM_LEFT 0x4F  /* frames left on that pair */
 
 /* Task block, $116 bytes; a list head is a block too. */
 #define TASK_NEXT 0x0
@@ -164,6 +174,7 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define OBJ_X 0x122            /* 16.16 */
 #define OBJ_Y 0x126            /* 16.16 */
 #define OBJ_DX 0x12A
+#define OBJ_DY 0x12E           /* long, 16.16, where an object keeps one */
 #define OBJ_FLAGS 0x145        /* bit 0 mirrored, 1 keeps its priority, 2 hidden, 5/6 other draws */
 #define OBJ_FRAME 0x146        /* word: bank, then frame */
 #define OBJ_ANIM 0x148         /* cursor into frame bytes, $FF loops */

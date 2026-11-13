@@ -534,7 +534,7 @@ static void disk_off(void)
    entry" from +$122 of its block and idles at +$11C (jsr Yield; bra.s)
    when entry returns. +$116 is left for a task's argument (TaskPlayer's
    record). Call diff_sync() and orig_entries() after the last. */
-#define MAX_BOTH 4
+#define MAX_BOTH 6
 static uint32_t BothBlk[MAX_BOTH];
 static int NBoth;
 
@@ -570,6 +570,8 @@ static void frame_both(int passes)
         orig_call(0x510A);
         RunTaskListMain();
     }
+    if (CoreStopReason())
+        fprintf(stderr, "core stopped: %s\n", CoreStopReason());
     assert(!CoreStopReason());
     assert(diff_compare(stderr) == 0);
 }
@@ -705,6 +707,92 @@ static void test_game_flow(const uint8_t *adf)
     disk_off();
 }
 
+/* HiScoreShow ($C824) from demo1's frame $453, with TaskRender and
+   TaskCopperSwap: the screen filled, the table printed and scrolled in a
+   row a frame, the three walkers, then the epoch bumped after $226 ticks.
+   Then again with fire pressed half way through the reveal. */
+static void test_hiscore_show(void)
+{
+    for (int cut = 0; cut < 2; cut++) {
+        assert(diff_load("work/ref/demo1/chip_453.bin", 0) == 0);
+        dirty_free_memory();
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        spawn_both(TaskBody, 0xC824, 0, 0, 0);
+        Body = HiScoreShow, Done = 0;
+        uint16_t epoch = rd16(ObjectEpoch);
+        diff_sync();
+        orig_entries();
+        int i = 0, walkers = 0;
+        for (; i < 1000 && !Done; i++) {
+            if (cut && i == 0x70)
+                both8(AttractAbort, 0xFF);
+            frame_both(3);
+            int n = 0;
+            for (uint32_t t = rd32(TaskListVbl); t != TaskListVbl; t = rd32(t))
+                n += rd32(t + OBJ_WATCH) == ObjectEpoch;
+            walkers = n > walkers ? n : walkers;
+        }
+        assert(Done);
+        assert(cut ? walkers == 0 && rd16(ObjectEpoch) == epoch : walkers == 3 && rd16(ObjectEpoch) == epoch + 1);
+    }
+}
+
+/* RunDemo ($4536) from demo1's frame $A29, as both demos (DemoIndex 0,
+   level 4, then 1, level 11): both players join on their streams, with
+   TaskRender, TaskCopperSwap and both TaskPlayers. Loads take no frames, so
+   the demos don't play as captured, but both sides play the same. After
+   1500 frames the enemies are ended, and the level, the game and the demo
+   wind down as the captured ones do. */
+static void test_demo(const uint8_t *adf)
+{
+    for (uint16_t demo = 0; demo < 2; demo++) {
+        /* free memory as the dump has it: a lift's record pointer is
+           whatever its block held, and the $A5 filler isn't an address */
+        assert(diff_load("work/ref/demo1/chip_A29.bin", 0) == 0);
+        disk_instant(adf);
+        orig_call(0xD4AC); /* the attract loop's PictureFree, which comes before RunDemo */
+        PictureFree();
+        both16(DemoIndex, demo);
+        both8(Player1, 0), both8(Player2, 0);
+        both8(JoinBlocked, 0);
+        both8(FrameSkip, 0); /* VblHandler, which clears it, doesn't run here */
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        wr32(spawn_both(TaskPlayer, 0xB23E, 1, 0, 0) + 0x116, Player1);
+        wr32(spawn_both(TaskPlayer, 0xB23E, 1, 0, 0) + 0x116, Player2);
+        /* the lifts take their record from here (ObjectSpawn copies +$15C):
+           in the capture, $7F80FFC, in Kickstart ROM */
+        both32(spawn_both(TaskBody, 0x4536, 0, 0, 0) + 0x15C, 0x07F80FFC);
+        Body = RunDemo, Done = 0;
+        diff_sync();
+        orig_entries();
+        int i = 0, in_game = 0, moved = 0;
+        for (; i < 1500 && !Done; i++) {
+            /* with no frames for its loads, TaskLoading first runs after
+               LevelPlay moved LevelCount on, so it would walk (and keep the
+               queues busy) for good: move it on again once faded out */
+            if (!moved && !rd8(InGame) && rd16(FadeDark) == 0x100 && rd16(LevelCount)) {
+                both16(LevelCount, (uint16_t)(rd16(LevelCount) + 1));
+                moved = 1;
+            }
+            frame_both(3);
+            in_game += rd8(InGame) != 0;
+        }
+        /* the captured demos end when their enemies are gone; here the
+           enemies are ended before the hurry-up ($BB8 ticks) comes */
+        both16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
+        for (; i < 3000 && !Done; i++)
+            frame_both(3);
+        fprintf(stderr, "demo %u: %d frames, %d in game, scores %u %u\n", demo, i, in_game, rd32(Player1 + P_SCORE),
+                rd32(Player2 + P_SCORE));
+        assert(Done && in_game > 100 && rd16(DemoIndex) == demo + 1);
+        disk_off();
+    }
+}
+
 int main(void)
 {
     FILE *f = fopen(CHIP0, "rb");
@@ -743,6 +831,13 @@ int main(void)
     test_hiscore_init(adf);
     test_attract(adf);
     test_game_flow(adf);
+    if ((f = fopen("work/ref/demo1/chip_453.bin", "rb"))) {
+        fclose(f);
+        test_hiscore_show();
+        test_demo(adf);
+    } else {
+        puts("skip: no work/ref/demo1");
+    }
     puts("ok");
     return 0;
 }

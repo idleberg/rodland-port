@@ -1,0 +1,201 @@
+#include "core.h"
+
+/* Bonuses: what a smashed enemy leaves ($266C's table), VBL objects that
+   rise out of it, settle on the floor and wait for a player to touch them. */
+
+#define BonusesOut (Vars + 0x15D6)  /* bonuses on screen */
+#define PointsCount (Vars + 0x1882) /* points bonuses so far, up to 4 */
+#define B_SLOT 0x16C                /* long: its Beams entry, once taken */
+
+/* Beams entry, $1A bytes: +0 in use, +2 the player's record, +6 and +8 its
+   half width and height, +$A four x, y word pairs (cleared by a hit). */
+#define BEAM_RECORD 0x2
+#define BEAM_W 0x6
+#define BEAM_H 0x8
+#define BEAM_AT 0xA
+
+/* $A458: a player within $A, 8 takes it, and a free Beams entry if there
+   is one: 100 points. Nonzero if it was taken. */
+static int BonusTaken(void)
+{
+    uint32_t me = CurrentTask, p = PlayerNear(0xA, 8);
+    if (!p)
+        return 0;
+    wr32(me + OBJ_RECORD, p);
+    uint32_t b = Beams;
+    if (rd8(b)) {
+        b += 0x1A;
+        if (rd8(b))
+            return 0;
+    }
+    wr8(b, 0xFF);
+    for (uint32_t i = 0; i < 0x10; i += 4)
+        wr32(b + BEAM_AT + i, 0);
+    wr16(b + BEAM_W, 0x10);
+    wr16(b + BEAM_H, 0x10);
+    wr32(b + BEAM_RECORD, rd32(me + OBJ_RECORD));
+    wr32(me + B_SLOT, b);
+    ScorePopup(0x64);
+    return 1;
+}
+
+/* A floor bit, which btst reads from a register whose upper half the
+   original never set: unknown past column 15. */
+static int FloorBit(int16_t y, int16_t col, uint32_t pc)
+{
+    if ((col & 31) >= 16)
+        Untranslated("bonus floor bit past column 15", pc);
+    return rd16(FloorMap + sext16((uint16_t)((y >> 4) * 2))) >> col & 1;
+}
+
+/* $A3E0: after 10 ticks and sound 6, rises 16 frames, then settles onto
+   the floor until a player takes it. Returns then; if the shot epoch
+   moves on first, it exits. */
+static void BonusOut(void)
+{
+    wr16(BonusesOut, (uint16_t)(rd16(BonusesOut) + 1));
+    ObjectWatch(ShotEpoch);
+    WaitTicks(0xA);
+    PlaySfx(6);
+    for (int16_t n = 0x10; n; n--) {
+        wr16(CurrentTask + OBJ_Y, (uint16_t)(ObjY() - (n >> 2)));
+        ObjectStep();
+    }
+    for (;;) {
+        if (BonusTaken()) {
+            wr16(BonusesOut, (uint16_t)(rd16(BonusesOut) - 1));
+            return;
+        }
+        if (ObjY() < 0xC0) {
+            int16_t col = (int16_t)(ObjX() >> 4);
+            if (FloorBit((int16_t)(ObjY() + 0xF), col, 0xA42E) || !FloorBit((int16_t)(ObjY() + 0x10), col, 0xA440))
+                wr16(CurrentTask + OBJ_Y, (uint16_t)(ObjY() + 1));
+        }
+        if (ObjectStep())
+            ObjectExit();
+    }
+}
+
+/* $9DF0: taken, a beam along the floor away from the player, 3 pixels a
+   frame, its place in its Beams entry; it ends at the screen's edges or
+   when it hits an enemy (which clears the entry's place), with sound 8. */
+static void TaskBonusBeam(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_FRAME, 0x1300);
+    BonusOut();
+    if (ObjectExpired())
+        ObjectExit();
+    ObjectAnim(0x9E94, 1);
+    wr32(me + OBJ_DX, 0xFFFD0000u);
+    if (ObjX() > (int16_t)rd16((LeftA4 = rd32(me + OBJ_RECORD)) + P_X)) {
+        wr32(me + OBJ_DX, 0x30000);
+        ObjFlags(1, 0);
+    }
+    uint32_t b = rd32(me + B_SLOT);
+    wr16(b + BEAM_AT, (uint16_t)(rd16(b + BEAM_AT) - 1));
+    for (;;) {
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + OBJ_DX));
+        b = rd32(me + B_SLOT);
+        if (!rd32(b + BEAM_AT) || ObjX() <= 0xC || ObjX() > 0xF4) {
+            PlaySfx(8);
+            ObjectAnim(0x9E97, 5);
+            ObjFlags(0, 1);
+            ObjectStepUntil();
+            break;
+        }
+        wr16(b + BEAM_AT, (uint16_t)ObjX());
+        wr16(b + BEAM_AT + 2, (uint16_t)ObjY());
+        if (ObjectStep()) {
+            wr8(LeftA3, 0); /* $9E88's sf (a3) follows a yield: the last task's a3 */
+            break;
+        }
+    }
+    wr8(rd32(me + B_SLOT), 0);
+    ObjectExit();
+}
+
+/* $9DDC: its place into its Beams entry, and a frame. */
+static void BlastStep(void)
+{
+    uint32_t b = rd32(CurrentTask + B_SLOT);
+    wr16(b + BEAM_AT, (uint16_t)ObjX());
+    wr16(b + BEAM_AT + 2, (uint16_t)ObjY());
+    ObjectStep();
+}
+
+/* $9D72: taken, a blast $30 either way from the cell above, sound 8, 10
+   flashes of two frames ($9DD2: 5 steps each). */
+static void TaskBonusBlast(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_FRAME, 0x1309);
+    BonusOut();
+    if (ObjectExpired())
+        ObjectExit();
+    uint32_t b = rd32(me + B_SLOT);
+    wr16(b + BEAM_W, 0x30);
+    wr16(b + BEAM_H, 0x30);
+    wr16(me + OBJ_Y, (uint16_t)((ObjY() - 1) & 0xFFF0));
+    wr8(me + OBJ_FRAME, 0x13);
+    PlaySfx(8);
+    for (int n = 0xA; n; n--)
+        for (uint8_t f = 0x18; f <= 0x19; f++) {
+            wr8(me + OBJ_FRAME + 1, f);
+            for (int k = 0; k < 5; k++)
+                BlastStep();
+        }
+    wr8(rd32(me + B_SLOT), 0);
+    ObjectExit();
+}
+
+/* $A622: a player within $A, 8 takes it: its points ($16C), sound $A, and
+   it expires. */
+static void PointsTaken(void)
+{
+    uint32_t p = PlayerNear(0xA, 8);
+    if (!p)
+        return;
+    wr32(CurrentTask + OBJ_RECORD, p);
+    ScorePopup(rd16(CurrentTask + B_SLOT));
+    PlaySfx(0xA);
+    wr16(CurrentTask + OBJ_WATCHED, (uint16_t)(rd16(CurrentTask + OBJ_WATCHED) - 1));
+}
+
+/* $A5AC: what a beam's enemy leaves: 500, 1000, 2000, 3000, then 4000
+   points ($A644), rising, then settling onto the floor until taken. */
+void TaskBonusPoints(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(BonusesOut, (uint16_t)(rd16(BonusesOut) + 1));
+    ObjectWatch(ShotEpoch);
+    uint16_t n = rd16(PointsCount);
+    if (n < 4)
+        wr16(PointsCount, (uint16_t)(n + 1));
+    wr16(me + B_SLOT, rd16(0xA644 + n * 2u));
+    wr8(me + OBJ_FRAME + 1, (uint8_t)(n + 7));
+    wr8(me + OBJ_FRAME, 0x10);
+    for (int16_t k = 0x10; k; k--) {
+        wr16(me + OBJ_Y, (uint16_t)(ObjY() - (k >> 2)));
+        PointsTaken();
+        ObjectStep();
+    }
+    do {
+        PointsTaken();
+        if (!FloorBit((int16_t)(ObjY() + 0x10), (int16_t)(ObjX() >> 4), 0xA60C))
+            wr16(me + OBJ_Y, (uint16_t)(ObjY() + 1));
+    } while (!ObjectStep());
+    wr16(BonusesOut, (uint16_t)(rd16(BonusesOut) - 1));
+    ObjectExit();
+}
+
+/* The bonus an enemy leaves, by the code address in its +$158. */
+TaskFn BonusTask(uint32_t addr)
+{
+    switch (addr) {
+    case 0x9DF0: return TaskBonusBeam;
+    case 0x9D72: return TaskBonusBlast;
+    }
+    Untranslated("bonus", addr);
+    return 0;
+}

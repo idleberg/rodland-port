@@ -149,6 +149,8 @@ void CopperClear(uint32_t at) { CopperRuns(at, 1); }
 /* $C292: frame f at (x, y), clipped to the play area, queued on list and
    cookie-cut into its bitplanes. The original takes the window in d2..d5;
    ObjectDraw, its one caller so far, passes the play area. */
+uint32_t LeftA3, LeftA4;
+
 void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list)
 {
     enum { top = 0, bottom = 0xE0, left = 0, right = 0x100 };
@@ -204,6 +206,7 @@ void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list)
     wr16(q + 6, 0);
     wr32(list + 4, q + 6);
     dst += rd32(list);
+    LeftA3 = mask, LeftA4 = dst + 3 * 0x1DC0; /* a3, a4 as the original leaves them */
     for (int p = 0; p < 4; p++, dst += 0x1DC0, src += sext16(plane))
         BlitStart(con, masks, dst, src, mask, dst, dmod, smod, smod, dmod, size);
 }
@@ -221,18 +224,55 @@ void QueueClearBoth(void)
     IntsOn();
 }
 
-/* $BBD6: clears the screen at $89C(a6), queues the same clear of the play
-   area for both lists, and waits for it. Only D is used, so the other
-   pointers and modulos are the original's leftovers; the port writes 0. */
-void ScreenClear(void)
+/* $BBE4: fills the screen at $89C(a6) through minterm con, queues the same
+   copy of the play area for both lists, and waits for it. Only D is used,
+   so the other pointers and modulos are the original's leftovers; the port
+   writes 0. */
+static void ScreenBlit(uint32_t con)
 {
-    wr8(ScreenCleared, 0xFF);
     BlitQueueWait();
     IntsOff();
-    BlitStart(0x01000000u, 0, 0, 0, 0, rd32(Screen), 0, 0, 0, 0, 0xE011);
+    BlitStart(con, 0, 0, 0, 0, rd32(Screen), 0, 0, 0, 0, 0xE011);
     BlitQueueAdd(0x3811, 0, 0);
     IntsOn();
     BlitQueueWait();
+}
+
+/* $BBD6 */
+void ScreenClear(void)
+{
+    wr8(ScreenCleared, 0xFF);
+    ScreenBlit(0x01000000u);
+}
+
+/* $BBCA: every bit set, ScreenCleared left alone. */
+void ScreenFill(void) { ScreenBlit(0x01FF0000u); }
+
+/* $C0FA: an A-to-D copy of all 4 planes, 34-byte rows. C is the list
+   struct the original's a1 holds; B and the C and B modulos are leftovers
+   (the port writes 0). */
+static void PlanesCopy(uint32_t c, uint32_t a, uint32_t d, uint16_t mod, uint16_t size)
+{
+    for (int p = 0; p < 4; p++, a += 0x1DC0, d += 0x1DC0)
+        BlitStart(0x09F00000u, 0xFFFFFFFFu, c, 0, a, d, 0, 0, mod, mod, size);
+}
+
+/* $C0B4: scrolls the shown list's play area down n rows into the list
+   being drawn, the n rows at src above it. */
+void ScrollDownFrom(uint16_t n, uint32_t src)
+{
+    uint32_t other = rd32(CopperListOther), shown = rd32(CopperList);
+    PlanesCopy(other, src, rd32(other), 2, (uint16_t)(n << 6 | 0x10));
+    PlanesCopy(shown, rd32(shown), rd32(other) + sext16((uint16_t)(n * 34)), 2, (uint16_t)((0xE0 - n) << 6 | 0x10));
+}
+
+/* $C212: BlitSource's play area into the list being drawn, once the queue
+   is empty. */
+void PlayAreaRestore(void)
+{
+    BlitQueueWait();
+    uint32_t src = rd32(BlitSource);
+    PlanesCopy(src, rd32(src), rd32(rd32(CopperListOther)), 0, 0x3811);
 }
 
 /* $D3EE: rotates the 7 colour words, 4 bytes apart, ending at at. */
@@ -378,6 +418,7 @@ void FadeOut(void)
 {
     do {
         PaletteRefresh();
+        SyncPoint(0xBC46);
         WaitFrame();
         wr16(FadeDark, (uint16_t)(rd16(FadeDark) + 0x18));
     } while (rd16(FadeDark) < 0x100);
@@ -561,6 +602,16 @@ static void PrintChar(uint8_t c)
     wr16(PrintCol, (uint16_t)(rd16(PrintCol) + 1));
     if (rd16(PrintDelay))
         WaitTicks((int16_t)rd16(PrintDelay));
+}
+
+/* $C76A */
+void PrintSpace(void) { PrintChar(' '); }
+
+/* $C73C: value's last digits through PrintString, from TextBuf. */
+void PrintNumber(uint32_t value, uint16_t digits)
+{
+    wr8(NumberFormat(value, digits, TextBuf), 0);
+    PrintString(TextBuf);
 }
 
 /* $C748: a NUL-ended string through PrintChar. With $3523(a6) set, fire

@@ -155,8 +155,11 @@ void BankUnref(uint16_t bank) { wr16(BankRefs + (uint16_t)(bank * 2), (uint16_t)
 static void FrameFree(uint32_t f)
 {
     FreeMem(rd32(f + 8), (uint32_t)(int32_t)(int16_t)rd16(f + 0x12));
-    if (rd32(f + 0xC) != f)
-        Untranslated("FrameFree mirror", 0xB810);
+    uint32_t m = rd32(f + 0xC);
+    if (m != f) { /* the mirrored copy: $16 bytes plus 5 for each in its +$12 count */
+        uint16_t n = rd16(m + 0x12);
+        FreeMem(m, sext16((uint16_t)(n * 4 + n + 0x16)));
+    }
 }
 
 /* $B7B2: the frames' masks, then the bank. The walk stops at bank + size,

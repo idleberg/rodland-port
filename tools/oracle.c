@@ -43,6 +43,7 @@
 #define MAX_PASSES 64
 /* An address Musashi reads as bra.s *: where the CPU waits out a load. */
 #define PARK 0xF00100u
+#define ROM_START 0xF80000u /* to $FFFFFF on the 24-bit bus */
 
 static uint8_t Mem[MEM], Ref[MEM], Mask[MEM], Ran[MEM];
 static uint8_t Adf[ADF_LEN];
@@ -82,6 +83,10 @@ static unsigned Read(unsigned a, unsigned n)
         return 0;
     if ((a & ~1u) == 0xDFF01E) /* INTREQR at $BD44 */
         return Cur && Cur->ovr ? 0x20 : 0;
+    /* Kickstart ROM: ScorePopup adds to a stale record pointer there (re/notes.md).
+       ponytail: no ROM image, so 0; load one if a read's value ever matters */
+    if (a >= ROM_START)
+        return 0;
     die("read", a);
     return 0;
 }
@@ -108,7 +113,7 @@ static void Write(unsigned a, unsigned v, unsigned n)
         }
         return;
     }
-    if ((a & 0xFFE000u) == 0xBFC000u)
+    if ((a & 0xFFE000u) == 0xBFC000u || a >= ROM_START)
         return;
     die("write", a);
 }

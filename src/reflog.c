@@ -237,6 +237,9 @@ const uint32_t SyncPoints[] = {
     0x4E18, /* LoadingScreen: spawning TaskLoading, after "Loading" is printed */
     0x48F4, /* LevelPlay: bsr FadeOut, after MapDraw and the level setup */
     0xBC68, /* FadeIn: bsr WaitFrame, after each step's PaletteRefresh */
+    0x44EA, /* Attract: clr.w SongRequest, after HiScoreInit or the last demo */
+    0xCA74, /* the high-score table: sf $34D0(a6), after its glyphs, before the reveal task */
+    0xBC46, /* FadeOut: bsr WaitFrame, after each step's PaletteRefresh */
 };
 const int NSyncPoints = (int)(sizeof SyncPoints / sizeof *SyncPoints);
 

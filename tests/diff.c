@@ -16,6 +16,7 @@ static void TaskEnded(uint32_t blk) { residue_take_task(&Res, ram, blk); }
 #define MAX_STEPS 10000000L
 #define CUSTOM 0xDFF000u
 #define DMACONR 0x002u
+#define ROM 0xF80000u /* Kickstart, to $FFFFFF: ScorePopup's stale record pointers land there */
 
 static void Bad(const char *op, unsigned addr)
 {
@@ -33,6 +34,8 @@ static unsigned Read(unsigned a, unsigned n, const char *op)
     }
     if (n <= 2 && (a & ~1u) == CUSTOM + DMACONR)
         return 0; /* BBUSY clear: blits are synchronous in the port */
+    if (a >= ROM)
+        return 0; /* no ROM image; the port's ScorePopup drops its add there too */
     Bad(op, a);
     return 0;
 }
@@ -44,6 +47,8 @@ static void Write(unsigned a, unsigned v, unsigned n, const char *op)
             orig_ram[a + i] = (uint8_t)v;
         return;
     }
+    if (a >= ROM)
+        return;
     if (n == 1 || (a & 0xFFF000u) != CUSTOM)
         Bad(op, a);
     for (unsigned i = 0; i < n; i += 2) { /* a long is two words, high first */
