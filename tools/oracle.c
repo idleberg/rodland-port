@@ -9,15 +9,14 @@
 
    <ref out> gets the run as a reference dir parity can replay against:
    trace.txt, vars.bin and chip dumps at <refdir>'s dump frames. A frame is
-   settled when a step ended at it, not inside DiskIo. (TaskHud yields from
-   six sites in turn, so the oracle's passes never settle and every step
-   runs all 64; its draws are idempotent and their scratch is masked.)
+   settled when a step ended at it, not inside DiskIo.
    Parity against it checks the translations alone: the original's CPU
    time, which the port doesn't model, is out of the picture.
 
    The port's frame model: a frame is the keyboard events, VblHandler (IRQ 3,
    to its rte), then main-list passes ($440C) until two in a row yield at the
-   same sites, at most 64. The VBL only comes between steps, or inside
+   same sites, at most 64, with TaskHud where <refdir>'s trace has it (ADR
+   0012, frame.c's MainLoop). The VBL only comes between steps, or inside
    DiskIo. The seams are the port's: DiskIo copies sectors from the ADF and
    runs input_load_vbls frames, a sync point runs input_sync_vbls frames,
    ReadJoysticks writes the logged bytes, $BD44
@@ -58,6 +57,8 @@ static Residue Res;
 static const char *OutDir, *RefDir;
 static FILE *OutTrace, *OutVars;
 static int Boundary; /* the next VBL starts a step, not one inside DiskIo */
+static Trace RefTrace;      /* <refdir>'s trace: TaskHud's sites */
+static uint32_t HudSite;
 
 static uint32_t reg(m68k_register_t r) { return m68k_get_reg(NULL, r); }
 
@@ -179,7 +180,7 @@ static void record(void)
     if (!OutDir)
         return;
     fwrite(Mem + TIER1_START, 1, TIER1_LEN, OutVars);
-    trace_write_frame(OutTrace, Frame, 0, Boundary);
+    trace_write_frame(OutTrace, Frame, HudSite, Boundary); /* where parity's HudTargetHook finds it */
     trace_chip_path(RefDir, Frame, path, sizeof path);
     FILE *f = Boundary ? fopen(path, "rb") : NULL;
     if (!f)
@@ -288,9 +289,11 @@ static void pass(void)
     step(&budget);
     for (uint32_t pc; (pc = reg(M68K_REG_PC)) != MAIN_LOOP;) {
         if (pc == YIELD) {
-            uint32_t a5 = reg(M68K_REG_A5);
-            if (a5 != 0x20548 && a5 != 0x2065E && a5 != 0x20774) /* a task's, not the dispatcher's */
-                Sites = (Sites ^ Read(reg(M68K_REG_A7), 4) ^ a5) * 0x100000001B3u;
+            uint32_t a5 = reg(M68K_REG_A5), ret = Read(reg(M68K_REG_A7), 4);
+            if (hud_site(ret - 4) == ret - 4) /* TaskHud's, as the port's YieldHud */
+                HudSite = ret - 4;
+            else if (a5 != 0x20548 && a5 != 0x2065E && a5 != 0x20774) /* a task's, not the dispatcher's */
+                Sites = (Sites ^ ret ^ a5) * 0x100000001B3u;
         }
         if (pc == DISK_IO) {
             disk_io();
@@ -356,6 +359,11 @@ int main(int argc, char **argv)
         }
     }
 
+    if (trace_open(&RefTrace, RefDir, err)) {
+        fprintf(stderr, "oracle: %s\n", err);
+        return 2;
+    }
+    HudSite = hud_site_parked(Mem, MEM, 0x20548); /* TaskListMain */
     m68k_init();
     m68k_set_cpu_type(M68K_CPU_TYPE_68000);
     m68k_pulse_reset();
@@ -367,18 +375,29 @@ int main(int argc, char **argv)
     m68k_set_reg(M68K_REG_A6, 0x1F488); /* Vars */
     m68k_set_reg(M68K_REG_PC, MAIN_LOOP);
     Boundary = 1; /* the start dump itself */
+    int settled = trace_settled(&RefTrace, from), known = 0; /* frame.c's StepSettled, LastKnown */
     while (Frame <= last) {
         keys();
         differ += compare(argv[2], &syms) != 0;
         vbl();
+        /* frame.c's MainLoop, step for step */
+        int need = settled && known ? 7 : 0, moved = 0, seed = settled && !known, p;
+        uint32_t frame = Frame;
         uint64_t prev = 0;
-        for (int p = 1; p <= MAX_PASSES; p++) {
+        for (p = 1; p <= MAX_PASSES; p++) {
+            uint32_t hud = HudSite;
             Sites = 0;
             pass();
-            if (p > 1 && Sites == prev)
-                break;
+            moved += HudSite != hud;
+            if (Frame != frame)
+                need = 0;
+            uint32_t at = trace_settled(&RefTrace, Frame) ? hud_site(RefTrace.pc[Frame]) : 0;
+            int repeat = p > 1 ? Sites == prev && (at || HudSite == hud) : at && seed;
             prev = Sites;
+            if (repeat && (!at || (HudSite == at && moved >= need)))
+                break;
         }
+        settled = p <= MAX_PASSES, known = 1;
         Boundary = 1;
     }
     if (OutDir) {

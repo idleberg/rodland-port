@@ -325,12 +325,46 @@ static void test_settled_rule(void)
     fclose(sym);
 }
 
+static void put32(uint8_t *m, uint32_t a, uint32_t v)
+{
+    m[a] = (uint8_t)(v >> 24), m[a + 1] = (uint8_t)(v >> 16), m[a + 2] = (uint8_t)(v >> 8), m[a + 3] = (uint8_t)v;
+}
+
+/* TaskHud's position: the bsr Yield at or before the pc. On a bsr HudDraw*
+   the draw hasn't run, so it's the yield before; the bra back is after the
+   last yield. */
+static void test_hud_site(void)
+{
+    assert(hud_site(0xAED0) == 0xAED0 && hud_site(0xAED4) == 0xAED0);
+    assert(hud_site(0xAED6) == 0xAED6 && hud_site(0xAEDA) == 0xAED6);
+    assert(hud_site(0xAEDE) == 0xAEDE && hud_site(0xAEE2) == 0xAEDE);
+    assert(hud_site(0xAEFE) == 0xAEFE && hud_site(0xAF02) == 0xAEFE);
+    assert(hud_site(0xAECE) == 0 && hud_site(0xAF04) == 0 && hud_site(0x5122) == 0);
+
+    /* a main list head at $100 -> $200 -> $300 -> back to the head; the
+       block at $300 is TaskHud, its stale sp at $3F0 holding $AEE2 */
+    static uint8_t m[0x400];
+    put32(m, 0x100, 0x200);
+    put32(m, 0x200, 0x300);
+    put32(m, 0x200 + 0xE, 0x2F0);
+    put32(m, 0x2F0, 0x5164);
+    put32(m, 0x300, 0x100);
+    put32(m, 0x300 + 0xE, 0x3F0);
+    put32(m, 0x3F0, 0xAEE2);
+    assert(hud_site_parked(m, sizeof m, 0x100) == 0xAEDE);
+    put32(m, 0x3F0, 0x5164);
+    assert(hud_site_parked(m, sizeof m, 0x100) == 0);
+    put32(m, 0x300, 0x300); /* a loop that misses the head ends too */
+    assert(hud_site_parked(m, sizeof m, 0x100) == 0);
+}
+
 /* argv[1]: an empty directory for the synthetic trace */
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     test_reads_trace_dir(argv[1]);
     test_settled_rule();
+    test_hud_site();
     test_log_round_trip();
     test_sync_lines();
     test_seek_skips_earlier_loads_and_syncs();

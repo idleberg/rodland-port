@@ -63,6 +63,13 @@ static int slow_ram_same(const char *refdir)
     return same;
 }
 
+/* The reference's TaskHud site at a settled frame (ADR 0012). */
+static Trace *HudTrace;
+static uint32_t TraceHudSite(uint32_t frame)
+{
+    return trace_settled(HudTrace, frame) ? hud_site(HudTrace->pc[frame]) : 0;
+}
+
 int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Symbols *syms, FILE *out)
 {
     static uint8_t chip[CHIP_LEN];
@@ -89,6 +96,9 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     InputSource src = {.log = log};
     input_seek(&src, from);
     CoreSeedRam(chip);
+    StepSettled = trace_settled(&trace, from);
+    HudTrace = &trace;
+    HudTargetHook = TraceHudSite;
     CoreAttachInput(&src);
     Frame = from;
     Track = 0;
@@ -118,6 +128,7 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     AllocHook = NULL;
     DiskReadHook = NULL;
     TaskExitHook = NULL;
+    HudTargetHook = NULL;
     CoreAttachInput(NULL);
     status = parity_finish(&p, status);
     trace_close(&trace);

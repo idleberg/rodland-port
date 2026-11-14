@@ -1,3 +1,5 @@
 # Port the task scheduler as native coroutines
 
 The original game has no frame loop. It runs a cooperative task scheduler: tasks with their own stacks, one VBL-list pass per frame, and a main list that runs in leftover time. The port keeps that scheduler 1:1. Each task is a C coroutine with a native stack, and `Yield`, `WaitTicks`, `SpawnTask*` and `TaskExit` are the switch points. We don't split routines into state machines or write one step function per game state, because that would break the one-to-one match with the original routines that parity (ADR 0001) and the Musashi tests (ADR 0005) depend on. One frame step runs the VBL handler, then main-list passes until a pass yields at the same sites as the pass before (with a cap), then presents. Task blocks stay in flat RAM (ADR 0003), but their saved `sp` and stack contents can't match the original, so parity masks `+$E..+$111` of every live task block.
+
+Amended by ADR 0012: with a reference site, `TaskHud`'s yields leave the settle check and the step also runs on until `TaskHud` is there.

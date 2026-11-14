@@ -346,6 +346,35 @@ int trace_has_chip(const Trace *t, uint32_t frame)
     return whole;
 }
 
+uint32_t hud_site(uint32_t pc)
+{
+    static const uint32_t sites[] = {0xAED0, 0xAED6, 0xAEDE, 0xAEE6, 0xAEEE, 0xAEF6, 0xAEFE};
+    if (pc < sites[0] || pc >= 0xAF04) /* TaskHud's range, HudDrawLevel after it */
+        return 0;
+    uint32_t at = sites[0];
+    for (size_t i = 0; i < sizeof sites / sizeof *sites && sites[i] <= pc; i++)
+        at = sites[i];
+    return at;
+}
+
+static uint32_t be32_at(const uint8_t *m, uint32_t len, uint32_t a)
+{
+    return a <= len - 4 ? (uint32_t)m[a] << 24 | (uint32_t)m[a + 1] << 16 | (uint32_t)m[a + 2] << 8 | m[a + 3] : 0;
+}
+
+uint32_t hud_site_parked(const uint8_t *ram, uint32_t len, uint32_t head)
+{
+    /* +0 the next block, +$E the saved sp (ram.h's TASK_NEXT, TASK_SP);
+       a bounded walk, so a corrupt list still ends */
+    uint32_t blk = be32_at(ram, len, head);
+    for (int n = 0; blk && blk != head && n < 256; n++, blk = be32_at(ram, len, blk)) {
+        uint32_t site = hud_site(be32_at(ram, len, be32_at(ram, len, blk + 0xE)));
+        if (site)
+            return site;
+    }
+    return 0;
+}
+
 static int is_settled_routine(const char *name)
 {
     return strcmp(name, "Yield") == 0 || strcmp(name, "MainLoop") == 0 ||

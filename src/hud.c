@@ -142,24 +142,25 @@ static void HudDrawCheat(void)
     IntsOn();
 }
 
-/* The loop from step at on: a Yield before each draw, never a wait. */
+/* The loop from step at on: a Yield before each draw, never a wait. Each
+   yield names its bsr Yield's address (YieldHud, ADR 0012). */
 static void HudLoop(int at)
 {
     for (;; at = 0) {
         switch (at) {
-        case 0: Yield(); /* fall through */
+        case 0: YieldHud(0xAED0); /* fall through */
         case 1: HudDrawLevel(); /* fall through */
-        case 2: Yield(); /* fall through */
+        case 2: YieldHud(0xAED6); /* fall through */
         case 3: HudDrawLives(); /* fall through */
-        case 4: Yield(); /* fall through */
+        case 4: YieldHud(0xAEDE); /* fall through */
         case 5: HudDrawScores(); /* fall through */
-        case 6: Yield(); /* fall through */
+        case 6: YieldHud(0xAEE6); /* fall through */
         case 7: HudDrawExtras(); /* fall through */
-        case 8: Yield(); /* fall through */
+        case 8: YieldHud(0xAEEE); /* fall through */
         case 9: HudDrawPaused(); /* fall through */
-        case 10: Yield(); /* fall through */
+        case 10: YieldHud(0xAEF6); /* fall through */
         case 11: HudDrawCheat(); /* fall through */
-        default: Yield();
+        default: YieldHud(0xAEFE);
         }
     }
 }
@@ -167,12 +168,14 @@ static void HudLoop(int at)
 /* $AED0 */
 void TaskHud(void) { HudLoop(0); }
 
-/* Returns into the loop: after each Yield, and after HudDrawScores ($AEE6),
-   where a dump taken mid-draw leaves the stale sp of the Yield before it. */
+/* Returns into the loop: after each Yield, and after each draw ($AED6,
+   $AEDE, ...), where a dump taken mid-draw leaves the stale sp of the Yield
+   before it. */
 void TaskHudResume(uint32_t sp)
 {
-    static const uint32_t at[][2] = {{0xAED4, 1}, {0xAEDA, 3}, {0xAEE2, 5}, {0xAEE6, 6},
-                                     {0xAEEA, 7}, {0xAEF2, 9}, {0xAEFA, 11}, {0xAF02, 0}};
+    static const uint32_t at[][2] = {{0xAED4, 1}, {0xAED6, 2}, {0xAEDA, 3}, {0xAEDE, 4}, {0xAEE2, 5},
+                                     {0xAEE6, 6}, {0xAEEA, 7}, {0xAEEE, 8}, {0xAEF2, 9}, {0xAEF6, 10},
+                                     {0xAEFA, 11}, {0xAEFE, 12}, {0xAF02, 0}};
     for (size_t i = 0; i < sizeof at / sizeof *at; i++)
         if (at[i][0] == rd32(sp))
             HudLoop((int)at[i][1]);

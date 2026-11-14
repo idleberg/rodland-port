@@ -168,20 +168,50 @@ static void VblFrame(void)
     Frame++;
 }
 
+uint32_t (*HudTargetHook)(uint32_t frame);
+int StepSettled;
+static int LastKnown; /* a step has run since the seed */
+
+static uint32_t HudTarget(void) { return HudTargetHook ? HudTargetHook(Frame) : 0; }
+
+#define HUD_YIELDS 7 /* TaskHud's bsr Yields, one round of its six draws */
+
 /* $440C: bsr RunTaskListMain; bra MainLoop. The port leaves the loop when a
-   pass yields at the same sites as the pass before. */
+   pass yields at the same sites as the pass before (ADR 0012). TaskHud yields
+   from a new site each pass, so without a reference site it keeps the step
+   going to the cap, and every draw runs; with one, its yields don't count
+   and the step ends once it is there. The site only places TaskHud within
+   its loop, not how many rounds it ran: after a settled step the original's
+   main list was idle and TaskHud got round every draw first; after an
+   unsettled one, or across a load or sync wait (Frame moved in the passes),
+   it was busy and takes the first time there. A first pass counts as
+   settled only after a settled seed, the reference's frame 0 to 1, where the
+   original runs no main-list pass at all and TaskHud yields where it stood.
+   Frame is read after each pass: a DiskIo can move it. */
 static int MainLoop(void)
 {
+    int need = StepSettled && LastKnown ? HUD_YIELDS : 0, moved = 0;
+    int seed = StepSettled && !LastKnown;
+    uint32_t frame = Frame;
     uint64_t prev = 0;
     for (MainPasses = 1; MainPasses <= STEP_MAX_PASSES; MainPasses++) {
+        uint32_t hud = HudSite;
         YieldSites = 0;
         RunTaskListMain();
         if (CoreStopReason())
             return STEP_STOPPED;
-        if (MainPasses > 1 && YieldSites == prev)
-            return STEP_SETTLED;
+        moved += HudSite != hud;
+        if (Frame != frame)
+            need = 0;
+        uint32_t at = HudTarget();
+        int repeat = MainPasses > 1 ? YieldSites == prev && (at || HudSite == hud) : at && seed;
         prev = YieldSites;
+        if (repeat && (!at || (HudSite == at && moved >= need)))
+            break;
     }
+    LastKnown = 1;
+    if (MainPasses <= STEP_MAX_PASSES)
+        return STEP_SETTLED;
     MainPasses = STEP_MAX_PASSES;
     return STEP_CAPPED;
 }
@@ -194,6 +224,7 @@ int CoreStep(void)
     if (CoreStopReason())
         return STEP_STOPPED;
     int step = MainLoop(); /* then present: nothing yet */
+    StepSettled = step == STEP_SETTLED;
     /* The original's dump at frame N is taken at VblHandler N's entry, after
        the keyboard interrupt: N's keys are in before parity compares it. The
        next VblFrame applies them again, which changes nothing. */
@@ -323,8 +354,10 @@ done:
 
 void CoreSeedRam(const uint8_t *chip)
 {
+    StepSettled = LastKnown = 0;
     if (chip) {
         memcpy(ram, chip, RAM_SIZE);
+        HudSite = hud_site_parked(ram, RAM_SIZE, TaskListMain); /* before TasksResume rewrites the sps */
         TasksResume();
     }
     wr32(0x60, CopylockKey);

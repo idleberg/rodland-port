@@ -51,6 +51,117 @@ static void test_restless_task_hits_cap(void)
     assert(Frame == 2);
 }
 
+/* A TaskHud stand-in: yields from three of TaskHud's sites in turn. */
+static int HudRuns;
+static void TaskHudLike(void)
+{
+    for (;;) {
+        HudRuns++;
+        YieldHud(0xAED0);
+        YieldHud(0xAED6);
+        YieldHud(0xAEDE);
+    }
+}
+
+static uint32_t Target;
+static uint32_t target(uint32_t frame)
+{
+    (void)frame;
+    return Target;
+}
+
+/* Without a reference site TaskHud keeps every step unsettled, as it does
+   the original's spare time: each step runs all its passes, so every HUD
+   field is redrawn. */
+static void test_hud_without_a_target_runs_to_the_cap(void)
+{
+    reset();
+    HudTargetHook = NULL;
+    SpawnTaskMain(0, 0x116, TaskHudLike);
+    assert(CoreStep() == STEP_CAPPED);
+    assert(MainPasses == STEP_MAX_PASSES && HudSite == 0xAED0); /* 64 = 21 * 3 + 1 */
+}
+
+/* With a target the step runs on until TaskHud sits at it, settled. */
+static void test_step_ends_at_the_hud_target(void)
+{
+    reset();
+    CoreSeedRam(NULL);
+    HudTargetHook = target;
+    Target = 0xAED0;
+    HudRuns = 0;
+    SpawnTaskMain(0, 0x116, TaskHudLike);
+    assert(CoreStep() == STEP_SETTLED);
+    assert(MainPasses == 4 && HudSite == 0xAED0 && HudRuns == 2);
+    assert(StepSettled);
+
+    /* after a settled step the main list is idle and TaskHud gets round
+       every draw first: 7 yields at least, then on to the site */
+    Target = 0xAED6;
+    assert(CoreStep() == STEP_SETTLED);
+    assert(MainPasses == 7 && HudSite == 0xAED6);
+    assert(Frame == 2 && rd32(TickCount) == 2);
+    Target = 0xAED6; /* already there: a whole cycle on is 9 */
+    assert(CoreStep() == STEP_SETTLED);
+    assert(MainPasses == 9 && HudSite == 0xAED6);
+
+    /* after an unsettled one it was busy: the first time two passes agree
+       with TaskHud there */
+    StepSettled = 0;
+    Target = 0xAEDE;
+    assert(CoreStep() == STEP_SETTLED);
+    assert(MainPasses == 4 && HudSite == 0xAEDE);
+    HudTargetHook = NULL;
+}
+
+static int LoadNow;
+static void TaskLoadOnCue(void)
+{
+    for (;;) {
+        if (LoadNow) {
+            LoadNow = 0;
+            DiskIo(0, 0, 0x8000, 0);
+        }
+        Yield();
+    }
+}
+
+/* A load inside the step is busy time, even after a settled step: the
+   first time TaskHud is there ends it. */
+static void test_step_across_a_load_takes_the_first_hud_match(void)
+{
+    reset();
+    CoreSeedRam(NULL);
+    HudTargetHook = target;
+    Target = 0xAED0;
+    SpawnTaskMain(0, 0x116, TaskHudLike);
+    SpawnTaskMain(1, 0x116, TaskLoadOnCue);
+    assert(CoreStep() == STEP_SETTLED && MainPasses == 4 && Frame == 1);
+
+    Loads[0] = (InputLoad){.frame = 1, .vbls = 3};
+    Log.nloads = 1;
+    LoadNow = 1;
+    Target = 0xAED6;
+    assert(CoreStep() == STEP_SETTLED);
+    assert(Frame == 2 + 3 && MainPasses == 4 && HudSite == 0xAED6); /* not 7 */
+    HudTargetHook = NULL;
+}
+
+/* The first step from a dump the reference has settled: one pass can do,
+   TaskHud yielding where it stood (the original's frame 0 to 1). */
+static void test_first_step_from_a_settled_seed(void)
+{
+    reset();
+    CoreSeedRam(NULL);
+    StepSettled = 1;
+    HudTargetHook = target;
+    Target = 0xAED0;
+    SpawnTaskMain(0, 0x116, TaskHudLike);
+    assert(CoreStep() == STEP_SETTLED);
+    assert(MainPasses == 1 && HudSite == 0xAED0);
+    HudTargetHook = NULL;
+}
+
 static int VblRuns;
 
 static void TaskVblCount(void)
@@ -324,6 +435,10 @@ int main(int argc, char **argv)
 {
     test_empty_lists_settle();
     test_restless_task_hits_cap();
+    test_hud_without_a_target_runs_to_the_cap();
+    test_step_ends_at_the_hud_target();
+    test_first_step_from_a_settled_seed();
+    test_step_across_a_load_takes_the_first_hud_match();
     test_pause_freezes_tick();
     test_key_in_before_frame_compare();
     test_disk_io_runs_logged_vbls();

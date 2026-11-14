@@ -1,3 +1,5 @@
 # Mask the text routines' scratch
 
 `TaskHud` redraws its six HUD fields in a loop that never waits, one draw per main-list pass. In the original, how far that loop gets before a vblank depends on CPU time; in the port it depends on how many passes `MainLoop` runs. Every draw goes through the text routines, which leave a cursor, screen offset and font pointer at `$18BC`..`$18C7(a6)` and the formatted string in the `$350E(a6)` buffer. So at a settled frame those 24 bytes say which draw ran last, and the port can't know that. Master1's first settled frame (`$105`) already differs there and nowhere else. Each draw sets all of them before use, so nothing reads them across draws, and parity masks them. We rejected logging the HUD step per settled frame and stopping `MainLoop` there: that would mean another capture field and another stop rule, all to match bytes nothing reads.
+
+Superseded in part by ADR 0012: parity now syncs `TaskHud` to the reference trace's site, which the trace already holds, so the scratch mask stays but the HUD step is no longer left to chance.

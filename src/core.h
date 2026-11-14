@@ -60,6 +60,11 @@ void Resume(uint32_t sp);
 /* Bumped at each task's Yield with its block and call site; MainLoop
    compares it between passes. */
 extern uint64_t YieldSites;
+/* TaskHud's Yield (ADR 0012): leaves YieldSites alone, since TaskHud yields
+   from a new site every pass, and sets HudSite to the original's address of
+   that bsr Yield. */
+void YieldHud(uint32_t site);
+extern uint32_t HudSite; /* hud_site (reflog.h) of where TaskHud is */
 
 /* A named fatal stop. Inside a task it parks the task and the step returns
    STEP_STOPPED with the reason; outside one it prints and exits. */
@@ -244,8 +249,18 @@ enum { STEP_SETTLED, STEP_CAPPED, STEP_STOPPED };
    a row yield at the same sites. STEP_CAPPED: STEP_MAX_PASSES ran without
    settling; the core can still step. STEP_STOPPED: see CoreStopReason; the
    core can't. A DiskIo inside the passes runs more frames, so Frame can
-   grow by more than 1. */
+   grow by more than 1.
+
+   With HudTargetHook giving a site for the frame the step has reached,
+   TaskHud's yields don't count and the step also runs on until TaskHud is
+   there, after a full round of its draws when the step before ended settled
+   (ADR 0012, MainLoop in frame.c). */
 int CoreStep(void);
+/* NULL, or the reference's TaskHud site at frame (0: none). */
+extern uint32_t (*HudTargetHook)(uint32_t frame);
+/* The last step ended settled. CoreSeedRam clears it; a runner starting
+   from a settled reference frame sets it. */
+extern int StepSettled;
 
 /* $E934, replaced by a sector copy from the ADF. d0 (the drive) is cleared
    on entry and a1 (the track buffer) isn't touched. */

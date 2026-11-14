@@ -146,6 +146,15 @@ typedef struct {
 int settled_load(Settled *s, FILE *symbols, char err[REFLOG_ERR_LEN]);
 int settled_pc(const Settled *s, uint32_t pc);
 
+/* TaskHud's step (ADR 0012): the site of its bsr Yield ($AED0, $AED6, ...,
+   $AEFE) at or before pc in TaskHud, else 0. A HUD interrupted on a bsr
+   HudDraw* hasn't drawn yet, so it's still at the yield before. */
+uint32_t hud_site(uint32_t pc);
+/* The site of the TaskHud block parked in the task list at head in a RAM
+   image (big-endian, from address 0, len bytes): hud_site of the long at its
+   saved sp. 0 when no block is there. */
+uint32_t hud_site_parked(const uint8_t *ram, uint32_t len, uint32_t head);
+
 /* Makes room in *p for item n of size sz; capacity doubles at each power of two.
    Returns 0, or -1 when out of memory. */
 int reflog_grow(void *p, uint32_t n, size_t sz);

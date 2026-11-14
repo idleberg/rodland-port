@@ -14,9 +14,29 @@ Spec: [Widen parity to a whole one-player game](../spec.md).
 
 **Blocked by:** 01 (Start every master run without a floppy overlay).
 
-- [ ] `master2` is recorded and captured without an overlay, and its anchors are recorded here.
+- [x] `master2` is recorded and captured without an overlay, and its anchors are recorded here.
 - [ ] Its fixture log and `parity_master2` ctest are in.
 - [ ] `parity_master2` passes the whole run.
 - [ ] `mise run test` passes, every parity ctest included.
 
 ## Comments
+
+### Anchors
+
+Measured from `work/ref/master2` (`mise run capture work/rec/master2.rec master2 <last vsync>`):
+
+| What | Frame |
+|---|---|
+| Frame 0 | settled, `TaskHud` at `$AEDE` (after `HudDrawLives`, a stale sp: `TaskHudResume` now takes every post-draw return); parity starts from 0 |
+| Level 0 `InGame` set | `$4FA` (`S 4E2 48F4`) |
+| Level 0 clear: `InGame` clear / `LevelIndex` 1 | `$C78` / `$C87` |
+| Level 1 `InGame` set | `$CD2` |
+| Last frame | `$102B` (4140 frames) |
+| Settled frames / tier 2 dumps | 1955 / 69 |
+
+### Session 1 (2026-11-14)
+
+- `TaskHudResume` takes the return after each draw (`$AED6`, `$AEDE`, `$AEEE`, `$AEF6`, `$AEFE`), not only `$AEE6`: master2's frame 0 caught it at `$AEDE`.
+- ADR 0012: `TaskHud` synced to the trace's site (`hud_site`, `HudTargetHook`, `YieldHud`), in the port and the oracle. Frame 1 and `$262` were HUD timing, not translation (the oracle failed `$262` too). master1 and demo1 still pass in full; the oracle matches every master1 dump and master2's to `$4DE`.
+- Where it stops: `$4E3`, tier 2, 16 bytes, the oracle the same. Blocks the port allocates at `$4E0` (`$190` records at `$3FF88`, `$6DB68`, `$6DCF8`; `$118` task blocks at `$58250`, `$6E018`) hold `EnemyEpoch` at `+8`; the original's still hold `ObjectEpoch` at `$4E3` and `EnemyEpoch` by `$516`. The level setup's spawns run early in the port: CPU time, likely another sync point (ADR 0009) after `$48F4`. Next session starts there.
+- `tests/fixtures/master2.log` is the capture's `input.log`. The `parity_master2` ctest goes in once it passes, so `mise run test` stays green.

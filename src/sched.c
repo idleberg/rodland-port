@@ -121,14 +121,27 @@ static void Switch(void)
     }
 }
 
+static void YieldOn(void)
+{
+    wr32(CurrentTask + TASK_SP, Running);
+    CurrentTask = rd32(CurrentTask + TASK_NEXT);
+    Switch();
+}
+
 /* $5122 */
 void Yield(void)
 {
     if (Running) /* a task's yield, not the dispatcher's */
         YieldSites = (YieldSites ^ CALLER() ^ CurrentTask) * 0x100000001B3u;
-    wr32(CurrentTask + TASK_SP, Running);
-    CurrentTask = rd32(CurrentTask + TASK_NEXT);
-    Switch();
+    YieldOn();
+}
+
+uint32_t HudSite;
+
+void YieldHud(uint32_t site)
+{
+    HudSite = site;
+    YieldOn();
 }
 
 /* $510A, $5112: the head is the caller, so one pass runs every task once,
@@ -340,12 +353,17 @@ static const struct {
     {0xB248, TaskPlayerResume},
     {0xAED0, TaskHudEntry},
     {0xAED4, TaskHudResume},
+    {0xAED6, TaskHudResume},
     {0xAEDA, TaskHudResume},
+    {0xAEDE, TaskHudResume},
     {0xAEE2, TaskHudResume},
     {0xAEE6, TaskHudResume},
     {0xAEEA, TaskHudResume},
+    {0xAEEE, TaskHudResume},
     {0xAEF2, TaskHudResume},
+    {0xAEF6, TaskHudResume},
     {0xAEFA, TaskHudResume},
+    {0xAEFE, TaskHudResume},
     {0xAF02, TaskHudResume},
     /* TaskGameFlow, from master1's frame 0 on */
     {0xBD00, BlitQueueWaitResume},

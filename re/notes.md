@@ -210,7 +210,7 @@ Candidates that turned out not to be needed: `$D302` (`$BA5A` already lands the 
 
 Capture breakpoints: with all ten first candidates (fourteen breakpoints with capture's own) FS-UAE's replay left master1 at frame 2; each set of five or six tried replayed exactly. Keep the set small.
 
-**Oracle as reference.** `mise run oracle <log> <refdir> <last> - <out dir>` writes the oracle's own run as a reference dir: every step boundary settled, `vars.bin` every frame, chip dumps at `<refdir>`'s dump frames. Parity against it checks the translations alone, with the CPU time taken out; master1's ticket 02 frames compared clean that way up to `$46A` before the sync points. The oracle's passes never settle (`TaskHud` yields from six sites in turn), so each of its steps runs all 64.
+**Oracle as reference.** `mise run oracle <log> <refdir> <last> - <out dir>` writes the oracle's own run as a reference dir: every step boundary settled, `vars.bin` every frame, chip dumps at `<refdir>`'s dump frames. Parity against it checks the translations alone, with the CPU time taken out; master1's ticket 02 frames compared clean that way up to `$46A` before the sync points. The oracle steps under ADR 0012's rule, with `TaskHud` synced to `<refdir>`'s trace, and its own trace holds `TaskHud`'s site as the pc, so parity against it syncs the same way.
 
 ### Masks and checks the runner adds
 
