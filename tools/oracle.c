@@ -180,7 +180,9 @@ static void record(void)
     if (!OutDir)
         return;
     fwrite(Mem + TIER1_START, 1, TIER1_LEN, OutVars);
-    trace_write_frame(OutTrace, Frame, HudSite, Boundary); /* where parity's HudTargetHook finds it */
+    /* where parity's HudTargetHook finds it: a split site only unsettled,
+       as the reference has it */
+    trace_write_frame(OutTrace, Frame, HudSite, Boundary && !hud_split(HudSite));
     trace_chip_path(RefDir, Frame, path, sizeof path);
     FILE *f = Boundary ? fopen(path, "rb") : NULL;
     if (!f)
@@ -282,16 +284,31 @@ static void sync(uint32_t pc)
         }
 }
 
-/* One main-list pass, from $440C back to it. */
+/* One main-list pass, from $440C back to it. At a split site that is the
+   step's target TaskHud yields, as the port's HudSplit: a bsr Yield there
+   (TaskHud sets a4 again at each, and Yield keeps a5 and a6). */
+static uint32_t Resumed; /* the split site TaskHud will return to from that Yield */
 static void pass(void)
 {
     uint32_t budget = 20000000;
     step(&budget);
     for (uint32_t pc; (pc = reg(M68K_REG_PC)) != MAIN_LOOP;) {
+        if (pc == Resumed) {
+            Resumed = 0;
+        } else if (hud_split(pc) && trace_hud_site(&RefTrace, Frame) == pc) {
+            uint32_t sp = reg(M68K_REG_A7) - 4;
+            Write(sp, pc, 4);
+            m68k_set_reg(M68K_REG_A7, sp);
+            m68k_set_reg(M68K_REG_PC, YIELD);
+            Resumed = pc;
+            continue;
+        }
         if (pc == YIELD) {
             uint32_t a5 = reg(M68K_REG_A5), ret = Read(reg(M68K_REG_A7), 4);
             if (hud_site(ret - 4) == ret - 4) /* TaskHud's, as the port's YieldHud */
                 HudSite = ret - 4;
+            else if (hud_split(ret))
+                HudSite = ret;
             else if (a5 != 0x20548 && a5 != 0x2065E && a5 != 0x20774) /* a task's, not the dispatcher's */
                 Sites = (Sites ^ ret ^ a5) * 0x100000001B3u;
         }
@@ -375,14 +392,14 @@ int main(int argc, char **argv)
     m68k_set_reg(M68K_REG_A6, 0x1F488); /* Vars */
     m68k_set_reg(M68K_REG_PC, MAIN_LOOP);
     Boundary = 1; /* the start dump itself */
-    int settled = trace_settled(&RefTrace, from), known = 0; /* frame.c's StepSettled, LastKnown */
+    int settled = trace_settled(&RefTrace, from), known = 0, splits = 0; /* frame.c's StepSettled, LastKnown, Splits */
     while (Frame <= last) {
         keys();
         differ += compare(argv[2], &syms) != 0;
         vbl();
         /* frame.c's MainLoop, step for step */
-        int need = settled && known ? 7 : 0, moved = 0, seed = settled && !known, p;
-        uint32_t frame = Frame;
+        int need = settled && known && splits < 2 ? 7 - splits : 0, moved = 0, first = (settled && !known) || splits >= 2, p;
+        uint32_t frame = Frame, at = 0;
         uint64_t prev = 0;
         for (p = 1; p <= MAX_PASSES; p++) {
             uint32_t hud = HudSite;
@@ -391,13 +408,13 @@ int main(int argc, char **argv)
             moved += HudSite != hud;
             if (Frame != frame)
                 need = 0;
-            uint32_t at = trace_settled(&RefTrace, Frame) ? hud_site(RefTrace.pc[Frame]) : 0;
-            int repeat = p > 1 ? Sites == prev && (at || HudSite == hud) : at && seed;
+            at = trace_hud_site(&RefTrace, Frame);
+            int repeat = p > 1 ? Sites == prev && (at || HudSite == hud) : at && first;
             prev = Sites;
             if (repeat && (!at || (HudSite == at && moved >= need)))
                 break;
         }
-        settled = p <= MAX_PASSES, known = 1;
+        settled = p <= MAX_PASSES, known = 1, splits = hud_split(at) && HudSite == at ? splits + 1 : 0;
         Boundary = 1;
     }
     if (OutDir) {

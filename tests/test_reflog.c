@@ -341,6 +341,29 @@ static void test_hud_site(void)
     assert(hud_site(0xAEFE) == 0xAEFE && hud_site(0xAF02) == 0xAEFE);
     assert(hud_site(0xAECE) == 0 && hud_site(0xAF04) == 0 && hud_site(0x5122) == 0);
 
+    /* a trace pc inside a draw: the yield before the draw's call; between
+       a two-player draw's halves, that pc: a split site */
+    static uint32_t pcs[] = {0xAEDE, 0xAFFE, 0xAF04, 0xAF90, 0xB19C, 0xB19E, 0x5122, 0xAF88, 0xB076};
+    static uint8_t settled[] = {1, 0, 0, 0, 0, 0, 1, 0, 0};
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 9};
+    assert(trace_hud_site(&t, 0) == 0xAEDE);
+    assert(trace_hud_site(&t, 1) == 0xAFFE && hud_split(0xAFFE)); /* HudDrawLives, between its halves */
+    assert(trace_hud_site(&t, 2) == 0xAED0);              /* HudDrawLevel, from $AED4 */
+    assert(trace_hud_site(&t, 3) == 0xAEDE);              /* HudDrawScore, under HudDrawScores from $AEE2 */
+    assert(trace_hud_site(&t, 4) == 0xAEF6);              /* HudDrawCheat, from $AEFA */
+    assert(trace_hud_site(&t, 7) == 0xAF88 && hud_split(0xAF88));
+    assert(trace_hud_site(&t, 8) == 0xB076 && hud_split(0xB076));
+    assert(!hud_split(0xAEDE) && !hud_split(0xAF8C) && !hud_split(0));
+    assert(trace_hud_site(&t, 5) == 0 && trace_hud_site(&t, 6) == 0 && trace_hud_site(&t, 9) == 0);
+
+    /* a settled frame with no site just after a split: in Yield, TaskHud
+       past the draw at the yield after it; not after a settled frame */
+    static uint32_t pcs2[] = {0xAF88, 0x5126, 0xAFFE, 0x510A, 0xB076, 0x440C, 0xAEDE, 0x5126};
+    static uint8_t settled2[] = {0, 1, 0, 1, 0, 1, 1, 1};
+    Trace t2 = {.pc = pcs2, .settled = settled2, .nframes = 8};
+    assert(trace_hud_site(&t2, 1) == 0xAEE6 && trace_hud_site(&t2, 3) == 0xAEDE && trace_hud_site(&t2, 5) == 0xAEEE);
+    assert(trace_hud_site(&t2, 7) == 0);
+
     /* a main list head at $100 -> $200 -> $300 -> back to the head; the
        block at $300 is TaskHud, its stale sp at $3F0 holding $AEE2 */
     static uint8_t m[0x400];

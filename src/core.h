@@ -83,6 +83,8 @@ void BlitQueueWait(void);
 void ScreenClear(void);
 void ScreenFill(void);                         /* $BBCA */
 void ScrollDownFrom(uint16_t n, uint32_t src); /* $C0B4 */
+void LevelSlideIn(void);                        /* $C04A */
+void TaskSlideIn(void);                         /* $C116 */
 void PlayAreaRestore(void);                    /* $C212 */
 void PaletteSet(uint32_t pal);
 void FadeIn(void);
@@ -155,6 +157,7 @@ void TileDraw(uint16_t col, uint16_t row, uint16_t tile, int queue); /* $BF5E */
 
 /* object.c: objects, the VBL tasks a level spawns */
 uint32_t ObjectSpawn(TaskFn entry);
+uint32_t ObjectSpawnPrio(int16_t prio, TaskFn entry);
 uint32_t ObjectAlloc(int16_t prio, TaskFn entry); /* $53EC */
 uint32_t ObjectSpawnChild(TaskFn entry);          /* $53D2 */
 int ObjectOnLift(void);                           /* $8C04, $9BC8 */
@@ -188,6 +191,9 @@ void TaskLoading(void);
 void TaskEnemy(void);
 /* $93D4 (left), $9398 (right): an enemy turns along the floor; nonzero if it did (enemy.c). */
 int EnemyGoAlong(int right);
+void EnemyLook(void);
+/* $AC20: TaskPlayer's ladder on fire with up or down (input bits 0, 2). */
+void PlayerLadderBuild(uint8_t in);
 void EnemyThink(void); /* $8398: a frame of the running enemy, by its state */
 uint32_t PlayerTouching(uint16_t dx, uint16_t dy); /* $8EF0: a player hit-able within dx, dy, or 0 */
 uint32_t PlayerHolding(uint16_t dx, uint16_t dy); /* $8D90: a player whose rod is held within dx, dy, or 0 */
@@ -198,6 +204,8 @@ TaskFn BonusTask(uint32_t addr); /* the bonus at a $266C table address */
 void TaskBonusPoints(void);      /* $A5AC */
 void TaskLevelEnd(void);
 void TaskHurry(void);
+void TaskFlowersAll(void);
+void TaskImageSum(void);
 
 /* player.c */
 void TaskPlayerObject(void); /* $A7E8 */
@@ -258,6 +266,9 @@ enum { STEP_SETTLED, STEP_CAPPED, STEP_STOPPED };
 int CoreStep(void);
 /* NULL, or the reference's TaskHud site at frame (0: none). */
 extern uint32_t (*HudTargetHook)(uint32_t frame);
+/* Between a two-player HUD draw's halves: TaskHud yields at site (a
+   hud_split one) only when the step's target is that site. */
+void HudSplit(uint32_t site);
 /* The last step ended settled. CoreSeedRam clears it; a runner starting
    from a settled reference frame sets it. */
 extern int StepSettled;

@@ -171,8 +171,15 @@ static void VblFrame(void)
 uint32_t (*HudTargetHook)(uint32_t frame);
 int StepSettled;
 static int LastKnown; /* a step has run since the seed */
+static int Splits; /* steps in a row that ended at a split site (hud_split) */
 
 static uint32_t HudTarget(void) { return HudTargetHook ? HudTargetHook(Frame) : 0; }
+
+void HudSplit(uint32_t site)
+{
+    if (HudTarget() == site)
+        YieldHud(site);
+}
 
 #define HUD_YIELDS 7 /* TaskHud's bsr Yields, one round of its six draws */
 
@@ -187,13 +194,19 @@ static uint32_t HudTarget(void) { return HudTargetHook ? HudTargetHook(Frame) : 
    it was busy and takes the first time there. A first pass counts as
    settled only after a settled seed, the reference's frame 0 to 1, where the
    original runs no main-list pass at all and TaskHud yields where it stood.
+   A step can end at a split site (HudSplit), TaskHud stopped mid-draw where
+   the VBL caught it. After one, the next step takes a yield less than a
+   round; after two in a row the main list was busy, and a first pass can
+   do: the original's HUD crawled, and may have done no more than finish the
+   draw.
    Frame is read after each pass: a DiskIo can move it. */
 static int MainLoop(void)
 {
-    int need = StepSettled && LastKnown ? HUD_YIELDS : 0, moved = 0;
-    int seed = StepSettled && !LastKnown;
+    int need = StepSettled && LastKnown && Splits < 2 ? HUD_YIELDS - Splits : 0, moved = 0;
+    int first = (StepSettled && !LastKnown) || Splits >= 2; /* a first pass can end the step */
     uint32_t frame = Frame;
     uint64_t prev = 0;
+    uint32_t at = 0;
     for (MainPasses = 1; MainPasses <= STEP_MAX_PASSES; MainPasses++) {
         uint32_t hud = HudSite;
         YieldSites = 0;
@@ -203,13 +216,14 @@ static int MainLoop(void)
         moved += HudSite != hud;
         if (Frame != frame)
             need = 0;
-        uint32_t at = HudTarget();
-        int repeat = MainPasses > 1 ? YieldSites == prev && (at || HudSite == hud) : at && seed;
+        at = HudTarget();
+        int repeat = MainPasses > 1 ? YieldSites == prev && (at || HudSite == hud) : at && first;
         prev = YieldSites;
         if (repeat && (!at || (HudSite == at && moved >= need)))
             break;
     }
     LastKnown = 1;
+    Splits = hud_split(at) && HudSite == at ? Splits + 1 : 0;
     if (MainPasses <= STEP_MAX_PASSES)
         return STEP_SETTLED;
     MainPasses = STEP_MAX_PASSES;
@@ -354,7 +368,7 @@ done:
 
 void CoreSeedRam(const uint8_t *chip)
 {
-    StepSettled = LastKnown = 0;
+    StepSettled = LastKnown = Splits = 0;
     if (chip) {
         memcpy(ram, chip, RAM_SIZE);
         HudSite = hud_site_parked(ram, RAM_SIZE, TaskListMain); /* before TasksResume rewrites the sps */

@@ -189,12 +189,84 @@ void TaskBonusPoints(void)
     ObjectExit();
 }
 
+/* $A4AC: what an enemy smashed while the hurry is paused leaves: an EXTRA
+   letter (frame $1005 on), a random one, the next every $50 frames, the
+   last 8 of them blinking. It rises, then settles onto the floor until
+   taken or the shot epoch moves on. */
+#define X_TICKS 0x16C  /* frames to the next letter */
+#define X_LETTER 0x16E /* 0..4, E X T R A */
+
+/* $A52A */
+static void ExtraShow(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + X_TICKS, (uint16_t)(rd16(me + X_TICKS) - 1));
+    if (!rd16(me + X_TICKS)) {
+        wr16(me + X_TICKS, 0x50);
+        wr16(me + X_LETTER, (uint16_t)(rd16(me + X_LETTER) + 1));
+        if (rd16(me + X_LETTER) >= 5)
+            wr16(me + X_LETTER, 0);
+    }
+    ObjFlags(0, 1);
+    wr8(me + OBJ_FRAME + 1, rd8(me + X_LETTER + 1));
+    uint16_t t = rd16(me + X_TICKS);
+    if (t < 8) {
+        wr8(me + OBJ_FRAME + 1, 6);
+        if (t < 4)
+            ObjFlags(1, 0);
+    }
+}
+
+/* $A570: a player within $A, 8 takes it: the letter into the record's
+   EXTRA, all five ends the enemies; 500 points, sound $A. */
+static int ExtraTaken(void)
+{
+    uint32_t me = CurrentTask, p = PlayerNear(0xA, 8);
+    if (!p)
+        return 0;
+    wr32(me + OBJ_RECORD, p);
+    wr8(p + P_EXTRA, (uint8_t)(rd8(p + P_EXTRA) | 1u << (rd16(me + X_LETTER) & 7)));
+    if (rd8(p + P_EXTRA) == 0x1F) {
+        wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
+        wr8(Vars + 0x3522, 0xFF); /* meaning unknown */
+    }
+    ScorePopup(0x1F4);
+    PlaySfx(0xA);
+    return 1;
+}
+
+static void TaskBonusExtra(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(BonusesOut, (uint16_t)(rd16(BonusesOut) + 1));
+    ObjectWatch(ShotEpoch);
+    WaitTicks(0xA);
+    wr16(me + X_TICKS, 0x50);
+    wr16(me + X_LETTER, (uint16_t)((uint16_t)(RandomNext() >> 16) % 5));
+    wr16(me + OBJ_FRAME, 0x1005);
+    PlaySfx(6);
+    for (int16_t n = 0x10; n; n--) {
+        wr16(me + OBJ_Y, (uint16_t)(ObjY() - (n >> 2)));
+        ObjectStep();
+    }
+    while (!ExtraTaken()) {
+        if (!FloorBit((int16_t)(ObjY() + 0x10), (int16_t)(ObjX() >> 4), 0xA512))
+            wr16(me + OBJ_Y, (uint16_t)(ObjY() + 1));
+        ExtraShow();
+        if (ObjectStep())
+            break;
+    }
+    wr16(BonusesOut, (uint16_t)(rd16(BonusesOut) - 1));
+    ObjectExit();
+}
+
 /* The bonus an enemy leaves, by the code address in its +$158. */
 TaskFn BonusTask(uint32_t addr)
 {
     switch (addr) {
     case 0x9DF0: return TaskBonusBeam;
     case 0x9D72: return TaskBonusBlast;
+    case 0xA4AC: return TaskBonusExtra;
     }
     Untranslated("bonus", addr);
     return 0;

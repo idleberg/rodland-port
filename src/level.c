@@ -419,6 +419,7 @@ void LevelSetup(void)
     LevelFloors(rec);
     LevelFlowers(rec);
     LevelLadders(rec);
+    SyncPoint(0x48BA);
     LevelCellPairs(rec);
     LevelLifts(rec);
     LevelBobbers(rec);

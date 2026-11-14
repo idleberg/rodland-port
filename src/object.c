@@ -44,10 +44,13 @@ uint32_t ObjectAlloc(int16_t prio, TaskFn entry)
 }
 
 /* $5362: an object at 0, watching $140C(a6). */
-uint32_t ObjectSpawn(TaskFn entry)
+uint32_t ObjectSpawn(TaskFn entry) { return ObjectSpawnPrio(0, entry); }
+
+/* $5376: the same at priority prio. */
+uint32_t ObjectSpawnPrio(int16_t prio, TaskFn entry)
 {
     IntsOff();
-    uint32_t o = ObjectAlloc(0, entry); /* $53D4: would yield until it fits */
+    uint32_t o = ObjectAlloc(prio, entry); /* $53D4 for ObjectSpawn: would yield until it fits */
     wr32(o + OBJ_X, 0);
     wr32(o + OBJ_Y, 0);
     wr32(o + OBJ_WATCH, ObjectEpoch);
@@ -146,12 +149,15 @@ static void ObjectDraw(void)
     SpriteDraw(f, (int16_t)rd16(o + OBJ_X), (int16_t)rd16(o + OBJ_Y), rd32(CopperListOther));
 }
 
-/* $54BC: one frame of an object: animate, draw, priority by y, yield.
+/* $54BC: one frame of an object: animate, draw, priority by y, yield;
+   while ObjectsFrozen, only drawn.
    Nonzero when its watched word has changed. */
 int ObjectStep(void)
 {
-    if (rd8(ObjectsFrozen))
-        Untranslated("ObjectStep frozen", 0x54B6);
+    while (rd8(ObjectsFrozen)) { /* $54B6: drawn where it stands, a frame at a time */
+        ObjectDraw();
+        Yield();
+    }
     if (ObjectExpired())
         return 1;
     ObjectAnimStep();
@@ -251,6 +257,49 @@ void TaskLevelEnd(void)
             break;
     }
     wr8(LevelOver, 0xFF);
+    TaskExit();
+}
+
+/* $9A54, $9A5C: a message (frame $1500 or $1501) at the top or the middle
+   of the play area, 3 steps. */
+static void FlowersMessage(uint16_t frame, uint16_t y)
+{
+    wr16(CurrentTask + OBJ_FRAME, frame);
+    wr16(CurrentTask + OBJ_Y, y);
+    wr16(CurrentTask + OBJ_X, 0x7F);
+    wr8(CurrentTask + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS) | 2);
+    ObjectSteps(3);
+    ObjectExit();
+}
+static void TaskFlowersMessage1(void) { FlowersMessage(0x1500, 0x50); }
+static void TaskFlowersMessage2(void) { FlowersMessage(0x1501, 0x90); }
+
+/* $99DC: the last flower picked, enemies left and no hurry yet: the two
+   messages and song 3, everything frozen $28 ticks, then the enemies' shots
+   end and the hurry pauses for ($46 - level) * 16 ticks; then the level's
+   song, and $32 ticks on the hurry runs again and shots end once more. */
+void TaskFlowersAll(void)
+{
+    ObjectWatch(ObjectEpoch);
+    if (!rd8(Vars + 0x1884) && rd16(EnemiesLeft)) {
+        ObjectSpawnPrio(0x1F4, TaskFlowersMessage1);
+        ObjectSpawnPrio(0x1F4, TaskFlowersMessage2);
+        wr16(SongRequest, 3);
+        wr8(ObjectsFrozen, 0xFF);
+        WaitTicks(0x28);
+        wr8(ObjectsFrozen, 0);
+        wr8(HurryPaused, 0xFF);
+        wr16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+        WaitTicks((int16_t)((uint16_t)(0x46 - rd16(LevelIndex)) << 4));
+        if (!ObjectExpired()) {
+            wr16(SongRequest, rd16(SongLevel));
+            WaitTicks(0x32);
+            if (!ObjectExpired()) {
+                wr8(HurryPaused, 0);
+                wr16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+            }
+        }
+    }
     TaskExit();
 }
 

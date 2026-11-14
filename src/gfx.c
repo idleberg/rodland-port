@@ -180,9 +180,7 @@ void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list)
     uint16_t off = (uint16_t)(((x >> 3) & ~1) + (int16_t)(y * 0x22));
     uint32_t dst = sext16(off) + sext16(skipl);
     uint16_t row = (uint16_t)(rd16(f + 0x10) * 2);
-    if (cutt)
-        Untranslated("SpriteDraw top clip", 0xC302); /* src += cutt rows */
-    uint32_t src = sext16(skipl);
+    uint32_t src = (uint32_t)cutt * sext16(row) + sext16(skipl); /* $C302: cutt rows down, mask too */
     uint32_t mask = src + rd32(f + 8);
     src += f + 0x16;
     uint16_t words = (uint16_t)((int16_t)(uint16_t)(row - skipl - skipr) >> 1);
@@ -273,6 +271,61 @@ void PlayAreaRestore(void)
     BlitQueueWait();
     uint32_t src = rd32(BlitSource);
     PlanesCopy(src, rd32(src), rd32(rd32(CopperListOther)), 0, 0x3811);
+}
+
+#define SlideDone (Vars + 0x3525)
+
+/* $C152: the shown list's play area step pixels left into the list being
+   drawn (a descending copy, its edge at +$1E), then the strip it leaves at
+   the right cookie-cut in from the new level's screen at column pos. The
+   unused channels get the original's leftovers. */
+static void SlideStep(uint16_t step, uint16_t pos)
+{
+    uint32_t shown = rd32(CopperList), other = rd32(CopperListOther);
+    uint16_t sh = (uint16_t)((step & 0xF) << 12);
+    uint32_t a = rd32(shown) + 0x1E, d = rd32(other) + 0x1E;
+    for (int p = 0; p < 4; p++, a += 0x1DC0, d += 0x1DC0)
+        BlitStart((uint32_t)(sh | 0x9F0) << 16 | (uint16_t)(sh + 2), 0xFFFFFFFFu, shown, 0, a, d, step, pos, 0xFFBE,
+                  0xFFBE, 0x3810);
+    a -= 0x1DC0;
+    sh = (uint16_t)(((uint16_t)-(step + pos) & 0xF) << 12);
+    uint32_t mask = ~(0xFFFFFFFFu >> step) >> ((pos & 0xF) + 0x10);
+    uint32_t b = rd32(Screen) + sext16((uint16_t)((pos >> 4) * 2 - 2));
+    d = rd32(other) + 0x1C;
+    for (int p = 0; p < 4; p++, b += 0x1DC0, d += 0x1DC0)
+        BlitStart((uint32_t)(sh | 0x7CA) << 16 | sh, mask, d, b, a, d, 0x1E, 0x1E, 0xFFBE, 0x1E, 0x3802);
+}
+
+/* $C13A: n steps of step pixels, a frame each (bra to its dbra: n, not n+1). */
+static uint16_t SlideRun(uint16_t step, uint16_t n, uint16_t pos)
+{
+    for (; n; n--, pos = (uint16_t)(pos + step)) {
+        SlideStep(step, pos);
+        WaitFrame();
+    }
+    return pos;
+}
+
+/* $C116: the new level slides in from the right, 4 pixels a frame, then 2,
+   then 1 (256 in all), and the play area is restored from it. */
+void TaskSlideIn(void)
+{
+    uint16_t pos = SlideRun(4, 0x3D, 0);
+    pos = SlideRun(2, 4, pos);
+    SlideRun(1, 4, pos);
+    PlayAreaRestore();
+    wr8(SlideDone, 0xFF);
+    TaskExit();
+}
+
+/* $C04A: TaskSlideIn, waited for. */
+void LevelSlideIn(void)
+{
+    wr8(SlideDone, 0);
+    SpawnTaskVbl(0, 0x116, TaskSlideIn);
+    do
+        WaitFrame();
+    while (!rd8(SlideDone));
 }
 
 /* $D3EE: rotates the 7 colour words, 4 bytes apart, ending at at. */

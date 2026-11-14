@@ -154,6 +154,32 @@ static void test_task_code_sum(void)
     assert(rd32(TaskListVbl) == TaskListVbl); /* gone */
 }
 
+/* TaskImageSum ($52C2), from PlayGame between levels: a word of the image
+   a turn, then the sum into its own block's +4 and out. Once as the image
+   is, once with a word 4 more, so the sum is 4: the link it unlinks through
+   is then 4 off, still in RAM. */
+static void test_task_image_sum(void)
+{
+    for (int touched = 0; touched < 2; touched++) {
+        load();
+        if (touched)
+            both16(0x1000, (uint16_t)(rd16(0x1000) + 4));
+        spawn(TaskImageSum, 0x52C2, 0, 0x116, 0);
+        m68k_write_memory_32(TaskListMain + TASK_SP, TaskListMain + 0x100);
+        m68k_write_memory_32(TaskListMain + 0x100, ORIG_SENTINEL);
+        long n = 0;
+        for (; orig_reg(M68K_REG_PC) != ORIG_SENTINEL; n++) {
+            assert(n < 0x635B + 2);
+            orig_run_task();
+            RunTaskListMain();
+            assert(!CoreStopReason());
+        }
+        assert(n == 0x635B + 1);
+        assert(diff_compare(stderr) == 0); /* the freed block's stack is masked */
+        assert((rd32(TaskListMain) == TaskListMain) == !touched); /* gone, or unlinked through the wrong link */
+    }
+}
+
 /* TaskHud: two rounds of its 6 draws as master1 has them, then the other
    branch of each: DEMO, level past $28, RECORD, PAUSED, the cheat, more
    than 6 lives, EXTRA letters. */
@@ -213,6 +239,19 @@ static void test_music_notes(void)
     for (int i = 0; i < 80; i++)
         turn();
     assert(rd16(Vars + 0x397A) == 4 && paula.log_len > 100);
+}
+
+/* TaskMusic playing song 3, TaskFlowersAll's: its voice word commands
+   ($11594..$115B8) as well. */
+static void test_music_song3(void)
+{
+    load();
+    spawn(TaskMusic, 0xF45A, 1, 0x116, 0);
+    turn();
+    both8(MusicOff, 0), both16(Vars + 0x397C, 3);
+    for (int i = 0; i < 400; i++)
+        turn();
+    assert(rd16(Vars + 0x397A) == 3 && paula.log_len > 100);
 }
 
 /* Loop ends ($1153C) on a song 5 made up at $70000: two passes of a loop
@@ -435,13 +474,58 @@ static void test_enemy_go_along(void)
 
 #define CHIP524 "work/ref/master1overlay/chip_524.bin" /* in level 0 */
 
+/* TaskSlideIn ($C116) in master1's level: 69 frames of the play area
+   sliding left and the new screen cut in at the right, then the play area
+   restored and SlideDone set; its TaskExit lands on the sentinel. */
+static void test_task_slide_in(void)
+{
+    assert(diff_load(CHIP524, 0) == 0);
+    spawn(TaskSlideIn, 0xC116, 1, 0x116, 0);
+    both8(Vars + 0x3525, 0);
+    m68k_write_memory_32(TaskListVbl + TASK_SP, TaskListVbl + 0x100);
+    m68k_write_memory_32(TaskListVbl + 0x100, ORIG_SENTINEL);
+    int n = 0;
+    for (; orig_reg(M68K_REG_PC) != ORIG_SENTINEL; n++) {
+        assert(n < 80);
+        queues_empty();
+        turn();
+    }
+    assert(n == 70 && rd8(Vars + 0x3525) && rd32(TaskListVbl) == TaskListVbl);
+}
+
+/* One EnemyThink ($8398) case on an object at o, each side; n's bits pick
+   the rest of its state. */
+static void enemy_case(uint32_t o, uint8_t kind, int16_t x, int16_t y, uint16_t state, uint32_t n, int16_t px, int16_t py)
+{
+    both32(o + OBJ_X, (uint32_t)x << 16), both32(o + OBJ_Y, (uint32_t)y << 16);
+    both8(o + OBJ_FRAME, kind), both8(o + OBJ_KIND, kind == 0x14 ? 0xB : kind);
+    both16(Vars + 0x1884, kind == 0x14 ? 0x00FF : 0);
+    both8(o + OBJ_FLAGS, n & 1), both8(o + OBJ_ON_LIFT, 0);
+    both16(o + 0x132, n & 2 ? 0x12 : 0xA); /* speed */
+    both16(o + 0x134, state);
+    both16(o + 0x136, n & 4 ? 5 : 0); /* timer */
+    both16(o + 0x13A, 0), both16(o + 0x138, n & 32 ? 9 : 1); /* wait, charge */
+    both8(o + 0x13C, (uint8_t)(n >> 3 & 3));
+    both32(o + 0x160, Player1);
+    both8(Player1, 0xFF), both8(Player1 + P_HIT, 0xFF), both8(Player1 + P_DYING, 0);
+    both16(Player1 + P_X, (uint16_t)px), both16(Player1 + P_Y, (uint16_t)py);
+    both32(Vars + 0x189E, n & 8 ? (uint32_t)x << 16 | (uint16_t)y : 0);
+    both16(Vars + 0x18A2, n & 16 ? 0xFFFF : 1);
+    m68k_set_reg(M68K_REG_A5, o);
+    orig_call(0x8398);
+    CurrentTask = o;
+    EnemyThink();
+    assert(!CoreStopReason());
+    assert(diff_compare(stderr) == 0);
+}
+
 /* EnemyThink ($8398) on an object at $70000 in master1's level: each kind,
    in states 0, 1, 2 and 6, its wait and charge timers out or not, at cell
    centres on three ladders and at two floor ends, with player 1 on it, beside it, ahead,
    behind, above and below, and for kind $D a shot on it half the time. */
 static void test_enemy_think(void)
 {
-    static const uint8_t kinds[] = {1, 2, 3, 5, 7, 8, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF};
+    static const uint8_t kinds[] = {1, 2, 3, 5, 7, 8, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF, 0x14}; /* $14: shown while the hurry is paused */
     static const uint16_t states[] = {0, 1, 2, 6};
     static const int16_t near[][2] = {{0, 0}, {0x18, 0}, {0x30, 0}, {-0x30, 0}, {0x70, 0}, {8, -0x20}, {-8, 0x20}};
     const uint32_t o = 0x70000;
@@ -462,29 +546,17 @@ static void test_enemy_think(void)
             for (size_t k = 0; k < sizeof kinds; k++)
                 for (size_t s = 0; s < 4; s++)
                     for (size_t p = 0; p < sizeof near / sizeof *near; p++, n++) {
-                        both32(o + OBJ_X, (uint32_t)x << 16), both32(o + OBJ_Y, (uint32_t)y << 16);
-                        both8(o + OBJ_FRAME, kinds[k]), both8(o + OBJ_KIND, kinds[k]);
-                        both8(o + OBJ_FLAGS, n & 1), both8(o + OBJ_ON_LIFT, 0);
-                        both16(o + 0x132, n & 2 ? 0x12 : 0xA); /* speed */
-                        both16(o + 0x134, states[s]);
-                        both16(o + 0x136, n & 4 ? 5 : 0); /* timer */
-                        both16(o + 0x13A, 0), both16(o + 0x138, n & 32 ? 9 : 1); /* wait, charge */
-                        both8(o + 0x13C, (uint8_t)(n >> 3 & 3));
-                        both32(o + 0x160, Player1);
-                        both8(Player1, 0xFF), both8(Player1 + P_HIT, 0xFF), both8(Player1 + P_DYING, 0);
-                        both16(Player1 + P_X, (uint16_t)(x + near[p][0])), both16(Player1 + P_Y, (uint16_t)(y + near[p][1]));
-                        both32(Vars + 0x189E, n & 8 ? (uint32_t)x << 16 | (uint16_t)y : 0);
-                        both16(Vars + 0x18A2, n & 16 ? 0xFFFF : 1);
-                        m68k_set_reg(M68K_REG_A5, o);
-                        orig_call(0x8398);
-                        CurrentTask = o;
-                        EnemyThink();
-                        assert(!CoreStopReason());
-                        assert(diff_compare(stderr) == 0);
+                        enemy_case(o, kinds[k], x, y, states[s], n, (int16_t)(x + near[p][0]), (int16_t)(y + near[p][1]));
                         seen |= 1u << rd16(o + 0x134);
                     }
         }
     assert(ladders == 3 && floors == 2 && seen == (1u << 0 | 1u << 1 | 1u << 2 | 1u << 6 | 1u << 7 | 1u << 8));
+
+    /* kind $14 turning at a floor cell's centre, level with its player
+       either side: it goes away ($944C) */
+    for (int16_t px = 0x18; px <= 0x78; px += 0x60)
+        for (uint32_t m = 9; m <= 41; m += 32)
+            enemy_case(o, 0x14, 0x48, 0x60, 0, m, px, 0x60);
 }
 
 /* PlayerTerrain ($ACB0) on an object at $70000 in master1's level: each
@@ -653,6 +725,106 @@ static void disk_off(void)
     CoreAttachInput(NULL);
 }
 
+/* PlayerLadderBuild ($AC20) for player 1's object at $70000 on a floor in
+   master1's level, with up and with down, then the ladder piece's VBL task
+   ($A6F4, $A6EE) for 16 frames: drawn into LadderMap, its sound, its
+   animation. Down from low on the screen builds nothing. */
+static void test_player_ladder_build(void)
+{
+    static const struct { uint8_t in; int16_t y; int spawns; } cases[] = {{1, 0x60, 1}, {4, 0x60, 1}, {4, 0xA0, 0}};
+    const uint32_t o = 0x70000;
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        TaskListsInit();
+        diff_sync();
+        orig_call(0x517C); /* TaskListsInit */
+        int16_t y = cases[i].y;
+        both32(o + OBJ_RECORD, Player1), both8(Player1 + P_BUSY, 0);
+        both16(o + OBJ_X, 0x40), both16(o + OBJ_Y, (uint16_t)y);
+        both16(FloorMap + (uint32_t)((y + 0x10) >> 4) * 2, 1u << 4);
+        m68k_set_reg(M68K_REG_A5, o), m68k_set_reg(M68K_REG_A4, Player1);
+        m68k_set_reg(M68K_REG_D7, cases[i].in);
+        m68k_set_reg(M68K_REG_A7, TaskListMain + TASK_PRIO); /* masked, as in test_bank_load */
+        orig_call(0xAC20);
+        CurrentTask = o;
+        PlayerLadderBuild(cases[i].in);
+        assert(!CoreStopReason());
+        assert(diff_compare(stderr) == 0);
+        assert((rd32(TaskListVbl) != TaskListVbl) == cases[i].spawns);
+        for (int n = 0; n < 16; n++) {
+            both32(TickCount, rd32(TickCount) + 1);
+            orig_call(0x5112);
+            RunTaskListVbl();
+            assert(!CoreStopReason());
+            assert(diff_compare(stderr) == 0);
+        }
+    }
+}
+
+/* SpriteDraw ($C292) in the play area: a 32x16 frame at $70000 (its mask at
+   $71000), its 4 planes blitted onto a list at $60000, clipped at each edge,
+   the top too, and once wholly above. */
+static void test_sprite_draw(void)
+{
+    static const int16_t at[][2] = {{8, 3}, {7, -5}, {-4, -1}, {0xF8, 0xD8}, {0x41, -0xF}, {0x20, -0x10}};
+    const uint32_t f = 0x70000, list = 0x6F000;
+    for (size_t i = 0; i < sizeof at / sizeof *at; i++) {
+        load();
+        both16(f, 0x20), both16(f + 2, 0x10), both16(f + 4, 0), both16(f + 6, 0);
+        both32(f + 8, 0x71000);
+        both16(f + 0x10, 2), both16(f + 0x12, 0x40), both16(f + 0x14, 0);
+        for (uint32_t a = 0; a < 0x100; a += 2) {
+            both16(f + 0x16 + a, (uint16_t)(a * 0x0101 ^ 0x5A3C));
+            both16(0x71000 + a, (uint16_t)(a & 4 ? 0xFF0F : 0x0FF0));
+        }
+        both32(list, 0x60000), both32(list + 4, list + 0x10);
+        diff_sync();
+        m68k_set_reg(M68K_REG_A0, f), m68k_set_reg(M68K_REG_A1, list);
+        m68k_set_reg(M68K_REG_D0, (uint16_t)at[i][0]), m68k_set_reg(M68K_REG_D1, (uint16_t)at[i][1]);
+        m68k_set_reg(M68K_REG_D2, 0), m68k_set_reg(M68K_REG_D3, 0xE0);
+        m68k_set_reg(M68K_REG_D4, 0), m68k_set_reg(M68K_REG_D5, 0x100);
+        orig_call(0xC292);
+        SpriteDraw(f, at[i][0], at[i][1], list);
+        assert(!CoreStopReason());
+        assert(diff_compare(stderr) == 0);
+    }
+}
+
+/* PlaySfx ($DC38) from an object at $70000 in master1's level, on either
+   side of the screen, then its VBL task a frame at a time until it ends:
+   effects 0 (the rod, $DCD4), 1 (a smash, $DF08), 3 (a fall, $E2E6), 5 (the
+   last smash, $E46A), 6 (a bonus out, $E50C) and $A (one taken, $E5CE). */
+static void test_sfx(void)
+{
+    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {0xA, 20}}; /* the steps, then SfxEnd; $A ends early, on both sides alike */
+    for (size_t e = 0; e < sizeof fx / sizeof *fx; e++)
+    for (uint16_t x = 0x40; x <= 0xC0; x += 0x80) {
+        assert(diff_load(CHIP524, 0) == 0);
+        TaskListsInit();
+        diff_sync();
+        orig_call(0x517C); /* TaskListsInit */
+        both8(DemoMode, 0);
+        both16(0x70000 + OBJ_X, x);
+        m68k_set_reg(M68K_REG_A5, 0x70000);
+        m68k_set_reg(M68K_REG_D1, fx[e].n);
+        m68k_set_reg(M68K_REG_A7, TaskListMain + TASK_PRIO); /* masked, as in test_bank_load */
+        orig_call(0xDC38);
+        CurrentTask = 0x70000;
+        PlaySfx(fx[e].n);
+        assert(rd32(TaskListVbl) != TaskListVbl);
+        assert(diff_compare(stderr) == 0);
+        int n = 0;
+        for (; n < 20 && rd32(TaskListVbl) != TaskListVbl; n++) {
+            both32(TickCount, rd32(TickCount) + 1);
+            orig_call(0x5112);
+            RunTaskListVbl();
+            assert(!CoreStopReason());
+            assert(diff_compare(stderr) == 0);
+        }
+        assert(n == fx[e].frames);
+    }
+}
+
 /* fn on the port, and on Musashi a task that runs "moveq #d0,d0; jmp
    entry" from +$122 of its block and idles at +$11C (jsr Yield; bra.s)
    when entry returns. +$116 is left for a task's argument (TaskPlayer's
@@ -697,6 +869,99 @@ static void frame_both(int passes)
         fprintf(stderr, "core stopped: %s\n", CoreStopReason());
     assert(!CoreStopReason());
     assert(diff_compare(stderr) == 0);
+}
+
+/* An object task on the VBL list of both sides, alone: the port's fn, and
+   on Musashi entry, parked as if it had yielded into it. */
+static uint32_t spawn_obj_both(TaskFn fn, uint32_t entry)
+{
+    TaskListsInit();
+    uint32_t b = SpawnTaskVbl(0, 0x18C, fn);
+    assert(b);
+    diff_sync();
+    m68k_write_memory_32(b + TASK_SP, b + TASK_PRIO - 8);
+    m68k_write_memory_32(b + TASK_PRIO - 8, entry);
+    return b;
+}
+
+/* The EXTRA letter an enemy leaves while the hurry is paused ($A4AC, from
+   BonusTask): it rises, settles onto the floor, cycles and blinks through
+   the letters, until player 1 comes near and takes it (the popup with
+   it), or until the shot epoch moves on. Sounds are off (DemoMode). */
+static void test_bonus_extra(void)
+{
+    for (int taken = 0; taken < 2; taken++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        uint32_t b = spawn_obj_both(BonusTask(0xA4AC), 0xA4AC);
+        both8(DemoMode, 0xFF), both8(Player1 + P_EXTRA, 0x0F);
+        both16(Player1 + P_X, 0x10), both16(Player1 + P_Y, 0x10);
+        both32(b + OBJ_WATCH, ObjectEpoch), both16(b + OBJ_WATCHED, rd16(ObjectEpoch));
+        both16(b + OBJ_X, 0x48), both16(b + OBJ_Y, 0x50), both8(b + OBJ_FLAGS, 0);
+        both32(b + OBJ_ANIM, 0), both32(b + OBJ_ANIM_START, 0);
+        both32(b + OBJ_PARENT, 0), both32(b + OBJ_CHILDREN, 0);
+        int n = 0;
+        for (; n < 400 && rd32(TaskListVbl) != TaskListVbl; n++) {
+            if (n == 300 && taken)
+                both16(Player1 + P_X, rd16(b + OBJ_X)), both16(Player1 + P_Y, rd16(b + OBJ_Y));
+            if (n == 300 && !taken)
+                both16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+            both32(TickCount, rd32(TickCount) + 1);
+            orig_call(0x5112);
+            RunTaskListVbl();
+            assert(!CoreStopReason());
+            assert(diff_compare(stderr) == 0);
+        }
+        assert(n > 300 && n < 400 && rd8(Player1 + P_EXTRA) != 0x0F == taken);
+    }
+}
+
+/* EnemyLook ($8D22) as an enemy's task in master1's level: kind $10 shown
+   as bank $11, with the hurry paused (bank $14), frozen ($F and speed $12),
+   neither (back to its kind), and already right (nothing). The puff
+   ($A798) steps it $18 frames. */
+static void test_enemy_look(void)
+{
+    static const struct { uint16_t freeze; uint8_t bank; int frames; } cases[] = {
+        {0x00FF, 0x11, 0x19}, {0xFF00, 0x11, 0x19}, {0, 0x11, 0x19}, {0, 0x10, 1}};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        Body = EnemyLook, Done = 0;
+        spawn(TaskBody, 0x8D22, 1, 0x18C, 0);
+        both16(Vars + 0x1884, cases[i].freeze);
+        both8(Blk + OBJ_KIND, 0x10), both8(Blk + OBJ_FRAME, cases[i].bank), both8(Blk + OBJ_FRAME + 1, 0);
+        both32(Blk + OBJ_WATCH, ObjectEpoch), both16(Blk + OBJ_WATCHED, rd16(ObjectEpoch));
+        both16(Blk + OBJ_X, 0x60), both16(Blk + OBJ_Y, 0x60), both16(Blk + 0x134, 0), both16(Blk + 0x132, 0xA);
+        both8(Blk + OBJ_FLAGS, 0), both32(Blk + OBJ_ANIM, 0), both32(Blk + OBJ_ANIM_START, 0);
+        int n = 0;
+        for (; n < 0x20 && !Done; n++)
+            turn();
+        assert(Done && orig_reg(M68K_REG_PC) == ORIG_SENTINEL && n == cases[i].frames);
+    }
+}
+
+/* TaskFlowersAll ($99DC) in master1's level, on the VBL list alone: its two
+   messages ($9A54, $9A5C) stepping and then frozen with everything else
+   (ObjectStep's $54B6), the song, the hurry paused and the shots' epoch,
+   through to its end; and its quick exits once the hurry is on or no
+   enemies are left. */
+static void test_task_flowers_all(void)
+{
+    static const struct { uint8_t freeze; uint16_t left; int frames; } cases[] = {{0, 3, 1300}, {0xFF, 3, 2}, {0, 0, 2}};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        TaskListsInit();
+        wr8(Vars + 0x1884, cases[i].freeze), wr16(EnemiesLeft, cases[i].left);
+        wr8(HurryPaused, 0), wr16(SongRequest, 0);
+        spawn_both(TaskFlowersAll, 0x99DC, 1, 0, 0);
+        diff_sync();
+        orig_entries();
+        int paused = 0;
+        for (int n = 0; n < cases[i].frames; n++) {
+            frame_both(0);
+            paused |= rd8(HurryPaused) != 0;
+        }
+        assert(paused == (cases[i].frames == 1300) && !rd8(HurryPaused)); /* paused, then on again */
+    }
 }
 
 /* HiScoreInit ($C7B8): ten fresh entries, then the disk's over them. */
@@ -928,21 +1193,30 @@ int main(void)
     test_task_copper_swap();
     test_task_player();
     test_task_code_sum();
+    test_task_image_sum();
     test_task_hud();
     test_task_music();
     test_screen_clear();
     test_fade_in();
     test_print_string();
     test_music_notes();
+    test_music_song3();
     test_music_loop_end();
     test_hiscore_new();
     test_task_loading();
+    test_task_slide_in();
     test_bank_free();
     test_enemy_go_along();
     test_enemy_think();
     test_player_terrain();
     test_player_checks();
     test_object_on_lift();
+    test_sfx();
+    test_sprite_draw();
+    test_player_ladder_build();
+    test_task_flowers_all();
+    test_enemy_look();
+    test_bonus_extra();
     test_print_number();
     test_scroll_down_from();
 

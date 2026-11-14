@@ -239,6 +239,9 @@ static void VoiceSequence(uint32_t v)
         case 0x11524: MusicCmdLoop(v, arg, a3); break;
         case 0x1153C: a3 = MusicCmdLoopEnd(v, a3); break;
         case 0x1155A: MusicCmdEnd(v); break;
+        case 0x11594: case 0x1159A: case 0x115A0: case 0x115A6: case 0x115AC: case 0x115B2: case 0x115B8:
+            wr16(v + 0x98 + (fn - 0x11594) / 3, arg); /* +$98..+$A4, a word each, 6 bytes of code each */
+            break;
         case 0x115BE: wr16(v + 0xAE, arg); break;
         case 0x115C4: wr16(v + 0xB0, arg); break;
         case 0x115CA: wr8(v + 0x96, arg); break; /* the transpose, into the high byte */
@@ -436,6 +439,120 @@ static void TaskSfxLadder(void)
     SfxEnd();
 }
 
+/* $DCD4: effect 0, the rod: 12 frames, the period falling. */
+static void TaskSfxRod(void)
+{
+    SfxCheck();
+    SfxStart(0xDD08, 0x100);
+    SfxReg(8, 0x10);
+    SfxDma();
+    for (uint16_t n = 0xC; n; n--) {
+        SfxReg(6, (uint16_t)((0x3C + n) << 2));
+        SfxWaitFrame();
+    }
+    SfxEnd();
+}
+
+/* $DF08: effect 1, an enemy smashed but not out: 13 frames, the volume falling. */
+static void TaskSfxSmash(void)
+{
+    SfxCheck();
+    SfxStart(0xDF40, 0x185);
+    SfxReg(6, 0x1DC);
+    SfxDma();
+    for (uint16_t n = 0xD; n; n--) {
+        SfxReg(8, (uint16_t)(n << 3));
+        SfxWaitFrame();
+    }
+    SfxEnd();
+}
+
+/* $E2E6: effect 3, a fall: 12 frames, the period rising. */
+static void TaskSfxFall(void)
+{
+    SfxCheck();
+    SfxStart(0xE2AC, 4);
+    SfxDma();
+    for (uint16_t n = 0xC; n; n--) {
+        SfxReg(8, 0x10);
+        SfxReg(6, (uint16_t)(0x140 + (uint16_t)(0xC - n) * 0x10));
+        SfxWaitFrame();
+    }
+    SfxEnd();
+}
+
+/* $E2B4's period for a note */
+static uint16_t SfxPeriod(uint16_t note) { return rd16(0xE2B4u + sext16((uint16_t)(note * 2))); }
+
+/* $E498: five notes ($E4D2, up $B), each with its own sample start. */
+static void SfxSmashRun(void)
+{
+    for (uint16_t n = 5; n; n--) {
+        SfxReg(6, SfxPeriod((uint16_t)(rd16(0xE4D2u + (5u - n) * 2) + 0xB)));
+        uint32_t lc = 0xE4DAu + n * 4u;
+        SfxReg(0, (uint16_t)(lc >> 16));
+        SfxReg(2, (uint16_t)lc);
+        SfxWaitFrame();
+    }
+}
+
+/* $E46A: effect 5, the last smash: the run twice loud, once quiet. */
+static void TaskSfxLastSmash(void)
+{
+    SfxCheck();
+    SfxStart(0xE4DC, 0x10);
+    SfxDma();
+    SfxReg(8, 0x40);
+    SfxSmashRun();
+    SfxSmashRun();
+    SfxReg(8, 0x18);
+    SfxSmashRun();
+    SfxEnd();
+}
+
+/* $E50C: effect 6, a bonus out: seven notes from $E554. */
+static void TaskSfxBonusOut(void)
+{
+    SfxCheck();
+    SfxStart(0xE562, 8);
+    SfxReg(8, 0x20);
+    SfxDma();
+    for (uint16_t n = 7; n; n--) {
+        SfxReg(6, SfxPeriod(rd16(0xE554u + (7u - n) * 2)));
+        SfxWaitFrame();
+    }
+    SfxEnd();
+}
+
+/* $E5F2: four notes from $E638 at volume vol, each 3 frames, losing a
+   quarter of its volume a frame (+$11A; +$11C the start). */
+static void SfxTakenRun(uint16_t vol)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + 0x11C, vol);
+    for (uint16_t n = 4; n; n--) {
+        wr16(me + 0x11A, rd16(me + 0x11C));
+        SfxReg(6, SfxPeriod(rd16(0xE638u + (4u - n) * 2)));
+        for (int i = 0; i < 3; i++) { /* $E626 */
+            uint16_t v = rd16(me + 0x11A);
+            SfxReg(8, v);
+            wr16(me + 0x11A, (uint16_t)(v - (uint16_t)((int16_t)v >> 2)));
+            SfxWaitFrame();
+        }
+    }
+}
+
+/* $E5CE: effect $A, a bonus taken: the notes loud, then quiet. */
+static void TaskSfxBonusTaken(void)
+{
+    SfxCheck();
+    SfxStart(0xE640, 4);
+    SfxDma();
+    SfxTakenRun(0x40);
+    SfxTakenRun(0xC);
+    SfxEnd();
+}
+
 /* $DC38: effect n on the side of the screen the object is on, unless in a
    demo. $DC00 holds the entries. */
 void PlaySfx(uint16_t n)
@@ -445,7 +562,10 @@ void PlaySfx(uint16_t n)
     uint16_t side = rd16(CurrentTask + OBJ_X) < 0x7F ? 2 : 3;
     if (n >= 0xE)
         return;
-    TaskFn entry = n == 2 ? TaskSfxFlower : n == 4 ? TaskSfxLadder : NULL;
+    static const TaskFn fx[0xE] = {[0] = TaskSfxRod, [1] = TaskSfxSmash, [2] = TaskSfxFlower, [3] = TaskSfxFall,
+                                   [4] = TaskSfxLadder, [5] = TaskSfxLastSmash, [6] = TaskSfxBonusOut,
+                                   [0xA] = TaskSfxBonusTaken};
+    TaskFn entry = fx[n];
     if (!entry)
         Untranslated("sound effect", rd32(0xDC00u + n * 4u));
     IntsOff();

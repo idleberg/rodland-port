@@ -114,6 +114,49 @@ static void test_step_ends_at_the_hud_target(void)
     HudTargetHook = NULL;
 }
 
+/* TaskHud's two-player draw, as the port has it: a split site between the
+   halves, yielded at only while the step's target is that site. */
+static void TaskHudSplitLike(void)
+{
+    for (;;) {
+        YieldHud(0xAED6);
+        HudSplit(0xAFFE);
+        YieldHud(0xAEDE);
+    }
+}
+
+/* A reference frame that caught TaskHud between a draw's two halves: the
+   step stops there. After one such frame the next step takes 6 moves at
+   least, a yield short of a round; after two in a row the main list was
+   busy, and a first pass can do, the original only finishing the draw.
+   Without the split as a target the halves run straight through. */
+static void test_step_at_a_split_draw(void)
+{
+    reset();
+    CoreSeedRam(NULL);
+    HudTargetHook = target;
+    Target = 0xAED6;
+    SpawnTaskMain(0, 0x116, TaskHudSplitLike);
+    assert(CoreStep() == STEP_SETTLED && HudSite == 0xAED6);
+    Target = 0xAFFE; /* after a settled step: 7 moves, the split counting */
+    assert(CoreStep() == STEP_SETTLED);
+    assert(HudSite == 0xAFFE && MainPasses == 7);
+    Target = 0xAEDE; /* one split: 6 moves at least, AEDE at 1, 3, 5, 7 */
+    assert(CoreStep() == STEP_SETTLED);
+    assert(HudSite == 0xAEDE && MainPasses == 7);
+    Target = 0xAFFE;
+    assert(CoreStep() == STEP_SETTLED && HudSite == 0xAFFE && MainPasses == 8);
+    Target = 0xAFFE; /* two in a row; AFFE at 3, then 6, not a whole 9 */
+    assert(CoreStep() == STEP_SETTLED && HudSite == 0xAFFE && MainPasses == 6);
+    Target = 0xAEDE; /* busy: the rest of the draw and its yield */
+    assert(CoreStep() == STEP_SETTLED);
+    assert(HudSite == 0xAEDE && MainPasses == 1);
+    Target = 0xAEDE; /* settled again: a round, no split yields in it */
+    assert(CoreStep() == STEP_SETTLED);
+    assert(HudSite == 0xAEDE && MainPasses == 8);
+    HudTargetHook = NULL;
+}
+
 static int LoadNow;
 static void TaskLoadOnCue(void)
 {
@@ -437,6 +480,7 @@ int main(int argc, char **argv)
     test_restless_task_hits_cap();
     test_hud_without_a_target_runs_to_the_cap();
     test_step_ends_at_the_hud_target();
+    test_step_at_a_split_draw();
     test_first_step_from_a_settled_seed();
     test_step_across_a_load_takes_the_first_hud_match();
     test_pause_freezes_tick();

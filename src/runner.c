@@ -63,11 +63,11 @@ static int slow_ram_same(const char *refdir)
     return same;
 }
 
-/* The reference's TaskHud site at a settled frame (ADR 0012). */
+/* The reference's TaskHud site (ADR 0012). */
 static Trace *HudTrace;
 static uint32_t TraceHudSite(uint32_t frame)
 {
-    return trace_settled(HudTrace, frame) ? hud_site(HudTrace->pc[frame]) : 0;
+    return trace_hud_site(HudTrace, frame);
 }
 
 int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Symbols *syms, FILE *out)

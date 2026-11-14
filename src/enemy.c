@@ -73,13 +73,19 @@ static void EnemyAppear(void)
     wr16(CurrentTask + OBJ_Y, (uint16_t)(ObjY() - 1));
 }
 
-/* $8D22: frozen enemies change bank; otherwise its own. */
-static void EnemyLook(void)
+/* $8D22: the bank it should show, through the puff when it changes: $14
+   while TaskFlowersAll pauses the hurry, $F (and speed $12) while the hurry
+   freezes it, else its own kind. */
+void EnemyLook(void)
 {
-    if (rd16(Freeze))
-        Untranslated("EnemyLook frozen", 0x8D28);
-    if (rd8(CurrentTask + OBJ_KIND) != Kind())
-        Untranslated("EnemyLook back", 0x8D64);
+    int frozen = rd16(Freeze) && !rd8(HurryPaused);
+    uint8_t bank = !rd16(Freeze) ? rd8(CurrentTask + OBJ_KIND) : frozen ? 0xF : 0x14;
+    if (Kind() == bank)
+        return;
+    wr8(CurrentTask + OBJ_FRAME, bank);
+    EnemyAppear();
+    if (frozen)
+        wr16(CurrentTask + E_SPEED, 0x12);
 }
 
 /* Goes to state s for t frames; the checks return it as "took the
@@ -455,8 +461,8 @@ static int16_t EnemyTargetY(void)
 }
 
 /* $940A: level with its player: kinds 7, 9, $F and 5 go along to it, the
-   rest try towards it. Nonzero if it went. Kind $14, the frozen look, goes
-   away from it; freezes stop before that. */
+   rest try towards it, but kind $14 (shown while the hurry is paused) tries
+   away from it. Nonzero if it went. */
 static int EnemyLevelWith(void)
 {
     uint32_t p = rd32(CurrentTask + E_TARGET);
@@ -465,7 +471,7 @@ static int EnemyLevelWith(void)
     int16_t px = (int16_t)rd16(p + P_X), x = ObjX();
     switch (Kind()) {
     case 7: case 9: case 0xF: case 5: return EnemyGoAlong(px > x);
-    case 0x14: Untranslated("EnemyLevelWith frozen", 0x944C); return 0;
+    case 0x14: return EnemyTry(px >= x ? 0 : 2); /* $944C */
     default: return EnemyTry(px <= x ? 0 : 2);
     }
 }

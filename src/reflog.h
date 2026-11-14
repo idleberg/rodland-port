@@ -154,6 +154,17 @@ uint32_t hud_site(uint32_t pc);
    image (big-endian, from address 0, len bytes): hud_site of the long at its
    saved sp. 0 when no block is there. */
 uint32_t hud_site_parked(const uint8_t *ram, uint32_t len, uint32_t head);
+/* The reference's TaskHud site at frame, the step's target: hud_site at a
+   settled frame; at an unsettled one whose pc is inside one of TaskHud's six
+   draws (the VBL caught it outside its IntsOff), the yield before the draw's
+   call, since the rest of the main list was idle. Between a two-player
+   draw's halves ($AF88, $AFFE, $B076: player 1's IntsOn let the VBL in),
+   that pc, a split site. At a settled frame outside TaskHud (in Yield or
+   MainLoop) just after a split, the yield after that draw. Else 0. */
+uint32_t trace_hud_site(const Trace *t, uint32_t frame);
+/* Nonzero for a split site: TaskHud stops there only when it's the step's
+   target (HudSplit), and the step after it is busy time. */
+int hud_split(uint32_t site);
 
 /* Makes room in *p for item n of size sz; capacity doubles at each power of two.
    Returns 0, or -1 when out of memory. */

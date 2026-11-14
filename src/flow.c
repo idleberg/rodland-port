@@ -445,17 +445,21 @@ void LevelPlay(void)
     wr8(GameQuit, 0);
     MapDraw();
     LevelSetup();
-    wr16(Vars + 0x1884, 0); /* both: meaning unknown */
+    wr16(Vars + 0x1884, 0); /* the hurry's freeze and HurryPaused */
     wr32(Vars + 0x189E, 0);
     SpawnTaskVbl(0, 0x116, TaskLevelEnd);
     SpawnTaskVbl(0, 0x116, TaskHurry);
-    if (!rd8(ScreenCleared))
-        Untranslated("LevelPlay without a fade", 0x490A);
-    SyncPoint(0x48F4);
-    FadeOut();
-    PaletteSet(rd32(MapPalette));
-    QueueClearBoth();
-    FadeIn();
+    if (rd8(ScreenCleared)) {
+        FadeOut();
+        PaletteSet(rd32(MapPalette));
+        QueueClearBoth();
+        FadeIn();
+    } else { /* $490A: from the level before, slid in */
+        PaletteSet(rd32(MapPalette));
+        if (rd16(LevelIndex) >= 2)
+            Untranslated("LevelPlay scrolled in", 0xC050);
+        LevelSlideIn();
+    }
     wr16(Vars + 0x1882, 0); /* meaning unknown */
     wr8(InGame, 0xFF);
     wr8(RenderInGame, 0xFF);
@@ -503,6 +507,20 @@ static void LevelPictures(void)
         Untranslated("LevelPictures", 0x4674);
 }
 
+/* $52C2: a word of the image from $100 a turn, $635B of them, their sum
+   added to its own block's back link before it exits: 0 for an untouched
+   image, else the task list breaks. */
+void TaskImageSum(void)
+{
+    uint16_t sum = 0;
+    for (uint32_t a = 0x100, n = (uint16_t)(0x64 + rd16(0x52EA)) + 1u; n--; a += 2) {
+        Yield();
+        sum = (uint16_t)(sum + rd16(a));
+    }
+    wr32(CurrentTask + TASK_PREV, rd32(CurrentTask + TASK_PREV) + sum);
+    TaskExit();
+}
+
 /* $45A2: levels from 0 until the players are out. */
 static void PlayGame(void)
 {
@@ -521,8 +539,11 @@ static void PlayGame(void)
         ExtraCheck();
         LevelPictures();
         wr8(JoinBlocked, 0xFF);
-        if (!rd8(DemoMode) && AnyPlayerActive()) /* $46A2 */
-            Untranslated("PlayGame between levels", 0x46B0);
+        if (!rd8(DemoMode) && AnyPlayerActive()) { /* $46A2 */
+            SpawnTaskMain(0, 0x116, TaskImageSum);
+            if ((rd16(LevelIndex) + 1) % 10 == 0)
+                Untranslated("PlayGame every tenth level", 0x46D2);
+        }
         if (rd8(DemoMode) || !AnyPlayerActive())
             break;
         wr16(LevelIndex, (uint16_t)(rd16(LevelIndex) + 1));

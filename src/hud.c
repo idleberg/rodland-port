@@ -53,6 +53,7 @@ static void HudDrawScore(uint32_t p)
 static void HudDrawScores(void)
 {
     HudDrawScore(Player1);
+    HudSplit(0xAF88);
     HudDrawScore(Player2);
 }
 
@@ -83,6 +84,7 @@ static void HudDrawLivesOne(uint32_t p)
 static void HudDrawLives(void)
 {
     HudDrawLivesOne(Player1);
+    HudSplit(0xAFFE);
     HudDrawLivesOne(Player2);
 }
 
@@ -113,6 +115,7 @@ static void HudDrawExtra(uint32_t p)
 static void HudDrawExtras(void)
 {
     HudDrawExtra(Player1);
+    HudSplit(0xB076);
     HudDrawExtra(Player2);
 }
 

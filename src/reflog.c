@@ -234,7 +234,7 @@ const uint32_t SyncPoints[] = {
     0x4684, /* PictureScreen: bsr FadeOut, after PictureLoad's Unpack */
     0xBA5A, /* PictureBlit: bra BlitQueueAdd, after the plane blits and then() */
     0x4E18, /* LoadingScreen: spawning TaskLoading, after "Loading" is printed */
-    0x48F4, /* LevelPlay: bsr FadeOut, after MapDraw and the level setup */
+    0x48BA, /* LevelSetup: bsr LevelCellPairs, after MapDraw and the ladders, before the spawns */
     0xBC68, /* FadeIn: bsr WaitFrame, after each step's PaletteRefresh */
     0x44EA, /* Attract: clr.w SongRequest, after HiScoreInit or the last demo */
     0xCA74, /* the high-score table: sf $34D0(a6), after its glyphs, before the reveal task */
@@ -373,6 +373,38 @@ uint32_t hud_site_parked(const uint8_t *ram, uint32_t len, uint32_t head)
             return site;
     }
     return 0;
+}
+
+int hud_split(uint32_t site) { return site == 0xAF88 || site == 0xAFFE || site == 0xB076; }
+
+uint32_t trace_hud_site(const Trace *t, uint32_t frame)
+{
+    if (frame >= t->nframes)
+        return 0;
+    uint32_t pc = t->pc[frame];
+    if (t->settled[frame]) {
+        uint32_t at = hud_site(pc);
+        if (at || !frame || t->settled[frame - 1] || !hud_split(t->pc[frame - 1]))
+            return at;
+        switch (t->pc[frame - 1]) { /* in Yield or MainLoop just after a split: TaskHud past the draw */
+        case 0xAF88: return 0xAEE6;
+        case 0xAFFE: return 0xAEDE;
+        default: return 0xAEEE;
+        }
+    }
+    if (hud_split(pc))
+        return pc;
+    /* HudDrawLevel, HudDrawScores, HudDrawLives, HudDrawExtras,
+       HudDrawPaused, HudDrawCheat (to PlayersInit), each with its caller's
+       yield */
+    static const uint32_t draws[][2] = {{0xAF04, 0xAED0}, {0xAF82, 0xAEDE}, {0xAFF8, 0xAED6},
+                                        {0xB070, 0xAEE6}, {0xB0F0, 0xAEEE}, {0xB14C, 0xAEF6}};
+    if (pc < draws[0][0] || pc >= 0xB19E)
+        return 0;
+    uint32_t at = 0;
+    for (size_t i = 0; i < sizeof draws / sizeof *draws && draws[i][0] <= pc; i++)
+        at = draws[i][1];
+    return at;
 }
 
 static int is_settled_routine(const char *name)

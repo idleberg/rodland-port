@@ -102,6 +102,11 @@ set_tests_properties(parity_master1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't op
 add_test(NAME parity_demo1 COMMAND parity --from 2 tests/fixtures/demo1.log work/ref/demo1
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_demo1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# Level 0 cleared, into level 1 (widen-parity ticket 03), skipped without its
+# data.
+add_test(NAME parity_master2 COMMAND parity tests/fixtures/master2.log work/ref/master2
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(parity_master2 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path isn't translated: it stops at Start.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_boot PROPERTIES PASS_REGULAR_EXPRESSION "untranslated: Start at \\$3A6E"

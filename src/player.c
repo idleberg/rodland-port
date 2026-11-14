@@ -78,7 +78,7 @@ void ScorePopup(uint16_t pts)
 
 /* $9952: picks the flower in column x >> 4 at the object's feet, if any:
    blanks the cell, scores 50, 100, 200, 400, 800 for the flowers in a row,
-   and sound 2. */
+   and sound 2. The last one starts TaskFlowersAll. */
 static void FlowerPick(int16_t x)
 {
     int16_t col = (int16_t)(x >> 4);
@@ -106,7 +106,7 @@ static void FlowerPick(int16_t x)
     wr16(CurrentTask + OBJ_X, x0);
     wr16(FlowerCount, (uint16_t)(rd16(FlowerCount) - 1));
     if (!rd16(FlowerCount))
-        Untranslated("FlowerPick last", 0x99C6);
+        SpawnTaskVbl(0, 0x116, TaskFlowersAll);
     PlaySfx(2);
 }
 
@@ -157,11 +157,11 @@ static void PlayerAppear(void)
     wr8(CurrentTask + OBJ_FRAME, bank);
 }
 
-/* $A6F4: a ladder piece, three cells of LadderMap, until the record's
-   ladder count moves on. */
-static void TaskLadder(void)
+/* $A6F8: a ladder piece, three cells of LadderMap, until the record's
+   ladder count moves on. anim: built up or down. */
+static void LadderRun(uint32_t anim)
 {
-    ObjectAnim(0xA6DC, 2);
+    ObjectAnim(anim, 2);
     int16_t col = (int16_t)(ObjX() >> 4), row = (int16_t)(ObjY() >> 4);
     uint32_t at = LadderMap + sext16((uint16_t)(row * 2));
     uint32_t bit = 1u << (col & 31);
@@ -193,8 +193,15 @@ static void TaskLadder(void)
     ObjectExit();
 }
 
-/* $AC20: fire with up on a floor, cell-aligned: a ladder above. */
-static void PlayerLadderBuild(uint8_t in)
+/* $A6F4 */
+static void TaskLadder(void) { LadderRun(0xA6DC); }
+
+/* $A6EE */
+static void TaskLadderDown(void) { LadderRun(0xA6E2); }
+
+/* $AC20: fire with up on a floor, cell-aligned: a ladder above; with down,
+   one below. */
+void PlayerLadderBuild(uint8_t in)
 {
     uint32_t p = Record();
     if (rd8(p + P_BUSY) || ObjY() & 0xF)
@@ -202,8 +209,15 @@ static void PlayerLadderBuild(uint8_t in)
     if (!MapBit(MapRow(FloorMap, (int16_t)((int16_t)(ObjY() + 0x10) >> 4)), (int16_t)(ObjX() >> 4), 0xAC44))
         return;
     int16_t x = (int16_t)(ObjX() & 0xFFF0), y = (int16_t)((ObjY() + 8) & 0xFFF0);
-    if (in & DOWN)
-        Untranslated("PlayerLadderBuild down", 0xAC8A);
+    if (in & DOWN) { /* $AC8A */
+        if (y >= 0xA0)
+            return;
+        wr8(p + P_BUSY, 0xFF);
+        uint32_t o = ObjectSpawnChild(TaskLadderDown);
+        wr16(o + OBJ_Y, (uint16_t)(y + 0x28));
+        wr16(o + OBJ_X, (uint16_t)(x + 8));
+        return;
+    }
     if (!(in & UP) || y <= 0x20)
         return;
     wr8(p + P_BUSY, 0xFF);
