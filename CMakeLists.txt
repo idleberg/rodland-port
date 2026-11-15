@@ -34,8 +34,18 @@ target_include_directories(rodland_core SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
 add_library(rodland_display STATIC src/display.c)
 target_include_directories(rodland_display PUBLIC src)
 
+# stb_image (PNG only), for FS-UAE's screenshots: only the render tool and
+# its screenshot check link it. Upstream has no tags, so it's pinned to a
+# commit (v2.30).
+FetchContent_Declare(stb_image
+  URL https://raw.githubusercontent.com/nothings/stb/013ac3beddff3dbffafd5177e7972067cd2b5083/stb_image.h
+  URL_HASH SHA256=594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3
+  DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(stb_image)
+
 add_executable(rodland-render tools/render.c)
-target_link_libraries(rodland-render PRIVATE rodland_display)
+target_link_libraries(rodland-render PRIVATE rodland_display rodland_reflog)
+target_include_directories(rodland-render SYSTEM PRIVATE ${stb_image_SOURCE_DIR})
 
 add_executable(rodland-extract tools/rodland-extract.c)
 target_link_libraries(rodland-extract PRIVATE rodland_disk)
@@ -127,6 +137,11 @@ set_tests_properties(parity_master3 PROPERTIES SKIP_REGULAR_EXPRESSION "can't op
 # ticket 05), skipped without its data.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_boot PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# The display model against FS-UAE screenshots (playable-level-1 ticket 02),
+# skipped without the run's screenshots.
+add_test(NAME screenshots_shots1 COMMAND rodland-render --check work/ref/shots1
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(screenshots_shots1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 
 # Musashi (ADR 0005), for the differential tests only; nothing that ships
 # links it. Upstream has no tags, so it's pinned to a commit.

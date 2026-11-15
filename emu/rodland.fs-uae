@@ -7,3 +7,11 @@ floppy_drive_0 = ../rom/Rodland (1991)(Sales Curve)[cr CSL].adf
 # "S work/ref_c0.bin 0 80000" saves chip RAM as a reference dump for
 # `mise run verify-reference` (relative to the repo root, where mise starts FS-UAE).
 console_debugger = 1
+# Screenshots (Cmd+S) for the display model's check (playable-level-1 ticket 02):
+# only the "full" one, FS-UAE's unscaled, unfiltered emulator buffer, at one
+# pixel per lores pixel and line. The crop is in tools/render.c (SHOT_X, SHOT_Y).
+# These only change how frames are drawn, not what the Amiga runs.
+low_resolution = 1
+line_doubling = 0
+screenshots_output_mask = 1
+screenshots_output_prefix = shot
