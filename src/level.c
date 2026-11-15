@@ -11,6 +11,17 @@
 #define TileMasks (Vars + 0x3502)
 #define TILE_GFX 0x1E808u
 
+/* $5EBC: a mask word for each word of the 25 tiles at TILE_GFX, 16 rows
+   of 4 planes $20 bytes apart: clear where all 4 planes are set. */
+void TileMasksBuild(void)
+{
+    uint32_t to = AllocMemWait(0x320), from = TILE_GFX;
+    wr32(TileMasks, to);
+    for (int tile = 0; tile < 25; tile++, from += 0x60)
+        for (int row = 0; row < 16; row++, from += 2, to += 2)
+            wr16(to, (uint16_t)~(rd16(from + 0x60) & rd16(from + 0x40) & rd16(from + 0x20) & rd16(from)));
+}
+
 /* $4DE6: "Loading" in the level picture's palette, if the screen's been
    cleared. */
 void LoadingScreen(void)

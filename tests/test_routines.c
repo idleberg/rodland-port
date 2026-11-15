@@ -1265,8 +1265,45 @@ static void test_demo(const uint8_t *adf)
     }
 }
 
+/* The boot path (widen-parity ticket 05), from the bare main image:
+   MainInit's inits one by one, then TaskGameFlow from its entry for two
+   main-list passes, which spawns the frame's tasks, builds the tile masks
+   and the players and stops in TitleScreen's ScreenClear, with TaskHud
+   drawing behind it. HardwareInit and KeyboardInit touch COLOR00 and the
+   CIAs, which the harness has no model for; parity_boot covers them, with
+   VarsClear, Copylock's effects and InstallVblHandler. */
+static void test_boot(void)
+{
+    if (diff_load("out/main.bin", 0x100)) {
+        puts("skip: boot tests, no out/main.bin");
+        return;
+    }
+    static const struct {
+        uint32_t addr;
+        void (*fn)(void);
+    } inits[] = {{0x4F56, MemInit}, {0xBB26, CopperInit}, {0x517C, TaskListsInit},
+                 {0xC474, TextInit}, {0xE80C, AudioInit}};
+    for (size_t i = 0; i < sizeof inits / sizeof *inits; i++) {
+        inits[i].fn();
+        orig_call(inits[i].addr);
+        assert(diff_compare(stderr) == 0);
+    }
+    uint32_t blk = SpawnTaskMain(0, 0x116, TaskGameFlow);
+    diff_sync();
+    m68k_write_memory_32(blk + TASK_SP, blk + 0x10E); /* SpawnTask pushes the entry */
+    m68k_write_memory_32(blk + 0x10E, 0x4412);
+    for (int pass = 0; pass < 2; pass++) {
+        RunTaskListMain();
+        orig_call(0x510A);
+        assert(!CoreStopReason());
+        assert(diff_compare(stderr) == 0);
+    }
+    assert(rd32(TaskListVbl) != TaskListVbl && rd32(rd32(TaskListMain)) != TaskListMain); /* spawned, and TaskHud */
+}
+
 int main(void)
 {
+    test_boot();
     FILE *f = fopen(CHIP0, "rb");
     if (!f) {
         printf("skip: no %s\n", CHIP0);

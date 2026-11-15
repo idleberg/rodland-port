@@ -95,6 +95,20 @@ static void ChannelStop(uint32_t ch)
     wr16(ch, 0);
 }
 
+/* $E80C: each channel's bits and registers, then stopped. Also each
+   channel's audio interrupt off. */
+void AudioInit(void)
+{
+    for (uint16_t n = 0, bit = 1; n < 4; n++, bit = (uint16_t)(bit * 2)) {
+        uint32_t ch = Channel(n);
+        wr16(ch + 6, bit);
+        wr16(ch + 8, bit | 0x8000);
+        wr16(ch + 4, (uint16_t)(bit << 7));
+        wr32(ch + 0xA, 0xDFF0A0u + n * 0x10u);
+        ChannelStop(ch);
+    }
+}
+
 /* $E892: the lower-priority channel of the pair, if prio is at least its. */
 static uint32_t ChannelTake(uint32_t a, uint32_t b, uint16_t prio, uint16_t owner)
 {

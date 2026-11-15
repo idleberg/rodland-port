@@ -57,6 +57,7 @@
 00004A74 TaskRender code
 00004AA8 TaskCopperSwap code
 00004AE2 FireEdge code
+00004B26 VarsClear code
 00004C5C TitleScreen code
 00004DE6 LoadingScreen code
 00004E4E TaskLoading code
@@ -97,6 +98,7 @@
 00005D20 LevelRecordSet code
 00005E1A EnemiesSpawn code
 00005E3C EnemySpawn code
+00005EBC TileMasksBuild code
 00005EF4 MapPackLoad code
 00005F72 ExtraStageMapPack code
 00005F82 LevelMapPack code
@@ -143,11 +145,16 @@
 0000B7B2 BankFree code
 0000B7F6 FrameFree code
 0000B828 ReadJoysticks code
+0000B8B2 KeyboardInit code
 0000B8F2 KeyboardInt code
 0000B908 KeyDecoded data
 0000BA14 PictureBlit code
 0000BA94 PaletteSet code
 0000BAB0 PaletteWriteList code
+0000BACC CopperPlanesSet code
+0000BAFE TextPlanesSet code
+0000BB26 CopperInit code
+0000BB64 CopperListInit code
 0000BBD6 ScreenClear code
 0000BC44 FadeOut code
 0000BC5E PaletteRefresh code
@@ -174,9 +181,11 @@
 0000C292 SpriteDraw code
 0000C39E BlitStart code
 0000C3CA BlitQueueRun code
+0000C40E QueueInit code
 0000C41A TextNumber code
 0000C434 TextPrint code
 0000C448 TextChar code
+0000C474 TextInit code
 0000C4CA TextGlyph code
 0000C61A BigGlyph code
 0000C6BE TextToLists code

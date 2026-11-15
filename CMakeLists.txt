@@ -112,10 +112,10 @@ set_tests_properties(parity_master2 PROPERTIES SKIP_REGULAR_EXPRESSION "can't op
 add_test(NAME parity_master3 COMMAND parity tests/fixtures/master3.log work/ref/master3
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master3 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
-# The boot path isn't translated: it stops at Start.
+# The boot path, from the bootblock to master1's frame 0 (widen-parity
+# ticket 05), skipped without its data.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(parity_boot PROPERTIES PASS_REGULAR_EXPRESSION "untranslated: Start at \\$3A6E"
-                     SKIP_REGULAR_EXPRESSION "can't open")
+set_tests_properties(parity_boot PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 
 # Musashi (ADR 0005), for the differential tests only; nothing that ships
 # links it. Upstream has no tags, so it's pinned to a commit.

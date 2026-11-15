@@ -316,6 +316,14 @@ static const char SupportedMain[] = "225a222d1c0c9ffd08c6c6e830b2799e9479c74a124
 static const char SupportedPacks[] = "04ce3cefae4d075d4d694a9c6ba3906763cf9ea7721eef051b7a832065996658";
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
+
+/* The crack's stub at $CC, called from inside Copylock by the jsr $CC.w
+   it patches into $43AA: it writes these bytes back into the ciphertext,
+   at StubAt, relative to the jsr's return address. */
+#define STUB_RETURN 0x43AEu
+static uint8_t StubBytes[10];
+static uint32_t StubAt;
 
 static void sha256_hex(const uint8_t *data, size_t len, char hex[65])
 {
@@ -372,6 +380,19 @@ int CoreLoadAdf(const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN])
     }
     /* $4F10 checks SavedVec60 against eori.l #$51C4631C */
     CopylockKey = ~be32(img + 0x4F1A - MAIN_BASE);
+    /* The crack's stub: lea -$542(a0),a0 at +$1C, then move.l #,(a0)+ twice
+       and move.w #,(a0)+ (opcodes $20FC, $30FC) */
+    static uint8_t crack[DISK_CRACK_SIZE];
+    const uint8_t *stub = crack + DISK_CRACK_STUB;
+    if (disk_crack_unpack(adf, len, crack) || be16(stub + 0x1C) != 0x41E8 || be16(stub + 0x20) != 0x20FC ||
+        be16(stub + 0x26) != 0x20FC || be16(stub + 0x2C) != 0x30FC) {
+        snprintf(err, REFLOG_ERR_LEN, "the cracktro doesn't unpack to its stub");
+        goto done;
+    }
+    StubAt = STUB_RETURN + sext16(be16(stub + 0x1E));
+    memcpy(StubBytes, stub + 0x22, 4);
+    memcpy(StubBytes + 4, stub + 0x28, 4);
+    memcpy(StubBytes + 8, stub + 0x2E, 2);
     Adf = adf;
     rc = 0;
 done:
@@ -393,6 +414,84 @@ void CoreSeedRam(const uint8_t *chip)
     wr32(SavedVec60, CopylockKey);
 }
 
-/* $100: bra.w Start, then Copylock and MainInit up to the first VblHandler
-   entry. Not translated yet. */
-void CoreBoot(void) { Untranslated("Start", 0x3A6E); }
+/* INTENA and INTREQ writes are no-op seams here, as in IntsOff and IntsOn;
+   COLOR00 and the CIAs have no model yet (display, keyboard and the audio
+   filter are seams for the playable port). */
+
+/* $4F26: all DMA and interrupts off, then blitter and bitplane DMA on.
+   Also COLOR00 = 0 and the CIA-A filter bit set. */
+static void HardwareInit(void)
+{
+    CustomWrite(DMACON, 0x7FFF);
+    CustomWrite(DMACON, 0x8640);
+}
+
+/* $4B26: $1CC2 words of Vars cleared, then ColorCycleCount's high byte set. */
+static void VarsClear(void)
+{
+    for (uint32_t a = Vars; a < Vars + 0x1CC2 * 2; a += 2)
+        wr16(a, 0);
+    wr8(ColorCycleCount, 0xFF);
+}
+
+/* $3A92: Rob Northen's Copylock, a trace-vector decryptor over $3B06..$43B9,
+   not translated. In this release it leaves the key at $60, and the crack's
+   stub, called from inside it, puts the key at $3A6A and its bytes back into
+   the ciphertext. Its exception vectors, stack and registers are boot
+   residue that nothing reads (parity_boot). */
+static void Copylock(void)
+{
+    wr32(0x60, CopylockKey);
+    wr32(0x3A6A, CopylockKey);
+    for (uint32_t i = 0; i < sizeof StubBytes; i++)
+        wr8(StubAt + i, StubBytes[i]);
+}
+
+/* $B8B2: KeyboardInt at $68. Also CIA-A's serial port and its interrupt on. */
+static void KeyboardInit(void) { wr32(0x68, 0xB8F2); }
+
+/* $BD98: VblHandler at $6C, and the Copylock key saved. Also VERTB on and
+   the interrupt mask down. */
+static void InstallVblHandler(void)
+{
+    wr32(0x6C, 0xBD08);
+    wr32(SavedVec60, rd32(0x60));
+}
+
+/* $43BA: the inits with interrupts off, then TaskGameFlow. */
+static void MainInit(void)
+{
+    IntsOff();
+    MemInit();
+    wr32(DiskTrackBuf, 0); /* $E8D2 */
+    CopperInit();
+    TaskListsInit();
+    KeyboardInit();
+    TextInit();
+    AudioInit();
+    InstallVblHandler();
+    IntsOn();
+    SpawnTaskMain(0, 0x116, TaskGameFlow);
+}
+
+/* The bootblock: the cracktro, then the main image unpacked to $100 and
+   jmp $C0, the crack's stub, which goes on to $100: bra.w Start. The
+   cracktro's code and screens, the stub and the boot stack are boot residue
+   too. Then MainLoop up to the first VblHandler entry. */
+void CoreBoot(void)
+{
+    DiskPack main;
+    if (!Adf)
+        CoreStop("CoreBoot: no ADF loaded");
+    disk_scan(Adf, ADF_SIZE, &main, 1);
+    disk_unpack(Adf + main.offset, ADF_SIZE - main.offset, ram + MAIN_BASE, RAM_SIZE - MAIN_BASE);
+    /* $3A6E: Start */
+    HardwareInit();
+    VarsClear();
+    wr32(DiskHeadPos, 0xFFFFFFFFu); /* every drive's head unknown */
+    wr32(DiskHeadPos + 4, 0xFFFFFFFFu);
+    Copylock();
+    MainInit();
+    Frame = 0;
+    StepSettled = MainLoop() == STEP_SETTLED;
+}

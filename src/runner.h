@@ -13,9 +13,10 @@
    differ. Prints the report and coverage line to out. Returns PARITY_*. */
 int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Symbols *syms, FILE *out);
 
-/* The boot-path check: CoreBoot from cleared RAM, then compares all of chip
-   RAM with <refdir>/chip_0.bin minus the boot residue. Returns PARITY_*.
-   Until the boot path is translated, CoreBoot stops and the process exits 1. */
+/* The boot-path check: CoreBoot from cleared RAM, TaskHud synced to the
+   reference's site at frame 0, then compares all of chip RAM with
+   <refdir>/chip_0.bin minus the parity mask and the boot residue (ADR 0013).
+   The core's ADF must already be loaded. Returns PARITY_*. */
 int parity_boot(const char *refdir, const Symbols *syms, FILE *out);
 
 #endif

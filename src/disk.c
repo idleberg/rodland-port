@@ -112,6 +112,87 @@ long disk_unpack(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_cap)
     return o == 0 ? (long)unpacked : DISK_ERR_DATA;
 }
 
+/* The cracktro's decruncher, its hunk's code from +0 (on the disk at
+   DISK_CRACKTRO_OFFSET + $24). The stream at +$E8 is packed length,
+   unpacked length and an eor.l sum, then the packed longs, read backwards
+   from the end; the output is written backwards too. Bits come LSB-first
+   from a long whose highest set bit is a sentinel. */
+#define CRACK_DATA (DISK_CRACKTRO_OFFSET + 0x24 + 0xE8)
+
+typedef struct {
+    const uint8_t *start, *p;
+    uint32_t bits, sum;
+    int err;
+} Crunch;
+
+/* $C2: the next long, into the sum, its low bit out and the sentinel in */
+static int crunch_refill(Crunch *c)
+{
+    if (c->p - c->start < 4) {
+        c->err = 1;
+        return 0;
+    }
+    c->p -= 4;
+    uint32_t v = be32(c->p);
+    c->sum ^= v;
+    c->bits = v >> 1 | 0x80000000u;
+    return v & 1;
+}
+
+static int crunch_bit(Crunch *c)
+{
+    int b = c->bits & 1;
+    c->bits >>= 1;
+    return c->bits ? b : crunch_refill(c);
+}
+
+/* $CE */
+static unsigned crunch_bits(Crunch *c, int n)
+{
+    unsigned v = 0;
+    while (n--)
+        v = v << 1 | (unsigned)crunch_bit(c);
+    return v;
+}
+
+int disk_crack_unpack(const uint8_t *adf, size_t len, uint8_t out[DISK_CRACK_SIZE])
+{
+    if (len < CRACK_DATA + 12)
+        return DISK_ERR_DATA;
+    uint32_t packed = be32(adf + CRACK_DATA), unpacked = be32(adf + CRACK_DATA + 4);
+    if (unpacked != DISK_CRACK_SIZE || packed < 4 || packed > len - CRACK_DATA - 12)
+        return DISK_ERR_DATA;
+    Crunch c = {adf + CRACK_DATA + 12, adf + CRACK_DATA + 12 + packed, 0, be32(adf + CRACK_DATA + 8), 0};
+    c.p -= 4;
+    c.bits = be32(c.p); /* the first long carries its own sentinel */
+    c.sum ^= c.bits;
+    size_t o = unpacked;
+    while (o > 0 && !c.err) {
+        unsigned n, off = 0, copy = 1;
+        if (!crunch_bit(&c)) {
+            if (crunch_bit(&c)) /* $8C: 2 bytes back up to $FF */
+                n = 2, off = crunch_bits(&c, 8);
+            else /* $32: 1 to 8 literal bytes */
+                n = crunch_bits(&c, 3) + 1, copy = 0;
+        } else {
+            unsigned t = crunch_bits(&c, 2);
+            if (t < 2) /* $82: 3 or 4 bytes, 9 or 10 offset bits */
+                n = t + 3, off = crunch_bits(&c, (int)t + 9);
+            else if (t == 3) /* $58: 9 to $108 literal bytes */
+                n = crunch_bits(&c, 8) + 9, copy = 0;
+            else /* $72: 1 to $100 bytes, 12 offset bits */
+                n = crunch_bits(&c, 8) + 1, off = crunch_bits(&c, 12);
+        }
+        if (n > o || (copy && o - 1 + off >= unpacked))
+            return DISK_ERR_DATA;
+        while (n--) {
+            o--;
+            out[o] = copy ? out[o + off] : (uint8_t)crunch_bits(&c, 8);
+        }
+    }
+    return c.err || c.sum ? DISK_ERR_DATA : 0;
+}
+
 int disk_scan(const uint8_t *adf, size_t len, DiskPack *packs, int max)
 {
     int n = 0;

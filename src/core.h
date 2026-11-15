@@ -89,6 +89,8 @@ void LevelSlideIn(void);                        /* $C04A */
 void TaskSlideIn(void);                         /* $C116 */
 void PlayAreaRestore(void);                    /* $C212 */
 void PaletteSet(uint32_t pal);
+void CopperInit(void);                         /* $BB26 */
+void TextInit(void);                           /* $C474 */
 void FadeIn(void);
 void TextPrint(uint32_t s);
 void TextNumber(uint32_t value, uint16_t digits);
@@ -124,6 +126,7 @@ void TaskHudResume(uint32_t sp);
 
 /* music.c */
 void TaskMusic(void);
+void AudioInit(void); /* $E80C */
 void PlaySfx(uint16_t n); /* $DC38: n at the running object's x */
 void TaskMusicResume(uint32_t sp);
 
@@ -147,6 +150,7 @@ uint32_t FrameMirrorGet(uint32_t f);
 
 /* level.c: a level's setup */
 void LoadingScreen(void);
+void TileMasksBuild(void); /* $5EBC */
 uint32_t LevelRecordSet(void);
 uint16_t LevelMapPack(uint16_t level, uint16_t *first);
 void MapPackRequest(uint16_t pack);
@@ -225,6 +229,7 @@ void PictureFree(void);           /* $D4AC */
 void PictureScreen(uint16_t n);   /* $467E */
 void LevelPlay(void);             /* $481E: up to InGame, then untranslated */
 void GameFlowMain(void);          /* $44AE */
+void TaskGameFlow(void);          /* $4412 */
 void TaskCodeSum(void);
 void TaskCodeSumResume(uint32_t sp);
 void TaskPlayer(void);
@@ -243,13 +248,17 @@ extern uint32_t Frame;  /* VblHandler entries so far */
 extern int MainPasses;  /* main-list passes in the last step */
 
 /* Checks the disk is a supported release and every runtime pack unpacks to
-   its PackTable size (or 2 more). Keeps a pointer to adf. Returns 0, or -1
+   its PackTable size (or 2 more), and takes the crack stub's bytes from the
+   cracktro (CoreBoot). Keeps a pointer to adf. Returns 0, or -1
    with the reason in err. */
 int CoreLoadAdf(const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN]);
 /* Copies a chip dump into RAM and restarts its tasks (TasksResume), if
    given, then seeds the Copylock key. */
 void CoreSeedRam(const uint8_t *chip);
-/* From cleared RAM to the first VblHandler entry, as parity --boot checks. */
+/* From cleared RAM to the first VblHandler entry, as parity --boot checks:
+   the main image from the ADF, Start, Copylock's effects, MainInit, then
+   main-list passes until settled (TaskHud to HudTargetHook's site, if set).
+   Frame stays 0. */
 void CoreBoot(void);
 /* NULL for no log: no input, nominal load times. */
 void CoreAttachInput(InputSource *src);

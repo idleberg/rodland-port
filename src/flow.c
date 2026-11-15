@@ -828,6 +828,66 @@ static void GameFlowLoad(void)
     GameFlowMain();
 }
 
+/* $B1EA: a player's record, and its TaskPlayer, the record at +$116. */
+static void PlayerInit(uint32_t p, uint16_t hud_row, uint8_t bank, uint8_t ladder_frame, uint16_t start_x,
+                       uint8_t start_flags, uint16_t w3e, uint16_t life_char, uint32_t joy, uint32_t l40,
+                       uint32_t streams, uint32_t life_colours)
+{
+    wr16(p + P_HUD_ROW, hud_row);
+    wr8(p + P_BANK, bank);
+    wr8(p + P_LADDER_FRAME, ladder_frame);
+    wr16(p + P_START_X, start_x);
+    wr8(p + P_START_FLAGS, start_flags);
+    wr16(p + 0x3E, w3e);
+    wr16(p + P_LIFE_CHAR, life_char);
+    wr32(p + P_JOY, joy);
+    wr32(p + 0x40, l40);
+    wr32(p + P_STREAMS, streams);
+    wr32(p + P_LIFE_COLOURS, life_colours);
+    wr32(p + P_SCORE, 0);
+    wr32(p + P_HISCORE, 0);
+    wr8(p, 0);
+    wr8(p + P_SMASH, 0);
+    wr32(SpawnTaskVblRetry(-1, 0x11A, TaskPlayer) + 0x116, p);
+}
+
+/* $B19E */
+static void PlayersInit(void)
+{
+    PlayerInit(Player1, 6, 0, 0, 0x60, 1, 0, 0x5B, JoyPort1, 0xDAE8, 0x22E0C, 0xC59A);
+    PlayerInit(Player2, 0x13, 1, 1, 0xA0, 0, 0x20, 0x5D, JoyPort0, 0xDAFE, 0x2320C, 0xC5DA);
+}
+
+/* $4C5C */
+static void TitleScreen(void)
+{
+    TextToLists();
+    PaletteSet(0x4CA6);
+    ScreenClear();
+    TitleScreenText();
+}
+
+/* $4412, MainInit's one main-list task: the tile masks, the players and
+   the frame's tasks, the title, then the game. */
+void TaskGameFlow(void)
+{
+    TileMasksBuild();
+    wr8(AbortOnFire, 0);
+    wr8(InGame, 0);
+    wr8(LevelOver, 0);
+    wr8(GameQuit, 0);
+    wr8(FontAlt, 0xFF);
+    wr16(Vars + 0x3632, 1); /* PlayerMode (player.c) */
+    PlayersInit();
+    SpawnTaskVbl((int16_t)0x8001, 0x116, TaskRender);
+    SpawnTaskVbl(0x7FFF, 0x116, TaskCopperSwap);
+    SpawnTaskVbl(0, 0x116, TaskMusic);
+    SpawnTaskMain(0, 0x116, TaskHud);
+    SpawnTaskVbl(0, 0x116, TaskCodeSum);
+    TitleScreen();
+    GameFlowLoad();
+}
+
 /* TaskGameFlow's stack at frame 0 of master1: BlitQueueWait inside the
    ScreenClear at $4C68, inside TitleScreen, called from $4480. */
 void BlitQueueWaitResume(uint32_t sp)

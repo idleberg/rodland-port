@@ -138,21 +138,47 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     return status;
 }
 
-/* Copylock leaves these ciphertext bytes changed; the rest of the boot
-   residue is still to be found by inspection. */
-#define RESIDUE_LO 0x3E6Cu
-#define RESIDUE_HI 0x3E76u
+/* Boot residue (ADR 0013): what Kickstart, the cracktro, the bootblock and
+   Copylock left in memory the game hasn't written by frame 0. Below $100
+   that is everything but the three vectors it sets; above, the bodies of
+   the heap's free blocks, as the port's free list has them, and the two
+   copper lists' bitplanes, which TaskRender's first restore draws. */
+#define LIST_PLANES 0x7700u
+
+static void boot_residue_mask(uint8_t mask[CHIP_LEN])
+{
+    static const uint32_t lists[2] = {Vars + 0x88, Vars + 0x492};
+    memset(mask, 1, 0x100);
+    memset(mask + 0x60, 0, 4); /* the Copylock key */
+    memset(mask + 0x68, 0, 8); /* KeyboardInt, VblHandler */
+    for (uint32_t blk = rd32(FreeListChip); blk; blk = rd32(blk))
+        memset(mask + blk + 8, 1, rd32(blk + 4) - 8);
+    for (int i = 0; i < 2; i++)
+        memset(mask + (rd32(lists[i]) & (CHIP_LEN - 1)), 1, LIST_PLANES);
+}
 
 int parity_boot(const char *refdir, const Symbols *syms, FILE *out)
 {
     static uint8_t chip[CHIP_LEN], mask[CHIP_LEN];
+    char err[REFLOG_ERR_LEN];
+    Trace trace;
+    if (trace_open(&trace, refdir, err)) {
+        fprintf(out, "%s\n", err);
+        return PARITY_ERROR;
+    }
+    if (read_chip(refdir, 0, chip, out)) {
+        trace_close(&trace);
+        return PARITY_ERROR;
+    }
     memset(ram, 0, RAM_SIZE);
     CoreSeedRam(NULL);
-    CoreBoot(); /* ponytail: an untranslated stop here exits 1 from CoreStop, see sched.c */
-    if (read_chip(refdir, 0, chip, out))
-        return PARITY_ERROR;
-    memset(mask, 0, sizeof mask);
-    memset(mask + RESIDUE_LO, 1, RESIDUE_HI - RESIDUE_LO);
+    HudTrace = &trace;
+    HudTargetHook = TraceHudSite; /* TaskHud's draws before the first VBL are CPU time */
+    CoreBoot(); /* ponytail: a stop here exits 1 from CoreStop, see sched.c */
+    HudTargetHook = NULL;
+    trace_close(&trace);
+    parity_mask(ram, 0, 0, mask);
+    boot_residue_mask(mask);
     if (!parity_diff(NULL, syms, ram, chip, 0, CHIP_LEN, mask)) {
         fputs("boot: matches chip_0.bin\n", out);
         return PARITY_OK;

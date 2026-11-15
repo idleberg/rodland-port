@@ -464,6 +464,66 @@ void PaletteSet(uint32_t pal)
     PaletteWriteList(CopperListB, 0x44, pal);
 }
 
+/* $C40E: an empty queue */
+static void QueueInit(uint32_t list)
+{
+    wr16(list + QUEUE, 0);
+    wr32(list + 4, list + QUEUE);
+}
+
+/* $BB64: the copper list template from $24C4 at +8, then size + 2 bytes of
+   bitplanes from +2 of a block, their 4 pointers into the list's moves. */
+static void CopperListInit(uint32_t list, uint32_t size)
+{
+    QueueInit(list);
+    for (uint32_t i = 0; i < 0xD4 * 2; i += 2)
+        wr16(list + 8 + i, rd16(0x24C4 + i));
+    uint32_t planes = AllocMemWait(size + 2) + 2;
+    wr32(list, planes);
+    for (uint32_t p = 0; p < 4; p++, planes += 0x1DC0) { /* $BACC */
+        wr16(list + 0x2E + p * 8, (uint16_t)planes);
+        wr16(list + 0x32 + p * 8, (uint16_t)(planes >> 16));
+    }
+}
+
+/* $BB26: both copper lists and the screen, which is the source of both
+   TaskRender copies; then copper DMA on. */
+void CopperInit(void)
+{
+    wr32(CopperListOther, CopperListA);
+    CopperListInit(CopperListA, 0x7700);
+    wr32(CopperList, CopperListB);
+    CopperListInit(CopperListB, 0x7700);
+    wr32(BlitSource, Screen);
+    wr32(BlitSource2, Screen);
+    CopperListInit(Screen, 0x7810);
+    CustomWrite(DMACON, 0x8080);
+}
+
+/* $BAFE: both lists' moves for the 8 HUD bitplanes, TextBitmap's, $380 apart. */
+static void TextPlanesSet(uint32_t list)
+{
+    uint32_t planes = TextBitmap;
+    for (uint32_t i = 0; i < 8; i++, planes += 0x380) {
+        wr16(list + 0xD2 + i * 8, (uint16_t)planes);
+        wr16(list + 0xD6 + i * 8, (uint16_t)(planes >> 16));
+    }
+}
+
+/* $C474: the HUD's background at $104, its palette at +$10C+$A in both
+   lists, its bitplanes, the background copied into them, and the colours. */
+void TextInit(void)
+{
+    wr32(TextScreen, 0x104);
+    PaletteWriteList(CopperListA, 0x10C, 0xC4AA); /* $BA9E */
+    PaletteWriteList(CopperListB, 0x10C, 0xC4AA);
+    TextPlanesSet(CopperListA);
+    TextPlanesSet(CopperListB);
+    for (uint32_t i = 0; i < 0x700 * 4; i += 4) /* $C496 */
+        wr32(TextBitmap + i, rd32(0x104 + i));
+    wr32(TextColours, 0xC55A);
+}
+
 /* $BC5E */
 void PaletteRefresh(void) { PaletteSet(rd32(PaletteCurrent)); }
 
