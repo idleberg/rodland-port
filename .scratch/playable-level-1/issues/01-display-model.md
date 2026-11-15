@@ -15,6 +15,6 @@ Spec: [Playable level 1](../spec.md).
 
 - [x] The registers Rodland's copper lists write, and the list layout, are recorded in `re/notes.md`.
 - [x] The render tool turns a `work/ref/<run>/chip_<n>.bin` into an image file, run through a `mise` task.
-- [ ] Rendered master1 dumps of the title, a picture screen, the high-score table and level 0 look right by eye. The developer confirms.
+- [x] Rendered master1 dumps of the title, a picture screen, the high-score table and level 0 look right by eye. The developer confirms.
 - [x] An unhandled copper register write stops with its name and list address.
 - [x] `mise run test` passes.
