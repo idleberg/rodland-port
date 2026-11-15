@@ -88,7 +88,14 @@ typedef struct {
     InputFrame live;     /* live: set by the frontend before each step, ovr 0 */
     uint32_t live_frame; /* live: the frame live's keys belong to */
     InputFrame out;      /* live: what input_frame hands out */
+    InputLog *session;   /* live: NULL, or where each frame and load goes (a session log) */
 } InputSource;
+
+/* A session log's FSUAE line: played on the port, not recorded in FS-UAE. */
+#define INPUTLOG_PORT_SESSION "none, a rodland session"
+
+/* Live with a session: appends the load DiskIo ran in frame, taking vbls. */
+void input_session_load(InputSource *src, uint32_t frame, uint32_t sector, uint32_t count, uint32_t vbls);
 
 /* Points the cursors at the first load and sync logged in frame or later,
    for a run started from frame's dump (the ones before it are in the dump). */

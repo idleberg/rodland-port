@@ -217,7 +217,21 @@ const InputFrame *input_frame(InputSource *src, uint32_t frame)
     src->out = src->live;
     if (frame != src->live_frame) /* a key goes in once, like a logged one */
         src->out.nkeys = 0;
+    InputLog *s = src->session;
+    /* the last call for a frame is the one its VblHandler used: the step's
+       KeysIn asks for the next frame before the frontend has set it */
+    if (s && frame == s->nframes && reflog_grow(&s->frames, s->nframes, sizeof *s->frames) == 0)
+        s->nframes++;
+    if (s && frame < s->nframes)
+        s->frames[frame] = src->out;
     return &src->out;
+}
+
+void input_session_load(InputSource *src, uint32_t frame, uint32_t sector, uint32_t count, uint32_t vbls)
+{
+    InputLog *s = src->session;
+    if (s && reflog_grow(&s->loads, s->nloads, sizeof *s->loads) == 0)
+        s->loads[s->nloads++] = (InputLoad){frame, vbls, 0, sector, count};
 }
 
 long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t count)

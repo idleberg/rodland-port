@@ -36,6 +36,10 @@ _Avoid_: version, compatible disk
 A recorded play of the original game in an emulator, replayed to capture an input log and its reference dumps. Each one is named `masterN`.
 _Avoid_: recording, session, playthrough
 
+**Session log**:
+An input log of live play on the port, kept by `rodland` and saved on quitting or a stop. Its `FSUAE` line says it came from the port. It replays through the core but has no reference dumps, so it isn't a master run.
+_Avoid_: recording, replay
+
 **Reference dump**:
 A RAM snapshot from the original game running in an emulator, used as ground truth.
 _Avoid_: RAM dump, snapshot

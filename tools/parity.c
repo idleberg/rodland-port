@@ -2,6 +2,8 @@
    reference run, from chip_<frame>.bin (hex, default 0). A run whose frame 0
    caught the main list mid-routine starts from a later settled frame.
    parity --boot <refdir>: checks the boot path against its frame-0 dump.
+   parity --session <log>: replays a rodland session log from boot twice
+   (no stop, the same RAM at the end, the log's frame count).
    Run from the repo root: symbols come from re/symbols.txt and the ADF from
    $ADF, else the fixture path. Never shipped. Exit codes in parity.h. */
 #include "core.h"
@@ -16,6 +18,46 @@ static int fail(const char *what, const char *detail)
     return PARITY_ERROR;
 }
 
+/* The session log from boot, from cleared RAM and no tasks, to its end.
+   Nonzero, having said why, on a stop or a frame count off the log's. */
+static int replay(const InputLog *log, uint8_t *end)
+{
+    memset(ram, 0, RAM_SIZE);
+    TasksResume(); /* drops the last replay's coroutines */
+    InputSource src = {.log = log};
+    CoreSeedRam(NULL);
+    CoreBoot();
+    CoreAttachInput(&src);
+    while (Frame < log->nframes)
+        if (CoreStep() == STEP_STOPPED) {
+            printf("frame %X: %s\n", (unsigned)Frame, CoreStopReason());
+            return 1;
+        }
+    if (Frame != log->nframes) {
+        printf("ended on frame %X, the log has %X\n", (unsigned)Frame, (unsigned)log->nframes);
+        return 1;
+    }
+    memcpy(end, ram, RAM_SIZE);
+    return 0;
+}
+
+/* A session log (rodland's), replayed twice: no stop, the same RAM at the
+   end of both, and as many frames as the log. */
+static int session(const InputLog *log)
+{
+    static uint8_t first[RAM_SIZE], second[RAM_SIZE];
+    if (replay(log, first) || replay(log, second))
+        return PARITY_DIFF;
+    for (uint32_t a = 0; a < RAM_SIZE; a++)
+        if (first[a] != second[a]) {
+            printf("replays differ first at $%X: %02X, %02X\n", (unsigned)a, first[a], second[a]);
+            return PARITY_DIFF;
+        }
+    printf("session: %X frames, replayed twice the same, ends on level %u\n", (unsigned)log->nframes,
+           (unsigned)rd16(LevelIndex));
+    return PARITY_OK;
+}
+
 int main(int argc, char **argv)
 {
     uint32_t from = 0;
@@ -27,8 +69,9 @@ int main(int argc, char **argv)
         argc -= 2, argv += 2;
     }
     int boot = argc == 3 && strcmp(argv[1], "--boot") == 0;
+    int sess = argc == 3 && strcmp(argv[1], "--session") == 0;
     if (argc != 3)
-        return fail("usage: parity [--from <frame>] <log> <refdir> | parity --boot <refdir>", "");
+        return fail("usage: parity [--from <frame>] <log> <refdir> | parity --boot <refdir> | parity --session <log>", "");
 
     char err[REFLOG_ERR_LEN];
     Symbols syms;
@@ -52,13 +95,14 @@ int main(int argc, char **argv)
         return parity_boot(argv[2], &syms, stdout);
 
     InputLog log;
-    if (!(f = fopen(argv[1], "r")))
-        return fail("can't open ", argv[1]);
+    const char *log_path = sess ? argv[2] : argv[1];
+    if (!(f = fopen(log_path, "r")))
+        return fail("can't open ", log_path);
     rc = inputlog_read(f, &log, err);
     fclose(f);
     if (rc || inputlog_check_adf(&log, adf, len, err))
         return fail("input log: ", err);
-    rc = parity_run(&log, argv[2], from, &syms, stdout);
+    rc = sess ? session(&log) : parity_run(&log, argv[2], from, &syms, stdout);
     inputlog_free(&log);
     symbols_free(&syms);
     return rc;

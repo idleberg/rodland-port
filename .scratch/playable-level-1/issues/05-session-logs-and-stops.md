@@ -16,5 +16,5 @@ Spec: [Playable level 1](../spec.md).
 
 - [ ] A saved session replays in the window exactly as it was played.
 - [ ] A stop, inside or outside a task, freezes with its reason, and the log is saved.
-- [ ] The live-log replay ctest passes.
-- [ ] `mise run test` passes.
+- [x] The live-log replay ctest passes.
+- [x] `mise run test` passes.

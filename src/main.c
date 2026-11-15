@@ -10,16 +10,23 @@
    it runs out. F11 or Alt+Enter toggles fullscreen; Ctrl+Q or closing the
    window quits.
 
+   Live from boot, the session is kept as an input log (reflog.h) and saved
+   to the prefs dir: last-session.log on quitting, stop-<date>-<time>.log
+   when the core or the display stops. A stop freezes the last whole frame
+   with its reason over it. --log replays any of them.
+
    Player 1 (JoyPort1: up $01, left $02, down $04, right $08, fire $80):
    the arrow keys, Right Ctrl or Left Alt for fire, or any gamepad's D-pad,
    left stick and south button. The keys the game reads go in as raw Amiga
    codes, press and release, through KeyboardInt: see Keys. */
 #include "core.h"
 #include "display.h"
+#include "sha256.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -176,6 +183,72 @@ static void key_event(InputFrame *in, SDL_Scancode sc, int up)
             in->keys[in->nkeys++] = (uint8_t)(Keys[i].amiga | (up ? 0x80 : 0));
 }
 
+/* A stop outside a task (CoreStopHook) lands here, out of CoreStep or CoreBoot. */
+static jmp_buf Stopped;
+static void stopped(void) { longjmp(Stopped, 1); }
+
+static int step(void)
+{
+    if (setjmp(Stopped))
+        return STEP_STOPPED;
+    return CoreStep();
+}
+
+static void boot(void)
+{
+    if (!setjmp(Stopped))
+        CoreBoot();
+}
+
+/* The session so far (the frames VblHandler took) to the prefs dir as name;
+   prints where. */
+static void save_session(InputLog *s, const char *name)
+{
+    char *dir = SDL_GetPrefPath("rodland", "rodland"), *path = NULL;
+    if (dir)
+        SDL_asprintf(&path, "%s%s", dir, name);
+    SDL_free(dir);
+    snprintf(s->rec, sizeof s->rec, "%s", name);
+    if (s->nframes > Frame) /* the step's KeysIn asked for one more */
+        s->nframes = Frame;
+    FILE *f = path ? fopen(path, "w") : NULL;
+    int bad = !f || inputlog_write(f, s);
+    if ((f && fclose(f)) || bad)
+        fprintf(stderr, "rodland: can't save the session log to %s\n", path ? path : name);
+    else
+        fprintf(stderr, "rodland: session log saved to %s\n", path);
+    SDL_free(path);
+}
+
+/* stop-<date>-<time>.log, so stops don't overwrite each other. */
+static void save_stop(InputLog *s)
+{
+    SDL_Time t;
+    SDL_DateTime d;
+    char name[64] = "stop.log";
+    if (SDL_GetCurrentTime(&t) && SDL_TimeToDateTime(t, &d, true))
+        snprintf(name, sizeof name, "stop-%04d%02d%02d-%02d%02d%02d.log", d.year, d.month, d.day, d.hour,
+                 d.minute, d.second);
+    save_session(s, name);
+}
+
+/* The stop reason over the frozen frame, wrapped to the screen's width. */
+static void draw_stop(SDL_Renderer *ren, const char *reason)
+{
+    const int cols = DISPLAY_W / SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE - 2;
+    int n = (int)strlen(reason), lines = (n + cols - 1) / cols + 2;
+    SDL_FRect box = {0, 8, DISPLAY_W, (float)(lines * 10 + 6)};
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderFillRect(ren, &box);
+    SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+    SDL_RenderDebugText(ren, 8, 12, "Stopped:");
+    char line[DISPLAY_W / SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE];
+    for (int i = 0, y = 32; i < n; i += cols, y += 10) {
+        snprintf(line, sizeof line, "%.*s", cols, reason + i);
+        SDL_RenderDebugText(ren, 8, (float)y, line);
+    }
+}
+
 static int read_log(const char *path, const uint8_t *adf, size_t len, InputLog *log)
 {
     char err[REFLOG_ERR_LEN];
@@ -234,16 +307,26 @@ int main(int argc, char **argv)
         return 1;
 
     static uint32_t pixels[DISPLAY_W * DISPLAY_H];
+    SDL_UpdateTexture(tex, NULL, pixels, DISPLAY_W * 4); /* black, if boot stops */
     char err[DISPLAY_ERR_LEN];
-    InputSource src = {.log = has_log ? &log : NULL}; /* no log: live */
+    /* live from boot: the session is kept, to replay with --log */
+    InputLog session = {.fsuae = INPUTLOG_PORT_SESSION};
+    uint8_t sum[32];
+    sha256(adf, len, sum);
+    for (int i = 0; i < 32; i++)
+        snprintf(session.adf_sha256 + 2 * i, 3, "%02x", sum[i]);
+    InputSource src = {.log = has_log ? &log : NULL, .session = has_log ? NULL : &session};
+    const char *stop = NULL; /* why it froze */
+    CoreStopHook = stopped;
     CoreSeedRam(NULL);
-    CoreBoot(); /* ponytail: a stop here exits from CoreStop (sched.c), until ticket 05's hook */
+    boot();
+    stop = CoreStopReason();
     CoreAttachInput(&src);
 
     const int64_t period = (int64_t)(SDL_GetPerformanceFrequency() / FPS);
     int64_t acc = 0;
     uint64_t last = SDL_GetPerformanceCounter();
-    int running = 1, frozen = 0, stepped = 1; /* stepped: draw boot's frame first */
+    int running = 1, stepped = 1, reported = 0; /* stepped: draw boot's frame first */
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -267,15 +350,14 @@ int main(int argc, char **argv)
         last = now;
         if (acc > MAX_BEHIND * period) /* the game slows rather than spiral */
             acc = MAX_BEHIND * period;
-        while (!frozen && acc >= period) {
+        while (!stop && acc >= period) {
             if (src.log && Frame >= log.nframes) /* the log ran out: live from here */
                 src.log = NULL;
             src.live.joy1 = read_joy();
             src.live_frame = Frame; /* the frame whose VblHandler comes next */
             uint32_t at = Frame;
-            if (CoreStep() == STEP_STOPPED) {
-                fprintf(stderr, "rodland: frame %X: %s\n", (unsigned)at, CoreStopReason());
-                frozen = 1;
+            if (step() == STEP_STOPPED) {
+                stop = CoreStopReason();
                 break;
             }
             /* a load ran Frame - at frames inside the step: it takes their time, no catch-up */
@@ -283,23 +365,35 @@ int main(int argc, char **argv)
             src.live.nkeys = 0; /* delivered */
             stepped = 1;
         }
-        if (stepped) { /* only the newest frame is shown; frozen, nothing steps again */
+        if (stepped && !stop) { /* only the newest frame is shown; stopped, the last whole one stays */
+            static char display_stop[DISPLAY_ERR_LEN + 16];
             if (DisplayRender(ram, Cop1lc, pixels, err)) {
-                fprintf(stderr, "rodland: frame %X: display: %s\n", (unsigned)Frame, err);
-                frozen = 1; /* keep the last whole frame */
+                snprintf(display_stop, sizeof display_stop, "display: %s", err);
+                stop = display_stop;
             } else {
                 SDL_UpdateTexture(tex, NULL, pixels, DISPLAY_W * 4);
             }
+        }
+        if (stop && !reported) {
+            reported = 1;
+            fprintf(stderr, "rodland: frame %X: %s\n", (unsigned)Frame, stop);
+            if (src.session)
+                save_stop(&session);
+            src.session = NULL; /* saved; quitting doesn't save it again */
         }
         stepped = 0;
 
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
         SDL_RenderTexture(ren, tex, NULL, NULL);
+        if (stop)
+            draw_stop(ren, stop);
         SDL_RenderPresent(ren);
         if (acc < period) /* no vsync, or a fast host: don't spin */
             SDL_Delay(1);
     }
+    if (src.session) /* live from boot and no stop: kept until the next session */
+        save_session(&session, "last-session.log");
     SDL_Quit();
     return 0;
 }

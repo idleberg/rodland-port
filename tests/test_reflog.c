@@ -432,6 +432,38 @@ static void test_live_frame(void)
     assert(f->joy1 == 0x81 && f->nkeys == 0);
 }
 
+/* Live with a session: each frame handed out is kept, the last call for a
+   frame winning, and a load appended; written and read back, it's a log. */
+static void test_live_session(void)
+{
+    InputLog s = {0};
+    InputSource in = {.session = &s, .live = {.joy1 = 0x01, .nkeys = 1, .keys = {0x19}}, .live_frame = 0};
+    input_frame(&in, 0);
+    input_frame(&in, 1); /* the step's KeysIn for frame 1, before the frontend's input */
+    in.live.joy1 = 0x80, in.live.nkeys = 0, in.live_frame = 1;
+    input_frame(&in, 1);
+    input_session_load(&in, 1, 0x2C, 0x16, 0x23);
+    assert(s.nframes == 2 && s.frames[0].joy1 == 0x01 && s.frames[0].nkeys == 1 && s.frames[1].joy1 == 0x80);
+    assert(s.nloads == 1 && s.loads[0].frame == 1 && s.loads[0].vbls == 0x23 && s.loads[0].count == 0x16);
+
+    strcpy(s.adf_sha256, "0000000000000000000000000000000000000000000000000000000000000000");
+    strcpy(s.fsuae, INPUTLOG_PORT_SESSION);
+    strcpy(s.rec, "session");
+    FILE *f = tmpfile();
+    assert(inputlog_write(f, &s) == 0);
+    rewind(f);
+    InputLog back;
+    char err[REFLOG_ERR_LEN];
+    assert(inputlog_read(f, &back, err) == 0);
+    fclose(f);
+    assert(back.nframes == 2 && back.nloads == 1 && back.loads[0].sector == 0x2C);
+    assert(strcmp(back.fsuae, INPUTLOG_PORT_SESSION) == 0);
+    InputSource replay = {.log = &back};
+    assert(input_load_vbls(&replay, 1, 0x2C, 0x16) == 0x23);
+    inputlog_free(&back);
+    inputlog_free(&s);
+}
+
 /* argv[1]: an empty directory for the synthetic trace */
 int main(int argc, char **argv)
 {
@@ -449,5 +481,6 @@ int main(int argc, char **argv)
     test_adf_hash_mismatch_is_reported();
     test_sha256_two_block_padding();
     test_live_frame();
+    test_live_session();
     return 0;
 }

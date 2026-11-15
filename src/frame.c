@@ -281,6 +281,8 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
     }
     if (vbls < 0)
         CoreStop("input log: no DiskIo load logged for frame $%X or later", (unsigned)(Frame - 1));
+    if (Input && !Logged())
+        input_session_load(Input, Frame - 1, sector, count, (uint32_t)vbls);
     if (!bad) {
         if (!Adf)
             CoreStop("DiskIo: no ADF loaded");

@@ -31,7 +31,7 @@ Spec: [Playable level 1](../spec.md).
 Opposite directions held together cancel out, as a joystick can't do that. The high-score entry reads only the stick: up and down pick the letter, fire takes it. It reads no typed letters, so the criterion below is met with the stick.
 
 - [x] The key and gamepad table is listed here.
-- [ ] The developer can start a game from the title and play level 0 with the keyboard, and with a gamepad.
-- [ ] P pauses and unpauses, and the high-score entry takes typed letters.
-- [ ] Loads take about as long as on the original, and the loading screen behaves.
+- [x] The developer can start a game from the title and play level 0 with the keyboard, and with a gamepad.
+- [x] P pauses and unpauses, and the high-score entry takes typed letters.
+- [x] Loads take about as long as on the original, and the loading screen behaves.
 - [x] `mise run test` passes.

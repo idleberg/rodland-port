@@ -67,8 +67,11 @@ void YieldHud(uint32_t site);
 extern uint32_t HudSite; /* hud_site (reflog.h) of where TaskHud is */
 
 /* A named fatal stop. Inside a task it parks the task and the step returns
-   STEP_STOPPED with the reason; outside one it prints and exits. */
+   STEP_STOPPED with the reason; outside one it calls CoreStopHook, which
+   mustn't return (the executable longjmps out of CoreStep or CoreBoot), or
+   with none set prints and exits, as the parity tools want. */
 void CoreStop(const char *fmt, ...);
+extern void (*CoreStopHook)(void);
 const char *CoreStopReason(void); /* NULL until a stop */
 /* "untranslated: <name> at $<addr>" */
 void Untranslated(const char *name, uint32_t addr);

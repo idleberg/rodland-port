@@ -26,6 +26,7 @@
 uint32_t CurrentTask;
 uint64_t YieldSites;
 void (*TaskExitHook)(uint32_t blk);
+void (*CoreStopHook)(void);
 static char StopReason[160];
 
 #define MAX_TASKS 256 /* ponytail: fixed table, grow it if a level runs out */
@@ -56,9 +57,10 @@ void CoreStop(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(StopReason, sizeof StopReason, fmt, ap);
     va_end(ap);
-    /* ponytail: outside a task there's nothing to park, so it exits; add a
-       setjmp in CoreStep once a translated routine outside a task can stop */
+    /* outside a task there's nothing to park: the hook, else exit */
     if (!Running) {
+        if (CoreStopHook)
+            CoreStopHook();
         fprintf(stderr, "%s\n", StopReason);
         exit(1);
     }

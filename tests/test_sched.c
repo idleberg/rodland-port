@@ -2,6 +2,7 @@
 #include "core.h"
 
 #include <assert.h>
+#include <setjmp.h>
 #include <string.h>
 
 /* MemInit frees $25368..$80000, AllocMem is first fit and rounds $116 up to
@@ -153,8 +154,27 @@ static void test_free_merges(void)
     assert(rd32(BLOCK0 + 4) == 0x80000 - BLOCK0);
 }
 
+static jmp_buf Stopped;
+static void stopped(void) { longjmp(Stopped, 1); }
+
+/* Outside a task, a stop goes to CoreStopHook when one is set. */
+static void test_stop_hook(void)
+{
+    reset();
+    TasksResume(); /* no stop left over */
+    CoreStopHook = stopped;
+    if (!setjmp(Stopped)) {
+        CoreStop("outside $%X", 0x1234u);
+        assert(!"CoreStop returned");
+    }
+    assert(strcmp(CoreStopReason(), "outside $1234") == 0);
+    CoreStopHook = NULL;
+    TasksResume();
+}
+
 int main(void)
 {
+    test_stop_hook();
     test_spawn_order();
     test_lists_are_separate();
     test_wait_ticks();
