@@ -30,6 +30,13 @@ target_link_libraries(rodland_core PUBLIC rodland_disk rodland_reflog)
 # SYSTEM: minicoro's own warnings aren't ours to fix
 target_include_directories(rodland_core SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
 
+# The display model (ADR 0004): pure, no SDL, so tools and tests link it.
+add_library(rodland_display STATIC src/display.c)
+target_include_directories(rodland_display PUBLIC src)
+
+add_executable(rodland-render tools/render.c)
+target_link_libraries(rodland-render PRIVATE rodland_display)
+
 add_executable(rodland-extract tools/rodland-extract.c)
 target_link_libraries(rodland-extract PRIVATE rodland_disk)
 
@@ -45,6 +52,10 @@ add_test(NAME sched COMMAND test_sched)
 add_executable(test_frame tests/test_frame.c)
 target_link_libraries(test_frame PRIVATE rodland_core)
 add_test(NAME frame COMMAND test_frame WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+add_executable(test_display tests/test_display.c)
+target_link_libraries(test_display PRIVATE rodland_display)
+add_test(NAME display COMMAND test_display)
 
 add_executable(test_blit tests/test_blit.c)
 target_link_libraries(test_blit PRIVATE rodland_core)

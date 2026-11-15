@@ -61,6 +61,11 @@ description = "Replay a recording: capture [--late] <rec> <run> <last vsync> wri
 depends = ["build"]
 run = "build/rodland-capture"
 
+[tasks.render]
+description = "Render a reference dump through the display model: render <chip dump> <out.bmp> [<cop1lc>]"
+depends = ["build"]
+run = "build/rodland-render"
+
 [tasks.oracle]
 description = "Run the original on Musashi under the port's frame model: oracle <log> <refdir> <last frame> [<pcs out>|- [<ref out>]]"
 depends = ["build"]

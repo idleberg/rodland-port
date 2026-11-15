@@ -128,6 +128,34 @@ Demo ends on fire from either port unless a player is recording (`VblKeyCommands
 
 `RandomSeed` is cleared only by `RunDemo` (`$453C`), not at game start. Playback is deterministic for a death-free demo: seed 0, one input byte per tick from a VBL-list task. A death rewinds the stream and desyncs.
 
+## Display
+
+Source: `.scratch/playable-level-1/issues/01-display-model.md`. Code: `src/display.c`, `tools/render.c`.
+
+Found by walking the list `CopperList + 8` in every tier 2 dump of master1, master2, master3 and demo1 (363 frames). Every frame shows one of the two lists (`$1F510`, `$1F91A`), and both always have the same 106 instructions. Instruction n is at list + 8 + 4n:
+
+| n | Instructions | Values |
+| --- | --- | --- |
+| 0..8 | `BPLCON0`, `BPLCON1`, `BPLCON2`, `BPL1MOD`, `BPL2MOD`, `DIWSTRT`, `DIWSTOP`, `DDFSTRT`, `DDFSTOP` | `$4200`, 0, `$000F`, 2, 2, `$3681`, `$16C1`, `$38`, `$B0`, always |
+| 9..16 | `BPL1PT`..`BPL4PT`, low word first | the list's bitplanes (struct +0), 4 planes `$1DC0` apart |
+| 17..32 | `COLOR00`..`COLOR15` | the playfield palette |
+| 33 | `WAIT` line `$30` | |
+| 34..49 | `SPR0POS`/`SPR0CTL` .. `SPR7POS`/`SPR7CTL` | `$36C0`/`$1602`, `$36C0`/`$1682`, then H +`$10` per pair, always |
+| 50..65 | `SPR0PT`..`SPR7PT` | `TextBitmap` (`$20D50`) + n × `$380` (`TextPlanesSet` `$BAFE`) |
+| 66 | `DMACON` `$8120` | sprite and bitplane DMA on |
+| 67..82 | `COLOR16`..`COLOR31` | the HUD palette (`TextInit` `$C474`) |
+| 83, 95, 98, 102 | `WAIT` lines `$90`, `$A0`, `$B0`, `$E0` | |
+| 84..94, 96..97, 99..101, 103..104 | 11, 2, 3 and 2 slots | `CopperWrite`'s mid-screen palette changes, or `CopperClear`'s `DMACON` `$0000` no-ops |
+| 105 | `$FFFF $FFFE` | end |
+
+So the display is fixed: low resolution, 4 planes, no scroll, a 320 × 224 window at (`$81`, `$36`)..(`$1C1`, `$116`). The bitplane fetch is 16 words, so the playfield is the left 256 pixels, rows 32 bytes plus a modulo of 2 (the 34-byte rows of `Screen`). The right 64 pixels are the HUD: hardware sprites in 4 attached pairs (15 colours, `COLOR16`..`COLOR31`), each 16 pixels wide at HSTART `$180`, `$190`, `$1A0`, `$1B0`, lines `$36`..`$115`, so 224 lines of 4 bytes per sprite, `$380`. `BPLCON2` = `$F`: with one playfield, Denise takes sprite priority from PF2P (bits 5..3, FS-UAE's `denise_sprite_colour`), here 1, so only pair 0 is in front of the playfield. The two never overlap, so it doesn't show.
+
+- Sprite data starts at `SPRxPT` itself, with no control words: the list sets `SPRxPT` at line `$30`, after sprite DMA's control-word fetch at the end of vertical blank, and writes `POS`/`CTL` itself. `TextGlyph` (`$C4CA`) puts HUD row 0 at offset 0, which agrees.
+- At `VSTOP` (`$116`) sprite DMA would fetch new control words from the HUD's next long, but `$116` is the window's last line and sprites don't show in the border, so nothing more can show.
+- No register outside that set is written: no copper jumps, `COP2LC`, `SKIP`s, mid-line `WAIT`s or sprite data writes. The display model stops on any of them, and on a `BPLCON0` asking for hires, HAM, dual playfield, interlace or more than 4 planes, or a nonzero `BPLCON1`.
+- A dump's `COP1LC` is `CopperList` + 8: the dump is taken at `VblHandler`'s entry, and `TaskCopperSwap` writes `COP1LC` from `CopperList` (see Runtime loader, `CopperList`).
+- Colour widening: FS-UAE's `alloc_colors64k` (`gfxutil.cpp`) takes each 4-bit component n to `n << 4 | n` (n × `$11`), then through its gamma table, which is the identity at default settings. Ticket 02's screenshots check that.
+
 ## Audio
 
 Source: `.scratch/runtime-model/research/replayer-and-music-data.md`.
