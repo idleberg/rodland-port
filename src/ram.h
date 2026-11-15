@@ -74,7 +74,10 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define FlowerCells (Vars + 0x1590u)       /* (col, row) words of FlowerMap's cells, shuffled */
 #define FlowerKind (Vars + 0x15D0u)
 #define FlowerCount (Vars + 0x15D2u)       /* flowers left */
-#define Screen (Vars + 0x89Cu)             /* the screen's bitplanes, 4 planes $1DC0 apart, 34 bytes a row */
+#define CopperListA (Vars + 0x88u)         /* the two copper list structs (gfx.c): +0 their bitplanes */
+#define CopperListB (Vars + 0x492u)
+#define COPPER_PLANES 0x7700u              /* each list's bitplanes: 4 planes, $1DC0 apart */
+#define Screen (Vars + 0x89Cu)            /* the screen's bitplanes, 4 planes $1DC0 apart, 34 bytes a row */
 #define BlitSource (Vars + 0x10B8u)        /* two copper list structs TaskRender restores from */
 #define BlitSource2 (Vars + 0x10BCu)
 #define ObjectEpoch (Vars + 0x140Cu)       /* bumped to end every object watching it (ObjectSpawn's default) */

@@ -25,9 +25,11 @@ Translated, one line each (Musashi: `test_boot` in `tests/test_routines.c`, unle
 
 - Bootblock: the main image unpacked to `$100` from the ADF (`disk_unpack`, already translated). Parity only.
 - Cracktro decruncher (`disk_crack_unpack`, `$68000`): only to read the crack stub's 10 bytes off the ADF. `test_disk` checks it against a separate decrunch that matched master1's `chip_0` at `$68000`.
-- `Start` (`$3A6E`), `HardwareInit` (`$4F26`), `VarsClear` (`$4B26`): parity only (COLOR00 and the CIA have no model in the harness).
+- `Start` (`$3A6E`), `HardwareInit` (`$4F26`): parity only (COLOR00 and the CIA have no model in the harness).
+- `VarsClear` (`$4B26`), run on the bootblock's stack, since it clears the supervisor stack in `Vars`.
 - `Copylock` (`$3A92`): not translated, its effects are. Key at `$60` and `$3A6A`, and the stub's 10 bytes at `$3E6C`. They were thought to be Copylock residue, but the crack's stub at `$CC` writes them. Parity only.
-- `MainInit` (`$43BA`), `KeyboardInit` (`$B8B2`), `InstallVblHandler` (`$BD98`): parity only.
+- `MainInit` (`$43BA`), `KeyboardInit` (`$B8B2`): parity only. `MemInit` and `TaskListsInit` (already translated) are re-run in `test_boot` in MainInit's order.
+- `InstallVblHandler` (`$BD98`).
 - `CopperInit` (`$BB26`) with `CopperListInit` (`$BB64`), `QueueInit` (`$C40E`), `CopperPlanesSet` (`$BACC`).
 - `TextInit` (`$C474`) with `TextPlanesSet` (`$BAFE`), and the palette at `$BA9E`.
 - `AudioInit` (`$E80C`).

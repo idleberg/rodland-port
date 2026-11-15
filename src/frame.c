@@ -427,7 +427,7 @@ static void HardwareInit(void)
 }
 
 /* $4B26: $1CC2 words of Vars cleared, then ColorCycleCount's high byte set. */
-static void VarsClear(void)
+void VarsClear(void)
 {
     for (uint32_t a = Vars; a < Vars + 0x1CC2 * 2; a += 2)
         wr16(a, 0);
@@ -452,7 +452,7 @@ static void KeyboardInit(void) { wr32(0x68, 0xB8F2); }
 
 /* $BD98: VblHandler at $6C, and the Copylock key saved. Also VERTB on and
    the interrupt mask down. */
-static void InstallVblHandler(void)
+void InstallVblHandler(void)
 {
     wr32(0x6C, 0xBD08);
     wr32(SavedVec60, rd32(0x60));

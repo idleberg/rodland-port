@@ -1,5 +1,6 @@
 #undef NDEBUG /* the checks must run in every build type */
 #include "diff.h"
+#include "parity.h"
 
 #include <assert.h>
 #include <stdlib.h>
@@ -1271,18 +1272,27 @@ static void test_demo(const uint8_t *adf)
    and the players and stops in TitleScreen's ScreenClear, with TaskHud
    drawing behind it. HardwareInit and KeyboardInit touch COLOR00 and the
    CIAs, which the harness has no model for; parity_boot covers them, with
-   VarsClear, Copylock's effects and InstallVblHandler. */
+   Copylock's effects and MainInit itself. */
 static void test_boot(void)
 {
     if (diff_load("out/main.bin", 0x100)) {
         puts("skip: boot tests, no out/main.bin");
         return;
     }
+    /* VarsClear clears the supervisor stack too: Start runs on the
+       bootblock's, at the top of chip RAM */
+    m68k_set_reg(M68K_REG_A7, RAM_SIZE);
+    VarsClear();
+    orig_call(0x4B26);
+    m68k_write_memory_32(RAM_SIZE - 4, 0); /* the sentinel */
+    m68k_set_reg(M68K_REG_A7, SUPER_SP_TOP);
+    assert(diff_compare(stderr) == 0);
+    both32(0x60, 0x12345678); /* a key for InstallVblHandler to save */
     static const struct {
         uint32_t addr;
         void (*fn)(void);
-    } inits[] = {{0x4F56, MemInit}, {0xBB26, CopperInit}, {0x517C, TaskListsInit},
-                 {0xC474, TextInit}, {0xE80C, AudioInit}};
+    } inits[] = {{0x4F56, MemInit},  {0xBB26, CopperInit}, {0x517C, TaskListsInit},
+                 {0xC474, TextInit}, {0xE80C, AudioInit},  {0xBD98, InstallVblHandler}};
     for (size_t i = 0; i < sizeof inits / sizeof *inits; i++) {
         inits[i].fn();
         orig_call(inits[i].addr);

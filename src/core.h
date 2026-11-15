@@ -260,6 +260,8 @@ void CoreSeedRam(const uint8_t *chip);
    main-list passes until settled (TaskHud to HudTargetHook's site, if set).
    Frame stays 0. */
 void CoreBoot(void);
+void VarsClear(void);         /* $4B26 */
+void InstallVblHandler(void); /* $BD98 */
 /* NULL for no log: no input, nominal load times. */
 void CoreAttachInput(InputSource *src);
 

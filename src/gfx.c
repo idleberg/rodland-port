@@ -5,8 +5,6 @@
    starts with its bitplane base, then the queue's write pointer at +4; the
    queue itself is at +$1B0, entries of size, modulo, offset, ended by 0. */
 
-#define CopperListA (Vars + 0x88)   /* $1F510 */
-#define CopperListB (Vars + 0x492)  /* $1F91A */
 #define QUEUE 0x1B0u
 
 #define SpriteSkipL (Vars + 0x155E) /* SpriteDraw's bytes cut off at the left */
@@ -491,9 +489,9 @@ static void CopperListInit(uint32_t list, uint32_t size)
 void CopperInit(void)
 {
     wr32(CopperListOther, CopperListA);
-    CopperListInit(CopperListA, 0x7700);
+    CopperListInit(CopperListA, COPPER_PLANES);
     wr32(CopperList, CopperListB);
-    CopperListInit(CopperListB, 0x7700);
+    CopperListInit(CopperListB, COPPER_PLANES);
     wr32(BlitSource, Screen);
     wr32(BlitSource2, Screen);
     CopperListInit(Screen, 0x7810);

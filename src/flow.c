@@ -828,34 +828,45 @@ static void GameFlowLoad(void)
     GameFlowMain();
 }
 
-/* $B1EA: a player's record, and its TaskPlayer, the record at +$116. */
-static void PlayerInit(uint32_t p, uint16_t hud_row, uint8_t bank, uint8_t ladder_frame, uint16_t start_x,
-                       uint8_t start_flags, uint16_t w3e, uint16_t life_char, uint32_t joy, uint32_t l40,
-                       uint32_t streams, uint32_t life_colours)
-{
-    wr16(p + P_HUD_ROW, hud_row);
-    wr8(p + P_BANK, bank);
-    wr8(p + P_LADDER_FRAME, ladder_frame);
-    wr16(p + P_START_X, start_x);
-    wr8(p + P_START_FLAGS, start_flags);
-    wr16(p + 0x3E, w3e);
-    wr16(p + P_LIFE_CHAR, life_char);
-    wr32(p + P_JOY, joy);
-    wr32(p + 0x40, l40);
-    wr32(p + P_STREAMS, streams);
-    wr32(p + P_LIFE_COLOURS, life_colours);
-    wr32(p + P_SCORE, 0);
-    wr32(p + P_HISCORE, 0);
-    wr8(p, 0);
-    wr8(p + P_SMASH, 0);
-    wr32(SpawnTaskVblRetry(-1, 0x11A, TaskPlayer) + 0x116, p);
-}
+/* $B19E's setup for each player, in d0..d6 and a0..a3. */
+static const struct {
+    uint32_t p;
+    uint16_t hud_row;
+    uint8_t bank, ladder_frame;
+    uint16_t start_x;
+    uint8_t start_flags;
+    uint16_t w3e; /* +$3E: meaning unknown */
+    uint16_t life_char;
+    uint32_t joy;
+    uint32_t l40; /* +$40: meaning unknown */
+    uint32_t streams, life_colours;
+} PlayerSetup[2] = {
+    {Player1, 6, 0, 0, 0x60, 1, 0, 0x5B, JoyPort1, 0xDAE8, 0x22E0C, 0xC59A},
+    {Player2, 0x13, 1, 1, 0xA0, 0, 0x20, 0x5D, JoyPort0, 0xDAFE, 0x2320C, 0xC5DA},
+};
 
-/* $B19E */
+/* $B19E: each player's record, then $B1EA its TaskPlayer, the record at +$116. */
 static void PlayersInit(void)
 {
-    PlayerInit(Player1, 6, 0, 0, 0x60, 1, 0, 0x5B, JoyPort1, 0xDAE8, 0x22E0C, 0xC59A);
-    PlayerInit(Player2, 0x13, 1, 1, 0xA0, 0, 0x20, 0x5D, JoyPort0, 0xDAFE, 0x2320C, 0xC5DA);
+    for (int i = 0; i < 2; i++) {
+        uint32_t p = PlayerSetup[i].p;
+        wr16(p + P_HUD_ROW, PlayerSetup[i].hud_row);
+        wr8(p + P_BANK, PlayerSetup[i].bank);
+        wr8(p + P_LADDER_FRAME, PlayerSetup[i].ladder_frame);
+        wr16(p + P_START_X, PlayerSetup[i].start_x);
+        wr8(p + P_START_FLAGS, PlayerSetup[i].start_flags);
+        wr16(p + 0x3E, PlayerSetup[i].w3e);
+        wr16(p + P_LIFE_CHAR, PlayerSetup[i].life_char);
+        wr32(p + P_JOY, PlayerSetup[i].joy);
+        wr32(p + 0x40, PlayerSetup[i].l40);
+        wr32(p + P_STREAMS, PlayerSetup[i].streams);
+        wr32(p + P_LIFE_COLOURS, PlayerSetup[i].life_colours);
+        wr32(p + P_SCORE, 0);
+        wr32(p + P_HISCORE, 0);
+        wr8(p, 0);
+        wr8(p + P_SMASH, 0);
+        wr32(SpawnTaskVblRetry(-1, 0x11A, TaskPlayer) + 0x116, p);
+    }
 }
 
 /* $4C5C */

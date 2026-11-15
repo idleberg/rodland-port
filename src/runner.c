@@ -143,18 +143,16 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
    that is everything but the three vectors it sets; above, the bodies of
    the heap's free blocks, as the port's free list has them, and the two
    copper lists' bitplanes, which TaskRender's first restore draws. */
-#define LIST_PLANES 0x7700u
-
 static void boot_residue_mask(uint8_t mask[CHIP_LEN])
 {
-    static const uint32_t lists[2] = {Vars + 0x88, Vars + 0x492};
+    static const uint32_t lists[2] = {CopperListA, CopperListB};
     memset(mask, 1, 0x100);
     memset(mask + 0x60, 0, 4); /* the Copylock key */
     memset(mask + 0x68, 0, 8); /* KeyboardInt, VblHandler */
     for (uint32_t blk = rd32(FreeListChip); blk; blk = rd32(blk))
         memset(mask + blk + 8, 1, rd32(blk + 4) - 8);
     for (int i = 0; i < 2; i++)
-        memset(mask + (rd32(lists[i]) & (CHIP_LEN - 1)), 1, LIST_PLANES);
+        memset(mask + (rd32(lists[i]) & (CHIP_LEN - 1)), 1, COPPER_PLANES);
 }
 
 int parity_boot(const char *refdir, const Symbols *syms, FILE *out)
