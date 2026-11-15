@@ -77,20 +77,24 @@ void inputlog_free(InputLog *log);
 /* 0 if the ADF's SHA-256 is the one in the header, else -1 with both in err. */
 int inputlog_check_adf(const InputLog *log, const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN]);
 
-/* The core reads input only through this. Live input will come behind the
-   same calls. */
+/* The core reads input only through this. With no log it's live: each
+   frame is the frontend's, loads take the nominal duration, sync points
+   don't wait (the core checks log for those). */
 typedef struct {
-    const InputLog *log;
+    const InputLog *log; /* NULL: live */
     uint32_t next_load;
     uint32_t next_sync;
     uint32_t next_bg; /* the next SYNC_BACKGROUND line, met out of order */
+    InputFrame live;     /* live: set by the frontend before each step, ovr 0 */
+    uint32_t live_frame; /* live: the frame live's keys belong to */
+    InputFrame out;      /* live: what input_frame hands out */
 } InputSource;
 
 /* Points the cursors at the first load and sync logged in frame or later,
    for a run started from frame's dump (the ones before it are in the dump). */
 void input_seek(InputSource *src, uint32_t frame);
-/* NULL past the end of the log. */
-const InputFrame *input_frame(const InputSource *src, uint32_t frame);
+/* NULL past the end of the log. Live: live, its keys only for live_frame. */
+const InputFrame *input_frame(InputSource *src, uint32_t frame);
 /* The VBLs a DiskIo call entered in frame has to run before it returns: up
    to the logged entry frame (the port, with no CPU time, gets there early),
    then the load's vbls and busy. -1 if the log has no more loads or the next

@@ -262,7 +262,8 @@ void CoreSeedRam(const uint8_t *chip);
 void CoreBoot(void);
 void VarsClear(void);         /* $4B26 */
 void InstallVblHandler(void); /* $BD98 */
-/* NULL for no log: no input, nominal load times. */
+/* NULL for no input at all; a source with no log is live (reflog.h). Either
+   way loads take the nominal time and sync points don't wait. */
 void CoreAttachInput(InputSource *src);
 
 enum { STEP_SETTLED, STEP_CAPPED, STEP_STOPPED };

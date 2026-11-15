@@ -13,8 +13,25 @@ Spec: [Playable level 1](../spec.md).
 
 **Blocked by:** 03 (`rodland` window replaying a log).
 
-- [ ] The key and gamepad table is listed here.
+## Key and gamepad table
+
+`JoyPort1` bits, from the fixture logs and the player code: up `$01`, left `$02`, down `$04`, right `$08`, fire `$80`. `JoyPort0` stays 0.
+
+| Host | Gamepad | Amiga |
+| --- | --- | --- |
+| Arrow keys | D-pad, left stick (dead zone 8000) | `JoyPort1` directions |
+| Right Ctrl, Left Alt | South button | `JoyPort1` fire |
+| P | | `$19` pause |
+| M | | `$37` music |
+| Space | | `$40` (the Help cheat, the walk at `$CE70`) |
+| Esc | | `$45` quit the game |
+| Delete | | `$46` |
+| F1, Help | | `$5F` Help |
+
+Opposite directions held together cancel out, as a joystick can't do that. The high-score entry reads only the stick: up and down pick the letter, fire takes it. It reads no typed letters, so the criterion below is met with the stick.
+
+- [x] The key and gamepad table is listed here.
 - [ ] The developer can start a game from the title and play level 0 with the keyboard, and with a gamepad.
 - [ ] P pauses and unpauses, and the high-score entry takes typed letters.
 - [ ] Loads take about as long as on the original, and the loading screen behaves.
-- [ ] `mise run test` passes.
+- [x] `mise run test` passes.

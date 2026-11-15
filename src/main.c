@@ -5,10 +5,15 @@
    rodland [--log <input log>] [<adf>]
 
    The ADF comes from the argument, else the path remembered in the prefs
-   dir, else an open-file dialog. It's only ever read. With --log the window
-   replays the log from boot; once it runs out the core goes on with no
-   input and nominal loads. F11 or Alt+Enter toggles fullscreen; Ctrl+Q or
-   closing the window quits. */
+   dir, else an open-file dialog. It's only ever read. Without --log it plays
+   live from boot; with it the window replays the log, then goes live once
+   it runs out. F11 or Alt+Enter toggles fullscreen; Ctrl+Q or closing the
+   window quits.
+
+   Player 1 (JoyPort1: up $01, left $02, down $04, right $08, fire $80):
+   the arrow keys, Right Ctrl or Left Alt for fire, or any gamepad's D-pad,
+   left stick and south button. The keys the game reads go in as raw Amiga
+   codes, press and release, through KeyboardInt: see Keys. */
 #include "core.h"
 #include "display.h"
 
@@ -118,6 +123,59 @@ static int find_adf(const char *arg, uint8_t **adf, size_t *len)
     return ok ? 0 : -1;
 }
 
+/* Host key to the raw Amiga code, for the keys the game reads
+   (VblKeyCommands, the walk's Space at $CE70). The high-score entry takes
+   only the stick: up and down pick the letter, fire takes it. */
+static const struct {
+    SDL_Scancode sc;
+    uint8_t amiga;
+} Keys[] = {
+    {SDL_SCANCODE_P, 0x19},      /* pause */
+    {SDL_SCANCODE_M, 0x37},      /* music on and off */
+    {SDL_SCANCODE_SPACE, 0x40},  /* after the Help cheat */
+    {SDL_SCANCODE_ESCAPE, 0x45}, /* quit the game */
+    {SDL_SCANCODE_DELETE, 0x46},
+    {SDL_SCANCODE_F1, 0x5F},     /* Help, which PC keyboards lack */
+    {SDL_SCANCODE_HELP, 0x5F},
+};
+
+#define DEAD_ZONE 8000 /* of the stick's 32767 */
+
+/* The JoyPort1 byte from the keyboard and every open gamepad. */
+static uint8_t read_joy(void)
+{
+    const bool *k = SDL_GetKeyboardState(NULL);
+    int up = k[SDL_SCANCODE_UP], down = k[SDL_SCANCODE_DOWN], left = k[SDL_SCANCODE_LEFT],
+        right = k[SDL_SCANCODE_RIGHT], fire = k[SDL_SCANCODE_RCTRL] || k[SDL_SCANCODE_LALT];
+    int n;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int i = 0; ids && i < n; i++) {
+        SDL_Gamepad *g = SDL_GetGamepadFromID(ids[i]);
+        if (!g)
+            continue;
+        int x = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
+        up |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -DEAD_ZONE;
+        down |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > DEAD_ZONE;
+        left |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || x < -DEAD_ZONE;
+        right |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > DEAD_ZONE;
+        fire |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_SOUTH);
+    }
+    SDL_free(ids);
+    if (up && down) /* a joystick can't: neither */
+        up = down = 0;
+    if (left && right)
+        left = right = 0;
+    return (uint8_t)(up | left << 1 | down << 2 | right << 3 | fire << 7);
+}
+
+/* A game key's press or release, queued for the next frame; others ignored. */
+static void key_event(InputFrame *in, SDL_Scancode sc, int up)
+{
+    for (size_t i = 0; i < sizeof Keys / sizeof *Keys; i++)
+        if (Keys[i].sc == sc && in->nkeys < INPUT_MAX_KEYS)
+            in->keys[in->nkeys++] = (uint8_t)(Keys[i].amiga | (up ? 0x80 : 0));
+}
+
 static int read_log(const char *path, const uint8_t *adf, size_t len, InputLog *log)
 {
     char err[REFLOG_ERR_LEN];
@@ -150,7 +208,7 @@ int main(int argc, char **argv)
         }
     }
 
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         fprintf(stderr, "rodland: %s\n", SDL_GetError());
         return 1;
     }
@@ -177,10 +235,10 @@ int main(int argc, char **argv)
 
     static uint32_t pixels[DISPLAY_W * DISPLAY_H];
     char err[DISPLAY_ERR_LEN];
-    InputSource src = {.log = has_log ? &log : NULL};
+    InputSource src = {.log = has_log ? &log : NULL}; /* no log: live */
     CoreSeedRam(NULL);
     CoreBoot(); /* ponytail: a stop here exits from CoreStop (sched.c), until ticket 05's hook */
-    CoreAttachInput(has_log ? &src : NULL);
+    CoreAttachInput(&src);
 
     const int64_t period = (int64_t)(SDL_GetPerformanceFrequency() / FPS);
     int64_t acc = 0;
@@ -191,12 +249,17 @@ int main(int argc, char **argv)
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT)
                 running = 0;
+            else if (e.type == SDL_EVENT_GAMEPAD_ADDED)
+                SDL_OpenGamepad(e.gdevice.which); /* closed by SDL_Quit */
             else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
                 if (e.key.key == SDLK_Q && (e.key.mod & SDL_KMOD_CTRL))
                     running = 0;
                 else if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))
                     SDL_SetWindowFullscreen(Window, !(SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN));
-            }
+                else
+                    key_event(&src.live, e.key.scancode, 0);
+            } else if (e.type == SDL_EVENT_KEY_UP)
+                key_event(&src.live, e.key.scancode, 1);
         }
 
         uint64_t now = SDL_GetPerformanceCounter();
@@ -205,8 +268,10 @@ int main(int argc, char **argv)
         if (acc > MAX_BEHIND * period) /* the game slows rather than spiral */
             acc = MAX_BEHIND * period;
         while (!frozen && acc >= period) {
-            if (has_log && Frame >= log.nframes) /* the log ran out: no input, nominal loads */
-                CoreAttachInput(NULL);
+            if (src.log && Frame >= log.nframes) /* the log ran out: live from here */
+                src.log = NULL;
+            src.live.joy1 = read_joy();
+            src.live_frame = Frame; /* the frame whose VblHandler comes next */
             uint32_t at = Frame;
             if (CoreStep() == STEP_STOPPED) {
                 fprintf(stderr, "rodland: frame %X: %s\n", (unsigned)at, CoreStopReason());
@@ -215,6 +280,7 @@ int main(int argc, char **argv)
             }
             /* a load ran Frame - at frames inside the step: it takes their time, no catch-up */
             acc -= (int64_t)(Frame - at) * period;
+            src.live.nkeys = 0; /* delivered */
             stepped = 1;
         }
         if (stepped) { /* only the newest frame is shown; frozen, nothing steps again */

@@ -421,6 +421,17 @@ static void test_hud_site(void)
     assert(hud_site_parked(m, sizeof m, 0x100) == 0);
 }
 
+/* No log: the frontend's frame, the stick held for every frame and the keys
+   delivered only to the frame they were taken for. */
+static void test_live_frame(void)
+{
+    InputSource in = {.live = {.joy1 = 0x81, .nkeys = 1, .keys = {0x19}}, .live_frame = 5};
+    const InputFrame *f = input_frame(&in, 5);
+    assert(f->joy1 == 0x81 && f->ovr == 0 && f->nkeys == 1 && f->keys[0] == 0x19);
+    f = input_frame(&in, 6); /* the step's KeysIn for the next frame: P mustn't come twice */
+    assert(f->joy1 == 0x81 && f->nkeys == 0);
+}
+
 /* argv[1]: an empty directory for the synthetic trace */
 int main(int argc, char **argv)
 {
@@ -437,5 +448,6 @@ int main(int argc, char **argv)
     test_frame_gap_fails();
     test_adf_hash_mismatch_is_reported();
     test_sha256_two_block_padding();
+    test_live_frame();
     return 0;
 }

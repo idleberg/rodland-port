@@ -257,6 +257,9 @@ int CoreStep(void)
     return step;
 }
 
+/* An input log, not live input or none: loads and syncs come from it. */
+static int Logged(void) { return Input && Input->log; }
+
 /* Without a log: about 10 frames per track read and 1 per cylinder
    stepped, never 0. */
 static long NominalVbls(uint16_t sector, uint16_t count)
@@ -270,7 +273,7 @@ static long NominalVbls(uint16_t sector, uint16_t count)
 uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
 {
     int bad = !count || sector + count > 0x6E0; /* returns $1E before any seek */
-    long vbls = Input ? input_load_vbls(Input, Frame - 1, sector, count) : bad ? 0 : NominalVbls(sector, count);
+    long vbls = Logged() ? input_load_vbls(Input, Frame - 1, sector, count) : bad ? 0 : NominalVbls(sector, count);
     if (vbls == -2) {
         const InputLoad *ld = &Input->log->loads[Input->next_load];
         CoreStop("input log: DiskIo in frame $%X reads sector $%X count $%X, the load logged for frame $%X read sector $%X count $%X",
@@ -292,13 +295,14 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
     return bad ? 0x1E : 0;
 }
 
-int SyncLogged(void) { return Input && Input->log->nsyncs; }
+int SyncLogged(void) { return Logged() && Input->log->nsyncs; }
 
-int SyncReached(uint32_t addr) { return input_sync_reached(Input, Frame - 1, addr); }
+/* The log ran out mid-wait (live from there): reached. */
+int SyncReached(uint32_t addr) { return !Logged() || input_sync_reached(Input, Frame - 1, addr); }
 
 void SyncPoint(uint32_t addr)
 {
-    long vbls = Input ? input_sync_vbls(Input, Frame - 1, addr) : 0;
+    long vbls = Logged() ? input_sync_vbls(Input, Frame - 1, addr) : 0;
     if (vbls < 0)
         CoreStop("input log: sync at $%X in frame $%X out of step", (unsigned)addr, (unsigned)(Frame - 1));
     while (vbls-- > 0) /* the main list waits, as in DiskIo */

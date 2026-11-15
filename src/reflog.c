@@ -210,9 +210,14 @@ void input_seek(InputSource *src, uint32_t frame)
     src->next_bg = src->next_sync;
 }
 
-const InputFrame *input_frame(const InputSource *src, uint32_t frame)
+const InputFrame *input_frame(InputSource *src, uint32_t frame)
 {
-    return frame < src->log->nframes ? &src->log->frames[frame] : NULL;
+    if (src->log)
+        return frame < src->log->nframes ? &src->log->frames[frame] : NULL;
+    src->out = src->live;
+    if (frame != src->live_frame) /* a key goes in once, like a logged one */
+        src->out.nkeys = 0;
+    return &src->out;
 }
 
 long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t count)
