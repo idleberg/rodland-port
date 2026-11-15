@@ -145,6 +145,8 @@ static void step(uint32_t *budget)
             Track = 0;
         }
     }
+    if (pc == 0x512E) /* TaskExit: its block's stack bytes stay masked while held (ADR 0011), as the runner's TaskExitHook */
+        residue_take_task(&Res, Mem, reg(M68K_REG_A5));
     if (!--*budget)
         die("no end in sight", pc);
     m68k_execute(1); /* any count below an instruction's cycles runs exactly one */
@@ -272,6 +274,8 @@ static void disk_io(void)
    waits out the frames the original spent getting there. */
 static void sync(uint32_t pc)
 {
+    if (pc == SYNC_BACKGROUND) /* held in pass() instead */
+        return;
     for (int i = 0; i < NSyncPoints; i++)
         if (SyncPoints[i] == pc) {
             long vbls = input_sync_vbls(&Src, Frame - 1, pc);
@@ -288,6 +292,8 @@ static void sync(uint32_t pc)
    step's target TaskHud yields, as the port's HudSplit: a bsr Yield there
    (TaskHud sets a4 again at each, and Yield keeps a5 and a6). */
 static uint32_t Resumed; /* the split site TaskHud will return to from that Yield */
+static int SumGo, SumHeld; /* TaskImageSum's logged frame has come; its d0 is in SumD0 */
+static uint32_t SumD0;
 static void pass(void)
 {
     uint32_t budget = 20000000;
@@ -315,6 +321,30 @@ static void pass(void)
         if (pc == DISK_IO) {
             disk_io();
             continue;
+        }
+        /* TaskImageSum under a log (the port's, SYNC_BACKGROUND): a word a
+           pass until the frame logged for it, then the rest at once; if
+           the words run out first, held at $52E2 with its sum kept aside */
+        if (pc == 0x52D4 && Src.log->nsyncs) {
+            if (!SumGo)
+                SumGo = input_sync_reached(&Src, Frame - 1, SYNC_BACKGROUND);
+            if (SumGo) {
+                m68k_set_reg(M68K_REG_PC, 0x52D8); /* past its bsr Yield */
+                continue;
+            }
+        }
+        if (pc == SYNC_BACKGROUND && Src.log->nsyncs) {
+            if (SumHeld)
+                m68k_set_reg(M68K_REG_D0, SumD0), SumHeld = 0;
+            if (!SumGo && !input_sync_reached(&Src, Frame - 1, pc)) {
+                uint32_t sp = reg(M68K_REG_A7) - 4;
+                SumD0 = reg(M68K_REG_D0), SumHeld = 1; /* Yield doesn't keep d0 */
+                Write(sp, pc, 4);
+                m68k_set_reg(M68K_REG_A7, sp);
+                m68k_set_reg(M68K_REG_PC, YIELD);
+                continue;
+            }
+            SumGo = 0;
         }
         sync(pc); /* then the instruction runs, so it isn't met again */
         step(&budget);
@@ -399,6 +429,9 @@ int main(int argc, char **argv)
         vbl();
         /* frame.c's MainLoop, step for step */
         int need = settled && known && splits < 2 ? 7 - splits : 0, moved = 0, first = (settled && !known) || splits >= 2, p;
+        int lap = need == 7 && HudSite != trace_hud_site(&RefTrace, Frame); /* frame.c's HudLapHook */
+        if (lap)
+            need = 1;
         uint32_t frame = Frame, at = 0;
         uint64_t prev = 0;
         for (p = 1; p <= MAX_PASSES; p++) {
@@ -411,8 +444,11 @@ int main(int argc, char **argv)
             at = trace_hud_site(&RefTrace, Frame);
             int repeat = p > 1 ? Sites == prev && (at || HudSite == hud) : at && first;
             prev = Sites;
-            if (repeat && (!at || (HudSite == at && moved >= need)))
-                break;
+            if (repeat && (!at || (HudSite == at && moved >= need))) {
+                if (!(lap && need && trace_hud_differs(&RefTrace, Frame, Mem)))
+                    break;
+                lap = 0, need = moved + 7;
+            }
         }
         settled = p <= MAX_PASSES, known = 1, splits = hud_split(at) && HudSite == at ? splits + 1 : 0;
         Boundary = 1;

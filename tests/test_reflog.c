@@ -108,6 +108,36 @@ static void test_sync_lines(void)
     inputlog_free(&log);
 }
 
+/* TaskImageSum's point ($52E2): the main list doesn't wait there, so its
+   lines are skipped by the in-order cursor and met by their own: reached
+   from the logged frame on, once each, and never past the last. */
+static void test_background_sync(void)
+{
+    const char *src = HEADER
+        "F 0 00 00 0\n"
+        "S 0 BC68\n"
+        "F 1 00 00 0\n"
+        "S 1 52E2\n"
+        "S 1 BC68\n"
+        "F 2 00 00 0\n"
+        "F 3 00 00 0\n"
+        "S 3 52E2\n";
+    InputLog log;
+    char err[REFLOG_ERR_LEN];
+    assert(read_text(src, &log, err) == 0);
+    InputSource in = {.log = &log};
+    assert(input_sync_vbls(&in, 0, 0xBC68) == 0);
+    assert(input_sync_vbls(&in, 1, 0xBC68) == 0); /* past frame 1's $52E2 */
+    assert(!input_sync_reached(&in, 0, SYNC_BACKGROUND));
+    assert(input_sync_reached(&in, 2, SYNC_BACKGROUND)); /* frame 1's, met late */
+    assert(!input_sync_reached(&in, 2, SYNC_BACKGROUND));
+    assert(input_sync_reached(&in, 3, SYNC_BACKGROUND));
+    assert(!input_sync_reached(&in, 9, SYNC_BACKGROUND)); /* none left: never */
+    input_seek(&in, 2);
+    assert(input_sync_reached(&in, 3, SYNC_BACKGROUND) && !input_sync_reached(&in, 3, SYNC_BACKGROUND));
+    inputlog_free(&log);
+}
+
 /* A run started from frame 2's dump: what the main list did before it is in
    the dump, so only the loads and syncs from frame 2 on are left to meet. */
 static void test_seek_skips_earlier_loads_and_syncs(void)
@@ -281,6 +311,16 @@ static void test_reads_trace_dir(const char *dir)
     assert(trace_tier1(&t, 3, got) == -1);
 
     assert(!trace_has_chip(&t, 0) && !trace_has_chip(&t, 1) && trace_has_chip(&t, 2));
+
+    /* the HUD bitmap only: frame 1's slice is all 2s */
+    static uint8_t ram[TIER1_END];
+    memset(ram + HUD_BITMAP, 2, HUD_BITMAP_LEN);
+    assert(!trace_hud_differs(&t, 1, ram) && trace_hud_differs(&t, 2, ram));
+    ram[HUD_BITMAP - 1] = ram[HUD_BITMAP + HUD_BITMAP_LEN] = 9;
+    assert(!trace_hud_differs(&t, 1, ram));
+    ram[HUD_BITMAP + HUD_BITMAP_LEN - 1] = 9;
+    assert(trace_hud_differs(&t, 1, ram));
+    assert(!trace_hud_differs(&t, 3, ram)); /* past the end: no reference, no lap */
     trace_close(&t);
 
     char path[600];
@@ -386,6 +426,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     test_reads_trace_dir(argv[1]);
+    test_background_sync();
     test_settled_rule();
     test_hud_site();
     test_log_round_trip();

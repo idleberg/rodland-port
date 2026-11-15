@@ -82,6 +82,8 @@ void BlitStart(uint32_t con, uint32_t masks, uint32_t c, uint32_t b, uint32_t a,
 void BlitQueueWait(void);
 void ScreenClear(void);
 void ScreenFill(void);                         /* $BBCA */
+void GameOverScreen(void);                     /* $4D00 */
+void GameOver(void);                           /* $C93A */
 void ScrollDownFrom(uint16_t n, uint32_t src); /* $C0B4 */
 void LevelSlideIn(void);                        /* $C04A */
 void TaskSlideIn(void);                         /* $C116 */
@@ -91,6 +93,7 @@ void FadeIn(void);
 void TextPrint(uint32_t s);
 void TextNumber(uint32_t value, uint16_t digits);
 void PrintString(uint32_t s);
+void PrintChar(uint8_t c);                     /* $C76C */
 void PrintSpace(void);                              /* $C76A */
 void PrintNumber(uint32_t value, uint16_t digits); /* $C73C */
 void PaletteRefresh(void);
@@ -266,6 +269,10 @@ enum { STEP_SETTLED, STEP_CAPPED, STEP_STOPPED };
 int CoreStep(void);
 /* NULL, or the reference's TaskHud site at frame (0: none). */
 extern uint32_t (*HudTargetHook)(uint32_t frame);
+/* NULL, or nonzero when the HUD drawn so far differs from the reference's
+   at frame. With it, a settled step to another site takes TaskHud the short
+   way there, and a round more only when this says so (ADR 0012). */
+extern int (*HudLapHook)(uint32_t frame);
 /* Between a two-player HUD draw's halves: TaskHud yields at site (a
    hud_split one) only when the step's target is that site. */
 void HudSplit(uint32_t site);
@@ -281,6 +288,11 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest);
    addr, early since the port does no CPU time, and runs VBLs up to the
    frame the log has it there. No log: no wait. Out of step: stops. */
 void SyncPoint(uint32_t addr);
+/* A log with sync lines is attached. */
+int SyncLogged(void);
+/* A SYNC_BACKGROUND point: nonzero once the frame logged for addr's next
+   line has come (input_sync_reached). Only with SyncLogged. */
+int SyncReached(uint32_t addr);
 
 /* $EEEC: spins on DMACONR BBUSY. Blits are synchronous in the port, so the
    spin returns at once; BlitStart ($C3A4) drops its spin the same way. */

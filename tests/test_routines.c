@@ -254,6 +254,19 @@ static void test_music_song3(void)
     assert(rd16(Vars + 0x397A) == 3 && paula.log_len > 100);
 }
 
+/* TaskMusic playing song 6, the name entry's: its voice flag commands
+   ($11576..$1158E, sne on the argument) as well. */
+static void test_music_song6(void)
+{
+    load();
+    spawn(TaskMusic, 0xF45A, 1, 0x116, 0);
+    turn();
+    both8(MusicOff, 0), both16(Vars + 0x397C, 6);
+    for (int i = 0; i < 400; i++)
+        turn();
+    assert(rd16(Vars + 0x397A) == 6 && paula.log_len > 100);
+}
+
 /* Loop ends ($1153C) on a song 5 made up at $70000: two passes of a loop
    with a loop of two inside, so ends go back, pop, and go back again,
    then one end with no loop open, which ends the track. */
@@ -311,6 +324,30 @@ static void test_screen_clear(void)
         queues_empty();
         turn();
         assert(Done && orig_reg(M68K_REG_PC) == ORIG_SENTINEL);
+    }
+}
+
+/* GameOverScreen ($4D00) as a task: GAME OVER and Please Try Again, then
+   after the last level GAME OVER alone, with a wrong Copylock key so
+   CopylockKeyCheck adds to $149E(a6); then in a demo, nothing. */
+static void test_game_over_screen(void)
+{
+    for (int i = 0; i < 3; i++) {
+        load();
+        if (i == 1) {
+            wr16(LevelIndex, 0x28);
+            wr32(SavedVec60, 0x12345678);
+        }
+        wr8(DemoMode, i == 2 ? 0xFF : 0);
+        Body = GameOverScreen, Done = 0;
+        spawn(TaskBody, 0x4D00, 0, 0x116, 0);
+        int n = 0;
+        for (; n < 400 && !Done; n++) {
+            queues_empty();
+            turn();
+        }
+        assert(Done && orig_reg(M68K_REG_PC) == ORIG_SENTINEL);
+        assert(i == 2 ? n == 1 : n > 50);
     }
 }
 
@@ -1127,6 +1164,53 @@ static void test_hiscore_show(void)
     }
 }
 
+/* GameOver ($C93A) from demo1's frame $453, with TaskRender and
+   TaskCopperSwap: nobody's best beats the table, so nothing; then player 1's
+   does, and its name entry ($CBB0) takes up (held, so it repeats), fire,
+   up, fire, down, fire, and the abort flag ends it; then both players' do
+   and the abort flag ends both entries. The table goes to sector $6DF ($C872), a write that changes
+   nothing on either side. */
+static void test_game_over(const uint8_t *adf)
+{
+    static const struct { uint16_t from, to, in; } script[] = {
+        {300, 330, 1}, {335, 338, 0x80}, {345, 347, 1}, {350, 352, 0x80}, {360, 362, 4}, {365, 367, 0x80}};
+    for (int c = 0; c < 3; c++) {
+        assert(diff_load("work/ref/demo1/chip_453.bin", 0) == 0);
+        dirty_free_memory();
+        disk_instant(adf);
+        both32(Player1 + P_HISCORE, c ? 55555 : 9999), both32(Player2 + P_HISCORE, c == 2 ? 77777 : 0);
+        both8(AttractAbort, 0), both8(FireReleased, 0);
+        uint32_t joy = rd32(Player1 + P_JOY);
+        both16(joy, 0);
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        spawn_both(TaskBody, 0xC93A, 0, 0, 0);
+        Body = GameOver, Done = 0;
+        diff_sync();
+        orig_entries();
+        int i = 0;
+        for (; i < 1500 && !Done; i++) {
+            uint16_t in = 0;
+            for (size_t s = 0; s < sizeof script / sizeof *script; s++)
+                if (c == 1 && i >= script[s].from && i < script[s].to)
+                    in = script[s].in;
+            both16(joy, in);
+            if (i == (c == 2 ? 400 : 500))
+                both8(AttractAbort, 0xFF);
+            frame_both(3);
+        }
+        assert(Done && (c ? i > 360 : i == 1));
+        uint32_t e = rd32(Vars + 0x34C8); /* HiScores */
+        while (e != Vars + 0x34C8 && rd32(e + 0x12) != 55555)
+            e = rd32(e);
+        assert((e != Vars + 0x34C8) == (c != 0) && (rd32(Player1 + P_HISCORE) == 0) == (c != 0));
+        if (c == 1)
+            assert(rd8(e + 8) != ' ' && rd8(e + 9) != ' ');
+    }
+    disk_off();
+}
+
 /* RunDemo ($4536) from demo1's frame $A29, as both demos (DemoIndex 0,
    level 4, then 1, level 11): both players join on their streams, with
    TaskRender, TaskCopperSwap and both TaskPlayers. Loads take no frames, so
@@ -1197,10 +1281,12 @@ int main(void)
     test_task_hud();
     test_task_music();
     test_screen_clear();
+    test_game_over_screen();
     test_fade_in();
     test_print_string();
     test_music_notes();
     test_music_song3();
+    test_music_song6();
     test_music_loop_end();
     test_hiscore_new();
     test_task_loading();
@@ -1235,6 +1321,7 @@ int main(void)
     if ((f = fopen("work/ref/demo1/chip_453.bin", "rb"))) {
         fclose(f);
         test_hiscore_show();
+        test_game_over(adf);
         test_demo(adf);
     } else {
         puts("skip: no work/ref/demo1");

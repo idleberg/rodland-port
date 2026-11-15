@@ -83,6 +83,7 @@ typedef struct {
     const InputLog *log;
     uint32_t next_load;
     uint32_t next_sync;
+    uint32_t next_bg; /* the next SYNC_BACKGROUND line, met out of order */
 } InputSource;
 
 /* Points the cursors at the first load and sync logged in frame or later,
@@ -102,6 +103,13 @@ long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t
    the next logged sync is another point's, an earlier frame's, or there's
    none left (out of step). */
 long input_sync_vbls(InputSource *src, uint32_t frame, uint32_t addr);
+/* A sync point the main list doesn't wait at: TaskImageSum's end, CPU time
+   spread over thousands of frames. input_sync_vbls skips its lines. */
+#define SYNC_BACKGROUND 0x52E2u
+/* Nonzero, once per line, when the next line logged for addr (a
+   SYNC_BACKGROUND point) is for frame or earlier; 0 before, and when none
+   is left. */
+int input_sync_reached(InputSource *src, uint32_t frame, uint32_t addr);
 
 /* Reference trace, under work/ref/<run>/:
      trace.txt          <frame> <interrupted pc> <settled>, hex, one per frame from 0
@@ -165,6 +173,14 @@ uint32_t trace_hud_site(const Trace *t, uint32_t frame);
 /* Nonzero for a split site: TaskHud stops there only when it's the step's
    target (HudSplit), and the step after it is busy time. */
 int hud_split(uint32_t site);
+/* The HUD's text bitmap (TextGlyph, $C4CA): 4 column blocks $700 apart,
+   each 2 planes of $380. Inside tier 1. */
+#define HUD_BITMAP 0x20D50u
+#define HUD_BITMAP_LEN 0x1C00u
+/* Nonzero when the HUD bitmap in ram (a RAM image from address 0) differs
+   from the reference's tier 1 at frame; 0 when they match or the frame has
+   no slice. The step picks TaskHud's rounds by it (ADR 0012). */
+int trace_hud_differs(Trace *t, uint32_t frame, const uint8_t *ram);
 
 /* Makes room in *p for item n of size sz; capacity doubles at each power of two.
    Returns 0, or -1 when out of memory. */

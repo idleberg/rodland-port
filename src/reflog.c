@@ -202,11 +202,12 @@ int inputlog_check_adf(const InputLog *log, const uint8_t *adf, size_t len, char
 
 void input_seek(InputSource *src, uint32_t frame)
 {
-    src->next_load = src->next_sync = 0;
+    src->next_load = src->next_sync = src->next_bg = 0;
     while (src->next_load < src->log->nloads && src->log->loads[src->next_load].frame < frame)
         src->next_load++;
     while (src->next_sync < src->log->nsyncs && src->log->syncs[src->next_sync].frame < frame)
         src->next_sync++;
+    src->next_bg = src->next_sync;
 }
 
 const InputFrame *input_frame(const InputSource *src, uint32_t frame)
@@ -227,11 +228,12 @@ long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t
     return (long)(ld->frame - frame + ld->vbls + ld->busy);
 }
 
-/* The smallest set that brings the oracle in line with master1 through $46E
-   (ADR 0009). FS-UAE's replay stops being deterministic with ten more
-   breakpoints than capture's own four; six is known to work. */
+/* The set that closes the CPU-time drift in master1, master2, demo1 and
+   master3 (ADR 0009, re/notes.md). FS-UAE's replay stopped being
+   deterministic once with ten more breakpoints than capture's own four;
+   nine work. A point that comes in has to replace one. */
 const uint32_t SyncPoints[] = {
-    0x4684, /* PictureScreen: bsr FadeOut, after PictureLoad's Unpack */
+    SYNC_BACKGROUND, /* TaskImageSum: add.l d0,4(a5), after its loop: the main list doesn't wait */
     0xBA5A, /* PictureBlit: bra BlitQueueAdd, after the plane blits and then() */
     0x4E18, /* LoadingScreen: spawning TaskLoading, after "Loading" is printed */
     0x48BA, /* LevelSetup: bsr LevelCellPairs, after MapDraw and the ladders, before the spawns */
@@ -239,7 +241,7 @@ const uint32_t SyncPoints[] = {
     0x44EA, /* Attract: clr.w SongRequest, after HiScoreInit or the last demo */
     0xCA74, /* the high-score table: sf $34D0(a6), after its glyphs, before the reveal task */
     0xBC46, /* FadeOut: bsr WaitFrame, after each step's PaletteRefresh */
-    0xD4FC, /* PictureShow: bsr ScreenClear, each page, after TextToLists on the first */
+    0xBBE4, /* ScreenClear and ScreenFill, after their first BlitQueueWait, before the blit */
 };
 const int NSyncPoints = (int)(sizeof SyncPoints / sizeof *SyncPoints);
 
@@ -247,6 +249,8 @@ long input_sync_vbls(InputSource *src, uint32_t frame, uint32_t addr)
 {
     if (!src->log->nsyncs)
         return 0;
+    while (src->next_sync < src->log->nsyncs && src->log->syncs[src->next_sync].addr == SYNC_BACKGROUND)
+        src->next_sync++;
     if (src->next_sync >= src->log->nsyncs)
         return -1;
     const InputSync *s = &src->log->syncs[src->next_sync];
@@ -254,6 +258,17 @@ long input_sync_vbls(InputSource *src, uint32_t frame, uint32_t addr)
         return -1;
     src->next_sync++;
     return (long)(s->frame - frame);
+}
+
+int input_sync_reached(InputSource *src, uint32_t frame, uint32_t addr)
+{
+    const InputLog *log = src->log;
+    while (src->next_bg < log->nsyncs && log->syncs[src->next_bg].addr != addr)
+        src->next_bg++;
+    if (src->next_bg >= log->nsyncs || log->syncs[src->next_bg].frame > frame)
+        return 0;
+    src->next_bg++;
+    return 1;
 }
 
 int trace_write_frame(FILE *txt, uint32_t frame, uint32_t pc, int settled)
@@ -332,6 +347,14 @@ int trace_tier1(Trace *t, uint32_t frame, uint8_t out[TIER1_LEN])
     if (frame >= t->nframes || fseek(t->vars, (long)frame * (long)TIER1_LEN, SEEK_SET))
         return -1;
     return fread(out, 1, TIER1_LEN, t->vars) == TIER1_LEN ? 0 : -1;
+}
+
+int trace_hud_differs(Trace *t, uint32_t frame, const uint8_t *ram)
+{
+    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like parity_frame's buffers */
+    if (trace_tier1(t, frame, slice))
+        return 0;
+    return memcmp(ram + HUD_BITMAP, slice + (HUD_BITMAP - TIER1_START), HUD_BITMAP_LEN) != 0;
 }
 
 int trace_has_chip(const Trace *t, uint32_t frame)

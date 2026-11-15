@@ -169,6 +169,7 @@ static void VblFrame(void)
 }
 
 uint32_t (*HudTargetHook)(uint32_t frame);
+int (*HudLapHook)(uint32_t frame);
 int StepSettled;
 static int LastKnown; /* a step has run since the seed */
 static int Splits; /* steps in a row that ended at a split site (hud_split) */
@@ -189,8 +190,10 @@ void HudSplit(uint32_t site)
    going to the cap, and every draw runs; with one, its yields don't count
    and the step ends once it is there. The site only places TaskHud within
    its loop, not how many rounds it ran: after a settled step the original's
-   main list was idle and TaskHud got round every draw first; after an
-   unsettled one, or across a load or sync wait (Frame moved in the passes),
+   main list was idle and TaskHud got round every draw first, unless the
+   step goes to another site and HudLapHook says the short way already
+   matches the reference's HUD (whether a value changed late in the frame
+   is CPU time); after an unsettled one, or across a load or sync wait (Frame moved in the passes),
    it was busy and takes the first time there. A first pass counts as
    settled only after a settled seed, the reference's frame 0 to 1, where the
    original runs no main-list pass at all and TaskHud yields where it stood.
@@ -204,6 +207,10 @@ static int MainLoop(void)
 {
     int need = StepSettled && LastKnown && Splits < 2 ? HUD_YIELDS - Splits : 0, moved = 0;
     int first = (StepSettled && !LastKnown) || Splits >= 2; /* a first pass can end the step */
+    /* to another site: the short way, and a round more only if the reference's HUD has drawn it */
+    int lap = need == HUD_YIELDS && HudLapHook && HudSite != HudTarget();
+    if (lap)
+        need = 1;
     uint32_t frame = Frame;
     uint64_t prev = 0;
     uint32_t at = 0;
@@ -219,8 +226,11 @@ static int MainLoop(void)
         at = HudTarget();
         int repeat = MainPasses > 1 ? YieldSites == prev && (at || HudSite == hud) : at && first;
         prev = YieldSites;
-        if (repeat && (!at || (HudSite == at && moved >= need)))
-            break;
+        if (repeat && (!at || (HudSite == at && moved >= need))) {
+            if (!(lap && need && HudLapHook(Frame)))
+                break;
+            lap = 0, need = moved + HUD_YIELDS;
+        }
     }
     LastKnown = 1;
     Splits = hud_split(at) && HudSite == at ? Splits + 1 : 0;
@@ -281,6 +291,10 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
         VblFrame();
     return bad ? 0x1E : 0;
 }
+
+int SyncLogged(void) { return Input && Input->log->nsyncs; }
+
+int SyncReached(uint32_t addr) { return input_sync_reached(Input, Frame - 1, addr); }
 
 void SyncPoint(uint32_t addr)
 {

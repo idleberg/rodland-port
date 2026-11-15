@@ -51,6 +51,24 @@ static void HiScoreLoad(void)
     FreeMem(rd32(HiScoreBuf), 0x200);
 }
 
+/* $C8CE: the buffer to sector $6DF. $8001: a write, which the port's DiskIo
+   leaves off the ADF. */
+static uint32_t HiScoreWrite(void) { return DiskRead(0x6DF, 1, 0x8001, rd32(HiScoreBuf)); }
+
+/* $C872: the entries' 16 bytes at +8 to sector $6DF. */
+static void HiScoreSave(void)
+{
+    uint32_t buf = AllocMemWait(0x200);
+    wr32(HiScoreBuf, buf);
+    for (uint32_t e = rd32(HiScores); e != HiScores; e = rd32(e), buf += 16)
+        for (uint32_t i = 0; i < 16; i += 4)
+            wr32(buf + i, rd32(e + 8 + i));
+    uint32_t err = HiScoreWrite();
+    if (err && err <= 0x1B) /* the port's DiskIo doesn't fail on $6DF */
+        Untranslated("HiScoreSave retry", 0xC8AC);
+    FreeMem(rd32(HiScoreBuf), 0x200);
+}
+
 /* $C7B8: ten entries, 100000 down to 10000, then the disk's. */
 void HiScoreInit(void)
 {
@@ -59,7 +77,7 @@ void HiScoreInit(void)
     for (uint16_t n = 10; n; n--)
         wr32(HiScoreNew() + 0x12, n * 10000u);
     if (rd8(HiScoreReset))
-        Untranslated("HiScoreSave", 0xC872);
+        HiScoreSave();
     HiScoreLoad();
 }
 
@@ -136,6 +154,194 @@ static void HiScoreTable(void)
     do
         Yield();
     while (!rd8(TableShown));
+}
+
+#define P_RANK 0x30   /* player: its new entry's rank from 0, -1 for none */
+#define P_ENTRY 0x32  /* long: that entry, 0 for none */
+#define NAME_CHARS 0xCC80u /* the entry's characters: 0 rubs out, $3A ends */
+#define NAME_END 0x3A
+
+/* $CA20: unlinks e and puts it back before the first entry it beats or ties. */
+static void HiScoreSort(uint32_t e)
+{
+    uint32_t next = rd32(e), prev = rd32(e + 4);
+    wr32(prev, next);
+    wr32(next + 4, prev);
+    uint32_t at = HiScores;
+    do
+        at = rd32(at);
+    while (at != HiScores && rd32(e + 0x12) < rd32(at + 0x12));
+    wr32(e + 4, rd32(at + 4));
+    wr32(at + 4, e);
+    wr32(e, at);
+    wr32(rd32(e + 4), e);
+}
+
+/* $C9D0: a best that ties or beats the last entry takes it over, nameless,
+   with the level, and is sorted in; the best is cleared. */
+static void HiScoreEnter(uint32_t p)
+{
+    wr32(p + P_ENTRY, 0);
+    uint32_t e = rd32(HiScores + 4);
+    if (rd32(p + P_HISCORE) < rd32(e + 0x12)) /* $CA06 */
+        return;
+    wr32(p + P_ENTRY, e);
+    wr32(e + 8, 0x20202020u);
+    wr32(e + 0xC, 0x20202020u);
+    wr32(e + 0x12, rd32(p + P_HISCORE));
+    wr16(e + 0x16, rd16(LevelIndex));
+    HiScoreSort(e);
+    wr32(p + P_HISCORE, 0);
+}
+
+/* $C9B0 */
+static void HiScoreRank(uint32_t p)
+{
+    int16_t rank = 0;
+    uint32_t e = rd32(HiScores);
+    for (; e != HiScores && e != rd32(p + P_ENTRY); e = rd32(e))
+        rank++;
+    wr16(p + P_RANK, (uint16_t)(e == HiScores ? -1 : rank));
+}
+
+/* $CCBC: the cursor on character n of p's entry line. */
+static void EntryCursor(uint32_t p, uint16_t n)
+{
+    wr16(PrintCol, (uint16_t)(n + 0x10));
+    wr16(PrintRow, (uint16_t)(rd16(p + P_RANK) * 2 + 8));
+}
+
+/* $CC46: character ch (wrapped to 0..$3A) shown at n, and into the name,
+   a space for the rub-out and end characters. Returns ch wrapped. */
+static int16_t EntryShow(uint32_t p, uint32_t e, uint16_t n, int16_t ch)
+{
+    if (ch < 0)
+        ch = NAME_END;
+    if ((uint16_t)ch > NAME_END)
+        ch = 0;
+    EntryCursor(p, n);
+    wr8(e + 8 + n, ch == NAME_END || !ch ? ' ' : rd8(NAME_CHARS + (uint16_t)ch));
+    PrintChar(rd8(NAME_CHARS + (uint16_t)ch));
+    return ch;
+}
+
+/* $CD18: until fire is let go, looked at every 4 yields. */
+static void EntryFireRelease(uint32_t joy)
+{
+    do
+        Yield(), Yield(), Yield(), Yield();
+    while (rd16(joy) & 0x80);
+}
+
+/* $CCD2: until up, down or fire, or the abort flag; the repeat's press in
+   *held counts once. Returns the input, and *fire for fire alone. */
+static uint16_t EntryWait(uint32_t joy, uint16_t *held, int *fire)
+{
+    for (;;) {
+        uint16_t in = rd16(joy) | *held;
+        *held = 0;
+        *fire = 0;
+        if (rd8(AttractAbort) || (in & 5))
+            return in;
+        if (in & 0x80) {
+            *fire = 1;
+            return in;
+        }
+        Yield();
+    }
+}
+
+/* $CCFA (up, bit 0), $CCFE (down, bit 2): while the direction is held,
+   presses it again after *count yields, then every 5; let go, $19. */
+static void EntryRepeat(uint32_t joy, int bit, uint16_t *count, uint16_t *held)
+{
+    for (;;) {
+        if (!--*count) {
+            *held |= (uint16_t)(1 << bit);
+            *count = 5;
+            return;
+        }
+        Yield();
+        if (!(rd16(joy) >> bit & 1)) {
+            *count = 0x19;
+            return;
+        }
+    }
+}
+
+/* $CBEE: one character at n, from *ch: up and down step through them, fire
+   takes it, the abort flag the rub-out. Returns the step to the next: back
+   for the rub-out, else on. */
+static int16_t EntryChar(uint32_t p, uint32_t joy, uint16_t n, int16_t *ch)
+{
+    uint32_t e = rd32(p + P_ENTRY);
+    *ch = EntryShow(p, e, n, *ch);
+    EntryFireRelease(joy);
+    uint16_t count = 0x19, held = 0;
+    for (;;) {
+        int fire;
+        uint16_t in = EntryWait(joy, &held, &fire);
+        if (fire)
+            break;
+        if (rd8(AttractAbort)) {
+            *ch = 0;
+            break;
+        }
+        int up = in & 1;
+        *ch = EntryShow(p, e, n, (int16_t)(*ch + (up ? 1 : -1)));
+        EntryRepeat(joy, up ? 0 : 2, &count, &held);
+    }
+    EntryCursor(p, n);
+    PrintChar(rd8(e + 8 + n));
+    return *ch ? 1 : -1;
+}
+
+/* $CBBA: p's name, up to 8 characters, until the end character or the
+   abort flag; then one entry fewer running. */
+static void NameEntry(uint32_t p)
+{
+    wr8(AttractAbort, 0);
+    if ((int16_t)rd16(p + P_RANK) >= 0) {
+        uint32_t joy = rd32(p + P_JOY);
+        int16_t ch = 1, n = 0;
+        do {
+            int16_t step = EntryChar(p, joy, (uint16_t)n, &ch);
+            n = (int16_t)(n + step);
+            if (n < 0)
+                n = (int16_t)(n - step);
+        } while (ch != NAME_END && !rd8(AttractAbort) && n < 8);
+    }
+    wr8(EntryRunning, (uint8_t)(rd8(EntryRunning) - 1));
+    TaskExit();
+}
+
+static void TaskNameEntry1(void) { NameEntry(Player1); } /* $CBB0 */
+static void TaskNameEntry2(void) { NameEntry(Player2); } /* $CBB6 */
+
+/* $C93A: the players' bests into the table; for any that got in, the
+   table and their name entries, then the table saved. */
+void GameOver(void)
+{
+    HiScoreEnter(Player1);
+    HiScoreEnter(Player2);
+    HiScoreRank(Player1);
+    HiScoreRank(Player2);
+    if ((int16_t)(rd16(Player1 + P_RANK) & rd16(Player2 + P_RANK)) < 0)
+        return;
+    PaletteSet(0x4B06);
+    ScreenFill();
+    wr8(EntryRunning, 2);
+    wr16(SongRequest, 6);
+    HiScoreTable();
+    SpawnTaskVblRetry(0, 0x116, TaskNameEntry1);
+    SpawnTaskVblRetry(0, 0x116, TaskNameEntry2);
+    do
+        Yield();
+    while (rd8(EntryRunning));
+    wr16(SongRequest, 0);
+    HiScoreSave();
+    while (FireEdge()) /* $4AD6 */
+        WaitFrame();
 }
 
 /* $CE02: walks across the screen at its first height, then again at the
@@ -313,7 +519,6 @@ static void PictureShow(void)
         wr8(FireReleased, rd8(entry + 6));
         if (rd8(AbortOnFire) ? FireEdge() : AttractAbortCheck())
             break;
-        SyncPoint(0xD4FC);
         ScreenClear();
         PaletteSet(rd32(rd32(entry + 0xC) + sext16((uint16_t)(page << 2))));
         CopperWrite(0xDBBC);
@@ -392,7 +597,6 @@ void Attract(void)
 void PictureScreen(uint16_t n)
 {
     PictureLoad(n);
-    SyncPoint(0x4684);
     FadeOut();
     ScreenClear();
     wr16(FadeDark, 0);
@@ -512,13 +716,49 @@ static void LevelPictures(void)
    image, else the task list breaks. */
 void TaskImageSum(void)
 {
+    /* A word a pass, so the frame it ends in is CPU time: under a log with
+       sync lines it sums at once and yields until the frame logged at
+       $52E2 (SYNC_BACKGROUND), which the main list doesn't wait for. */
+    int logged = SyncLogged();
     uint16_t sum = 0;
     for (uint32_t a = 0x100, n = (uint16_t)(0x64 + rd16(0x52EA)) + 1u; n--; a += 2) {
-        Yield();
+        if (!logged)
+            Yield();
         sum = (uint16_t)(sum + rd16(a));
     }
+    if (logged)
+        do
+            Yield();
+        while (!SyncReached(SYNC_BACKGROUND));
     wr32(CurrentTask + TASK_PREV, rd32(CurrentTask + TASK_PREV) + sum);
     TaskExit();
+}
+
+/* $4F10: adds SavedVec60 ^ the key, +1, to $149E(a6): 0 with the right key. */
+static void CopylockKeyCheck(void)
+{
+    wr32(Vars + 0x149E, rd32(Vars + 0x149E) + (rd32(SavedVec60) ^ 0x51C4631Cu) + 1);
+}
+
+/* $4D00: GAME OVER, and Please Try Again unless every level was played,
+   then 50 ticks. Not in a demo. */
+void GameOverScreen(void)
+{
+    if (rd8(DemoMode))
+        return;
+    CopylockKeyCheck();
+    TextToLists();
+    PaletteSet(0x4D96);
+    ScreenFill();
+    wr16(PrintDelay, 6);
+    wr32(PrintColours, 0x4D56);
+    PrintString(0x4DB6);
+    if (rd16(LevelIndex) != 0x28) {
+        wr16(PrintDelay, 2);
+        wr32(PrintColours, 0x4D76);
+        PrintString(0x4DC9);
+    }
+    WaitTicks(0x32);
 }
 
 /* $45A2: levels from 0 until the players are out. */
@@ -561,8 +801,7 @@ static void PlayGame(void)
     PaletteRefresh();
     if (rd8(Vars + 0x3520))
         Untranslated("PlayGame picture 5", 0x4626);
-    if (!rd8(DemoMode)) /* $4D00 */
-        Untranslated("GameOverScreen", 0x4D06);
+    GameOverScreen();
 }
 
 /* $44AE..: the high scores, then attract and game, forever. */
@@ -573,7 +812,7 @@ void GameFlowMain(void)
         wr8(JoinBlocked, 0);
         Attract();
         PlayGame();
-        Untranslated("GameOver", 0xC93A);
+        GameOver();
         Yield();
     }
 }

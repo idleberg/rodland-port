@@ -107,6 +107,11 @@ set_tests_properties(parity_demo1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open
 add_test(NAME parity_master2 COMMAND parity tests/fixtures/master2.log work/ref/master2
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master2 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# Levels 0 and 1, game over, the name entry and the table saved, back to
+# the attract mode (widen-parity ticket 04), skipped without its data.
+add_test(NAME parity_master3 COMMAND parity tests/fixtures/master3.log work/ref/master3
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(parity_master3 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path isn't translated: it stops at Start.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_boot PROPERTIES PASS_REGULAR_EXPRESSION "untranslated: Start at \\$3A6E"

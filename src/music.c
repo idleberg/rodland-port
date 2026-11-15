@@ -239,6 +239,9 @@ static void VoiceSequence(uint32_t v)
         case 0x11524: MusicCmdLoop(v, arg, a3); break;
         case 0x1153C: a3 = MusicCmdLoopEnd(v, a3); break;
         case 0x1155A: MusicCmdEnd(v); break;
+        case 0x11576: case 0x1157C: case 0x11582: case 0x11588: case 0x1158E:
+            wr8(v + 1 + (fn - 0x11576) / 6, arg ? 0xFF : 0); /* +1..+5: sne, Z from the argument's move.b */
+            break;
         case 0x11594: case 0x1159A: case 0x115A0: case 0x115A6: case 0x115AC: case 0x115B2: case 0x115B8:
             wr16(v + 0x98 + (fn - 0x11594) / 3, arg); /* +$98..+$A4, a word each, 6 bytes of code each */
             break;
@@ -263,8 +266,19 @@ static void VoiceUpdate(uint32_t v)
         return;
     uint32_t regs = rd32(ch + 0xA), zone = rd32(v + 0xBE);
     uint16_t p = (uint16_t)(rd16(v + 0x94) + rd16(v + 0x96) + rd16(zone + 0xA));
-    if (rd8(v + 1))
-        Untranslated("VoiceUpdate vibrato", 0x10F80);
+    if (rd8(v + 1)) { /* $10F80: vibrato, after a delay at +$A6: +$A8 a step into +$AC, turned every +$A4 steps */
+        if (rd16(v + 0xA6)) {
+            wr16(v + 0xA6, (uint16_t)(rd16(v + 0xA6) - 1));
+        } else {
+            wr16(v + 0xAA, (uint16_t)(rd16(v + 0xAA) - 1));
+            if (!rd16(v + 0xAA)) {
+                wr16(v + 0xAA, rd16(v + 0xA4));
+                wr16(v + 0xA8, (uint16_t)-rd16(v + 0xA8));
+            }
+            wr16(v + 0xAC, (uint16_t)(rd16(v + 0xAC) + rd16(v + 0xA8)));
+            p = (uint16_t)(p + rd16(v + 0xAC));
+        }
+    }
     p = (uint16_t)(p + 0x300 + 8 - 0x6000);
     uint16_t octave = 0;
     while (p & 0x8000) {

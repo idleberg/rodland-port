@@ -69,6 +69,7 @@ static uint32_t TraceHudSite(uint32_t frame)
 {
     return trace_hud_site(HudTrace, frame);
 }
+static int TraceHudLap(uint32_t frame) { return trace_hud_differs(HudTrace, frame, ram); }
 
 int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Symbols *syms, FILE *out)
 {
@@ -99,6 +100,7 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     StepSettled = trace_settled(&trace, from);
     HudTrace = &trace;
     HudTargetHook = TraceHudSite;
+    HudLapHook = TraceHudLap;
     CoreAttachInput(&src);
     Frame = from;
     Track = 0;
@@ -129,6 +131,7 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     DiskReadHook = NULL;
     TaskExitHook = NULL;
     HudTargetHook = NULL;
+    HudLapHook = NULL;
     CoreAttachInput(NULL);
     status = parity_finish(&p, status);
     trace_close(&trace);

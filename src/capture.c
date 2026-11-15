@@ -117,9 +117,10 @@ void capture_busy(const uint8_t *settled, InputLog *log)
         InputLoad *ld = &log->loads[i];
         uint32_t from = ld->frame + ld->vbls + 1, at = from;
         uint32_t end = i + 1 < log->nloads ? log->loads[i + 1].frame : log->nframes;
-        /* a sync point reached first does the waiting (ADR 0009) */
+        /* a sync point reached first does the waiting (ADR 0009), unless
+           the main list doesn't wait there */
         for (uint32_t s = 0; s < log->nsyncs; s++)
-            if (log->syncs[s].frame >= from && log->syncs[s].frame < end)
+            if (log->syncs[s].addr != SYNC_BACKGROUND && log->syncs[s].frame >= from && log->syncs[s].frame < end)
                 end = log->syncs[s].frame;
         while (at < end && at < log->nframes && !settled[at])
             at++;

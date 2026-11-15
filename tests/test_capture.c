@@ -116,6 +116,9 @@ static void test_counts_busy_frames_after_loads(void)
     syncs[1].frame = 90;              /* reached in the settled frame itself */
     capture_busy(settled, &log);
     assert(loads[3].busy == 90 - 61);
+    syncs[1] = (InputSync){70, SYNC_BACKGROUND}; /* the main list doesn't wait there */
+    capture_busy(settled, &log);
+    assert(loads[3].busy == 90 - 61);
 }
 
 /* home is a directory CMake made with Documents/FS-UAE/Save States/rodland in it. */
