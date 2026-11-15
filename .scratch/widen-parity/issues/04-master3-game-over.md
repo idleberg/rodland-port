@@ -1,6 +1,6 @@
 # 04: Parity covers game over and the high-score entry (`master3`)
 
-Status: ready-for-agent
+Status: done
 
 Spec: [Widen parity to a whole one-player game](../spec.md).
 
