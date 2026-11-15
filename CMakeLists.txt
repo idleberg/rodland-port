@@ -1,8 +1,21 @@
 cmake_minimum_required(VERSION 3.24)
 project(rodland C)
 
+# SDL3, static, for the playable executable only: the tools and tests stay
+# headless. Fetched before our C standard and warning flags: SDL's warnings aren't
+# ours to fix.
+include(FetchContent)
+FetchContent_Declare(SDL3
+  URL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.18.tar.gz
+  URL_HASH SHA256=c4b08b950bd29d83caae0ab8d884298d27046a9d30700fb42841c50992665c90)
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(SDL3)
+
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+
 if(MSVC)
   add_compile_options(/W4)
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
@@ -13,7 +26,6 @@ endif()
 add_library(rodland_disk STATIC src/disk.c)
 target_include_directories(rodland_disk PUBLIC src)
 
-include(FetchContent)
 FetchContent_Declare(minicoro
   URL https://raw.githubusercontent.com/edubart/minicoro/v0.1.3/minicoro.h
   URL_HASH SHA256=476c8f593a46eaa6d12fef397de738317a5c9a0566b3abcd9cbe5985822c4a11
@@ -46,6 +58,9 @@ FetchContent_MakeAvailable(stb_image)
 add_executable(rodland-render tools/render.c)
 target_link_libraries(rodland-render PRIVATE rodland_display rodland_reflog)
 target_include_directories(rodland-render SYSTEM PRIVATE ${stb_image_SOURCE_DIR})
+
+add_executable(rodland src/main.c)
+target_link_libraries(rodland PRIVATE rodland_core rodland_display SDL3::SDL3-static)
 
 add_executable(rodland-extract tools/rodland-extract.c)
 target_link_libraries(rodland-extract PRIVATE rodland_disk)

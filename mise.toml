@@ -9,6 +9,11 @@ run = "cmake -B build -G Ninja && cmake --build build"
 depends = ["build"]
 run = "ctest --test-dir build --output-on-failure"
 
+[tasks.play]
+description = "Play: play [--log <input log>] [<adf>]; the ADF is remembered after the first"
+depends = ["build"]
+run = "build/rodland"
+
 [tasks.extract]
 description = "Unpack every pack on the ADF into out/"
 depends = ["build"]

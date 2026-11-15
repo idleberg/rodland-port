@@ -17,4 +17,4 @@ Spec: [Playable level 1](../spec.md).
 - [ ] `mise run play` with master1's fixture log shows the attract mode, the game start and level 0 at the original's speed.
 - [ ] The ADF is found through each of the three ways, and a bad disk gives a clear message.
 - [ ] Resizing and fullscreen keep a sharp integer scale.
-- [ ] The parity tools and tests don't link SDL3, and `mise run test` passes.
+- [x] The parity tools and tests don't link SDL3, and `mise run test` passes.
