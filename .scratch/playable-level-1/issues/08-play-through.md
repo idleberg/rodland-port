@@ -1,6 +1,6 @@
 # 08: Play-through to the start of level 2
 
-Status: ready-for-agent
+Status: done
 
 Spec: [Playable level 1](../spec.md).
 
@@ -12,9 +12,9 @@ Spec: [Playable level 1](../spec.md).
 
 **Blocked by:** 05 (Session logs and freeze on stops), 06 (`master4`).
 
-- [ ] The developer has played from launch to the start of level 2 with no stop.
-- [ ] The committed session log reaches the start of level 2, and its replay ctest passes.
-- [ ] `mise run test` passes, every parity ctest included.
+- [x] The developer has played from launch to the start of level 2 with no stop.
+- [x] The committed session log reaches the start of level 2, and its replay ctest passes.
+- [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
 
@@ -28,3 +28,5 @@ Spec: [Playable level 1](../spec.md).
 - `ExtraCheck`'s bonus (`$CF34`): song 9, five EXTRA letter objects spiralling in and out round (`$82`, `$52`) on the sine table at `$5AB8` (`$5A9C`, `$D10A`, `$D19E`), the HUD's EXTRA losing a letter each (`$D0B6`), picture 44 (`$D20A`, `$D23A`), the white flash (`TaskExtraFlash`, `$CF02`), the circling badge (`$D1BC`), the image sums against `MapFirstLevel` (`$CFD6`, `$D27A`), "Here! Take this life energy and good luck.", the player's name and "Bonus = 10000 pts", 10000 points and a life: `test_extra_bonus` (no input, fire from the first text, EXTRA a letter short).
 - `$1274`: CPU time in the bonus. After `ScreenClear` (`S 1270 BBE4`) the original was still in `PaletteRefresh`/`PaletteSet` (`ColorScaleBy`, `$BC8A`) at `$1273`, so letter E's first draw was queued a frame after the port's. The oracle queues it in the port's frame too and drifts at `$1291`, so it isn't the translation. No sync point lies between that clear and the letters, and the letters' `WaitTicks` keep the frame's lag through the screen.
 - The `$1274` gap goes to [ticket 10](10-master5-bonus-sync.md): no sync point can be swapped out (each is needed by some run), and a tenth broke master1's replay. `tests/fixtures/master5.log` is in, without a ctest until ticket 10 closes it. The bonus screen is translated and checked against the original on Musashi, so the play-through can go on: live play has no parity.
+- 2026-11-16: The developer played from launch to the start of level 2 with no stop. That run saved no `last-session.log` (the prefs dir's newest is from 2026-11-15 23:02), so `session1.log` still ends in level 1. `mise run test`: 20/20 pass.
+- 2026-11-16: No `last-session.log` because both runs that day went on past level 2 and stopped in level 3. A stop saves `stop-*.log` instead, and quitting then saves nothing. `stop-20261116-123909.log` stops at `$16A6` (`LevelPlay scrolled in at $C050`) and `stop-20261116-132454.log` at `$1B1D` (`btst past a word at $8C6A`), both on `LevelIndex` 3. Level 2's load starts at `$1003`. `tests/fixtures/session1.log` is now `stop-20261116-132454.log` cut at frame `$1300`, about 12 s into level 2: `session: 1300 frames, replayed twice the same, ends on level 2`. `parity --session` now names the level on a stop too. `mise run test`: 21/21 pass. The two level-3 stops are for the next milestone.

@@ -30,7 +30,7 @@ static int replay(const InputLog *log, uint8_t *end)
     CoreAttachInput(&src);
     while (Frame < log->nframes)
         if (CoreStep() == STEP_STOPPED) {
-            printf("frame %X: %s\n", (unsigned)Frame, CoreStopReason());
+            printf("frame %X, level %u: %s\n", (unsigned)Frame, (unsigned)rd16(LevelIndex), CoreStopReason());
             return 1;
         }
     if (Frame != log->nframes) {

@@ -163,7 +163,7 @@ set_tests_properties(parity_master5 PROPERTIES SKIP_REGULAR_EXPRESSION "can't op
 # ticket 05), skipped without its data.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_boot PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
-# A session played live from boot into level 1 and saved by rodland
+# A session played live from boot into level 2 and saved by rodland
 # (playable-level-1 ticket 05), replayed twice, skipped without the ADF.
 add_test(NAME session1 COMMAND parity --session tests/fixtures/session1.log WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(session1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
