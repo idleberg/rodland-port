@@ -2,8 +2,9 @@
    reference run, from chip_<frame>.bin (hex, default 0). A run whose frame 0
    caught the main list mid-routine starts from a later settled frame.
    parity --boot <refdir>: checks the boot path against its frame-0 dump.
-   parity --session <log>: replays a rodland session log from boot twice
-   (no stop, the same RAM at the end, the log's frame count).
+   parity --session <log> [--wav <file>]: replays a rodland session log from
+   boot twice (no stop, the same RAM at the end and the same audio, not all
+   silent, the log's frame count), writing the audio to a WAV if asked.
    Run from the repo root: symbols come from re/symbols.txt and the ADF from
    $ADF, else the fixture path. Never shipped. Exit codes in parity.h. */
 #include "core.h"
@@ -18,21 +19,79 @@ static int fail(const char *what, const char *detail)
     return PARITY_ERROR;
 }
 
+/* A replay's audio: FNV-1a over its PCM, whether any of it is sound, and
+   the WAV to write it to, if any. */
+typedef struct {
+    uint64_t hash;
+    int loud;
+    FILE *wav;
+} Audio;
+
+static void put_le(uint8_t *at, uint32_t v, int n)
+{
+    for (int i = 0; i < n; i++)
+        at[i] = (uint8_t)(v >> 8 * i);
+}
+
+/* The canonical 44-byte header of 16-bit stereo PCM at PAULA_RATE. */
+static void wav_header(FILE *f, uint32_t frames)
+{
+    uint32_t data = frames * PAULA_FRAME_SAMPLES * 4;
+    uint8_t h[44] = "RIFF\0\0\0\0WAVEfmt \20\0\0\0\1\0\2\0\0\0\0\0\0\0\0\0\4\0\20\0data";
+    put_le(h + 4, 36 + data, 4);
+    put_le(h + 24, PAULA_RATE, 4);
+    put_le(h + 28, PAULA_RATE * 4, 4);
+    put_le(h + 40, data, 4);
+    fwrite(h, 1, sizeof h, f);
+}
+
+/* The last step's frames. Nonzero, having said why, if it ran more than the
+   core keeps. */
+static int audio_step(Audio *a)
+{
+    if (PcmFrames > CORE_PCM_FRAMES) {
+        printf("frame %X: a step ran %u frames, the core keeps %u of their audio\n", (unsigned)Frame,
+               (unsigned)PcmFrames, (unsigned)CORE_PCM_FRAMES);
+        return 1;
+    }
+    for (uint32_t f = 0; f < PcmFrames; f++) {
+        uint8_t le[sizeof Pcm[0]];
+        for (int i = 0; i < 2 * PAULA_FRAME_SAMPLES; i++) {
+            put_le(le + 2 * i, (uint16_t)Pcm[f][i], 2);
+            a->loud |= Pcm[f][i] != 0;
+        }
+        for (size_t i = 0; i < sizeof le; i++)
+            a->hash = (a->hash ^ le[i]) * 0x100000001B3u;
+        if (a->wav)
+            fwrite(le, 1, sizeof le, a->wav);
+    }
+    return 0;
+}
+
 /* The session log from boot, from cleared RAM and no tasks, to its end.
    Nonzero, having said why, on a stop or a frame count off the log's. */
-static int replay(const InputLog *log, uint8_t *end)
+static int replay(const InputLog *log, uint8_t *end, Audio *audio)
 {
     memset(ram, 0, RAM_SIZE);
     TasksResume(); /* drops the last replay's coroutines */
+    paula_free(&paula);
+    paula = (Paula){0};
+    *audio = (Audio){.hash = 0xCBF29CE484222325u, .wav = audio->wav};
     InputSource src = {.log = log};
+    CoreAttachInput(NULL); /* not the last replay's, gone with its frame */
     CoreSeedRam(NULL);
     CoreBoot();
+    if (audio_step(audio)) /* any frames the boot ran: Frame counts them */
+        return 1;
     CoreAttachInput(&src);
-    while (Frame < log->nframes)
+    while (Frame < log->nframes) {
         if (CoreStep() == STEP_STOPPED) {
             printf("frame %X, level %u: %s\n", (unsigned)Frame, (unsigned)rd16(LevelIndex), CoreStopReason());
             return 1;
         }
+        if (audio_step(audio))
+            return 1;
+    }
     if (Frame != log->nframes) {
         printf("ended on frame %X, the log has %X\n", (unsigned)Frame, (unsigned)log->nframes);
         return 1;
@@ -42,18 +101,36 @@ static int replay(const InputLog *log, uint8_t *end)
 }
 
 /* A session log (rodland's), replayed twice: no stop, the same RAM at the
-   end of both, and as many frames as the log. */
-static int session(const InputLog *log)
+   end of both, the same audio, not all silent, and as many frames as the
+   log. The first replay's audio goes to wav, if given. */
+static int session(const InputLog *log, const char *wav)
 {
     static uint8_t first[RAM_SIZE], second[RAM_SIZE];
-    if (replay(log, first) || replay(log, second))
+    Audio a = {0}, b = {0};
+    if (wav) {
+        if (!(a.wav = fopen(wav, "wb")))
+            return fail("can't write ", wav);
+        wav_header(a.wav, log->nframes);
+    }
+    int bad = replay(log, first, &a);
+    if (a.wav && fclose(a.wav))
+        return fail("can't write ", wav);
+    if (bad || replay(log, second, &b))
         return PARITY_DIFF;
-    for (uint32_t a = 0; a < RAM_SIZE; a++)
-        if (first[a] != second[a]) {
-            printf("replays differ first at $%X: %02X, %02X\n", (unsigned)a, first[a], second[a]);
+    if (a.hash != b.hash) {
+        puts("replays' audio differs");
+        return PARITY_DIFF;
+    }
+    if (!a.loud) {
+        puts("the session's audio is all silent");
+        return PARITY_DIFF;
+    }
+    for (uint32_t at = 0; at < RAM_SIZE; at++)
+        if (first[at] != second[at]) {
+            printf("replays differ first at $%X: %02X, %02X\n", (unsigned)at, first[at], second[at]);
             return PARITY_DIFF;
         }
-    printf("session: %X frames, replayed twice the same, ends on level %u\n", (unsigned)log->nframes,
+    printf("session: %X frames, replayed twice the same, audio too, ends on level %u\n", (unsigned)log->nframes,
            (unsigned)rd16(LevelIndex));
     return PARITY_OK;
 }
@@ -69,9 +146,16 @@ int main(int argc, char **argv)
         argc -= 2, argv += 2;
     }
     int boot = argc == 3 && strcmp(argv[1], "--boot") == 0;
-    int sess = argc == 3 && strcmp(argv[1], "--session") == 0;
+    int sess = (argc == 3 || argc == 5) && strcmp(argv[1], "--session") == 0;
+    const char *wav = NULL;
+    if (sess && argc == 5) {
+        if (strcmp(argv[3], "--wav") != 0)
+            return fail("--session: --wav <file>, not ", argv[3]);
+        wav = argv[4];
+        argc = 3;
+    }
     if (argc != 3)
-        return fail("usage: parity [--from <frame>] <log> <refdir> | parity --boot <refdir> | parity --session <log>", "");
+        return fail("usage: parity [--from <frame>] <log> <refdir> | parity --boot <refdir> | parity --session <log> [--wav <file>]", "");
 
     char err[REFLOG_ERR_LEN];
     Symbols syms;
@@ -102,7 +186,7 @@ int main(int argc, char **argv)
     fclose(f);
     if (rc || inputlog_check_adf(&log, adf, len, err))
         return fail("input log: ", err);
-    rc = sess ? session(&log) : parity_run(&log, argv[2], from, &syms, stdout);
+    rc = sess ? session(&log, wav) : parity_run(&log, argv[2], from, &syms, stdout);
     inputlog_free(&log);
     symbols_free(&syms);
     return rc;

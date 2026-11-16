@@ -251,6 +251,15 @@ extern Paula paula;
 extern Blitter blitter;
 extern uint32_t Cop1lc; /* COP1LC as last written; the display model will read it */
 extern uint32_t Frame;  /* VblHandler entries so far */
+/* The PCM of the frames the last CoreStep ran (paula_frame), in order: a step
+   across a load or sync wait runs several. Only the first CORE_PCM_FRAMES
+   are kept; PcmFrames counts them all.
+   ponytail: a fixed 3.9 MB buffer, about 20 s a step; the longest load
+   logged so far is 84 frames. A per-frame callback if a step ever needs
+   more. */
+#define CORE_PCM_FRAMES 1024
+extern int16_t Pcm[CORE_PCM_FRAMES][2 * PAULA_FRAME_SAMPLES];
+extern uint32_t PcmFrames;
 extern int MainPasses;  /* main-list passes in the last step */
 
 /* Checks the disk is a supported release and every runtime pack unpacks to

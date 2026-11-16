@@ -1,5 +1,6 @@
 /* Paula as the sound driver sees it (ADR 0007): the audio registers, the
-   DMACON enable bits and the DMA counters that LC/LEN latch into. No mixer. */
+   DMACON enable bits, the DMA counters that LC/LEN latch into, and a mixer:
+   no interpolation, no filter, channels 0 and 3 left, 1 and 2 right. */
 #ifndef RODLAND_PAULA_H
 #define RODLAND_PAULA_H
 
@@ -28,7 +29,8 @@ typedef struct {
     int on;          /* DMACON master and channel bit both set */
     uint32_t ptr;    /* next word DMA fetches */
     uint32_t remain; /* words left before the loop end reload */
-    uint64_t clock;  /* leftover Paula clocks, scaled by 50 */
+    uint64_t clock;  /* Paula clocks into the playing byte, scaled by 50 */
+    int odd;         /* playing the low byte of the word at ptr */
 } PaulaChannel;
 
 typedef struct {
@@ -53,8 +55,15 @@ void paula_free(Paula *p);
    Returns 0 and changes nothing if reg isn't a register the sink takes. */
 int paula_write(Paula *p, uint16_t reg, uint16_t value);
 
+#define PAULA_RATE 48000 /* host output rate, Hz */
+#define PAULA_FRAME_SAMPLES (PAULA_RATE / 50) /* stereo samples per PAL frame */
+#define PAULA_CHIP_SIZE 0x80000u /* sample addresses wrap at 512 KB */
+
 /* Runs the channels' DMA for one PAL frame (1/50 s) at their current
-   periods, reloading at loop ends, then counts the frame. */
-void paula_frame(Paula *p);
+   periods, reloading at loop ends, then counts the frame. With out, also
+   mixes the frame from chip (PAULA_CHIP_SIZE bytes) into out:
+   PAULA_FRAME_SAMPLES interleaved left, right signed 16-bit samples. Without
+   it, chip isn't read and the counters move just the same. */
+void paula_frame(Paula *p, const uint8_t *chip, int16_t *out);
 
 #endif

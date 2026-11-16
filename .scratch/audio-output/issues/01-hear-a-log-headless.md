@@ -12,9 +12,16 @@ Spec: [Audio output](../spec.md).
 
 **Blocked by:** None (can start immediately).
 
-- [ ] `test_paula` covers samples per byte at a known period, linear volume with the clamp above 64, panning per channel, the wrap at loop end with a new `LC` taking effect only there, silence with DMA off, and a call with no buffer advancing the counters exactly as one with a buffer.
-- [ ] `parity --session <log> --wav <file>` writes a valid WAV covering every frame of the log.
-- [ ] `session1` fails on PCM that differs between replays or is all silent, and passes now.
-- [ ] Every parity ctest still passes.
+- [x] `test_paula` covers samples per byte at a known period, linear volume with the clamp above 64, panning per channel, the wrap at loop end with a new `LC` taking effect only there, silence with DMA off, and a call with no buffer advancing the counters exactly as one with a buffer.
+- [x] `parity --session <log> --wav <file>` writes a valid WAV covering every frame of the log.
+- [x] `session1` fails on PCM that differs between replays or is all silent, and passes now.
+- [x] Every parity ctest still passes.
 - [ ] A WAV of master1 has been compared by ear with FS-UAE, with the result noted here.
-- [ ] `mise run test` passes.
+- [x] `mise run test` passes.
+
+## Comments
+
+- 2026-11-16: The DMA step runs in `VblFrame`, next to `Frame++`, into `Pcm[PcmFrames]` (1024 frames kept per step; parity fails if a step runs more). All 21 ctests pass with it on.
+- 2026-11-16: The session check compares the replays' PCM by a 64-bit FNV-1a hash rather than holding both (session1 is 19 MB a replay), and resets Paula before each replay.
+- 2026-11-16: `parity --session tests/fixtures/master1.log` used to stop at frame 0 of the second replay. `replay()` booted with the first replay's `InputSource` still attached, a stack variable gone out of scope, and master1 has sync lines where session1 has none. It now detaches before `CoreBoot`. master1 replays twice the same, 0x6AA frames, peaks of 21800 left and 12092 right.
+- Still to do by ear: `build/parity --session tests/fixtures/master1.log --wav master1.wav` against FS-UAE with its filter off.

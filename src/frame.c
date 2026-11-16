@@ -15,6 +15,8 @@ Blitter blitter;
 uint32_t Cop1lc;
 uint32_t Frame;
 int MainPasses;
+int16_t Pcm[CORE_PCM_FRAMES][2 * PAULA_FRAME_SAMPLES];
+uint32_t PcmFrames;
 
 static InputSource *Input;
 static const uint8_t *Adf;
@@ -165,6 +167,10 @@ static void VblFrame(void)
 {
     KeysIn();
     VblHandler();
+    /* the audio DMA of the frame VblHandler started, register writes landing
+       at its edge (ADR 0007); it reads chip RAM and writes none */
+    paula_frame(&paula, ram, PcmFrames < CORE_PCM_FRAMES ? Pcm[PcmFrames] : NULL);
+    PcmFrames++;
     Frame++;
 }
 
@@ -275,6 +281,7 @@ int CoreStep(void)
 {
     if (CoreStopReason())
         return STEP_STOPPED;
+    PcmFrames = 0;
     VblFrame();
     if (CoreStopReason())
         return STEP_STOPPED;
@@ -529,6 +536,6 @@ void CoreBoot(void)
     wr32(DiskHeadPos + 4, 0xFFFFFFFFu);
     Copylock();
     MainInit();
-    Frame = 0;
+    Frame = PcmFrames = 0;
     StepSettled = MainLoop() == STEP_SETTLED;
 }

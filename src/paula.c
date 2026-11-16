@@ -22,6 +22,7 @@ static void set_dmacon(Paula *p, uint16_t value)
         if (on && !c->on) {
             latch(c);
             c->clock = 0;
+            c->odd = 0;
         }
         c->on = on;
     }
@@ -62,25 +63,45 @@ int paula_write(Paula *p, uint16_t reg, uint16_t value)
    number of them. */
 #define PAULA_CLOCK 3546895u
 
-void paula_frame(Paula *p)
+/* Moves c on by clocks (scaled by 50): a byte lasts PER clocks, and the
+   word at ptr is done after its second. */
+static void step(PaulaChannel *c, uint64_t clocks)
 {
-    for (int n = 0; n < 4; n++) {
-        PaulaChannel *c = &p->ch[n];
-        /* ponytail: PER 0 stalls the channel; real Paula misbehaves below 124 */
-        if (!c->on || !c->per)
+    uint64_t cost = 50u * c->per;
+    c->clock += clocks;
+    while (c->clock >= cost) {
+        c->clock -= cost;
+        c->odd ^= 1;
+        if (c->odd)
             continue;
-        uint64_t cost = 2u * 50u * c->per; /* a word is two samples */
-        c->clock += PAULA_CLOCK;
-        uint64_t words = c->clock / cost;
-        c->clock -= words * cost;
-        while (words) {
-            uint32_t take = words < c->remain ? (uint32_t)words : c->remain;
-            c->ptr += 2 * take;
-            c->remain -= take;
-            words -= take;
-            if (!c->remain)
-                latch(c);
+        c->ptr += 2;
+        if (!--c->remain)
+            latch(c);
+    }
+}
+
+void paula_frame(Paula *p, const uint8_t *chip, int16_t *out)
+{
+    uint64_t at = 0; /* scaled clocks into the frame at sample s */
+    for (int s = 0; s < PAULA_FRAME_SAMPLES; s++) {
+        uint64_t next = (uint64_t)PAULA_CLOCK * (s + 1) / PAULA_FRAME_SAMPLES;
+        int32_t side[2] = {0, 0};
+        for (int n = 0; n < 4; n++) {
+            PaulaChannel *c = &p->ch[n];
+            /* ponytail: PER 0 stalls the channel silent; real Paula misbehaves below 124 */
+            if (!c->on || !c->per)
+                continue;
+            if (out) {
+                int8_t b = (int8_t)chip[(c->ptr + (uint32_t)c->odd) & (PAULA_CHIP_SIZE - 1)];
+                side[n == 1 || n == 2] += b * (c->vol > 64 ? 64 : c->vol);
+            }
+            step(c, next - at);
         }
+        if (out) {
+            out[2 * s] = (int16_t)(side[0] * 2);
+            out[2 * s + 1] = (int16_t)(side[1] * 2);
+        }
+        at = next;
     }
     p->frame++;
 }
