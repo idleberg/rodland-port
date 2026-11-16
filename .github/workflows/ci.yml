@@ -9,10 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest] # MSVC, clang
+        os: [windows-latest, macos-latest, ubuntu-latest] # MSVC, clang, GCC
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      # SDL3's CMake stops without X11 or Wayland headers; ALSA so the game has sound.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev libasound2-dev
       # No ADF, out/ or work/ here (ADR 0002): the tests that need them skip.
       - run: cmake -B build
       - run: cmake --build build --config Debug --parallel
