@@ -8,7 +8,8 @@
    dir, else an open-file dialog. It's only ever read. Without --log it plays
    live from boot; with it the window replays the log, then goes live once
    it runs out. F11 or Alt+Enter toggles fullscreen; Ctrl+Q or closing the
-   window quits.
+   window quits. The sound plays on the default audio device, or not at all
+   if none opens.
 
    Live from boot, the session is kept as an input log (reflog.h) and saved
    to the prefs dir: last-session.log on quitting, stop-<date>-<time>.log
@@ -200,6 +201,43 @@ static void boot(void)
         CoreBoot();
 }
 
+/* The core's PCM, every frame stepped, to one SDL stream; NULL plays silent. */
+#define AUDIO_CAP_FRAMES 6 /* queued before the oldest are dropped */
+static SDL_AudioStream *Audio;
+
+static void open_audio(void)
+{
+    static const SDL_AudioSpec spec = {.format = SDL_AUDIO_S16, .channels = 2, .freq = PAULA_RATE};
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO))
+        Audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (!Audio || !SDL_ResumeAudioStreamDevice(Audio)) {
+        fprintf(stderr, "rodland: no audio, playing silent: %s\n", SDL_GetError());
+        SDL_DestroyAudioStream(Audio);
+        Audio = NULL;
+    }
+}
+
+/* The last step's frames, all of them: a load's frames play out while the
+   host waits the load's time. If more than the cap was still queued (the
+   audio clock runs slower than the host's), it's dropped so sound doesn't
+   drift from the picture; an empty queue gets a silent frame of lead so the
+   device doesn't run dry between steps.
+   ponytail: a queue cap (a click when it trims); pace the game off the audio
+   clock if drift or crackle shows up in long sessions. */
+static void queue_audio(void)
+{
+    static const int16_t lead[2 * PAULA_FRAME_SAMPLES];
+    uint32_t frames = PcmFrames < CORE_PCM_FRAMES ? PcmFrames : CORE_PCM_FRAMES;
+    if (!Audio || !frames)
+        return;
+    size_t queued = (size_t)SDL_GetAudioStreamQueued(Audio);
+    if (queued > AUDIO_CAP_FRAMES * sizeof *Pcm)
+        SDL_ClearAudioStream(Audio);
+    if (queued < sizeof *Pcm || queued > AUDIO_CAP_FRAMES * sizeof *Pcm)
+        SDL_PutAudioStreamData(Audio, lead, sizeof lead);
+    SDL_PutAudioStreamData(Audio, Pcm, (int)(frames * sizeof *Pcm));
+}
+
 /* The session so far (the frames VblHandler took) to the prefs dir as name;
    prints where. */
 static void save_session(InputLog *s, const char *name)
@@ -319,8 +357,10 @@ int main(int argc, char **argv)
     const char *stop = NULL; /* why it froze */
     CoreStopHook = stopped;
     CoreSeedRam(NULL);
+    open_audio();
     boot();
-    stop = CoreStopReason();
+    if (!(stop = CoreStopReason()))
+        queue_audio();
     CoreAttachInput(&src);
 
     const int64_t period = (int64_t)(SDL_GetPerformanceFrequency() / FPS);
@@ -362,6 +402,7 @@ int main(int argc, char **argv)
             }
             /* a load ran Frame - at frames inside the step: it takes their time, no catch-up */
             acc -= (int64_t)(Frame - at) * period;
+            queue_audio();
             src.live.nkeys = 0; /* delivered */
             stepped = 1;
         }
@@ -376,6 +417,8 @@ int main(int argc, char **argv)
         }
         if (stop && !reported) {
             reported = 1;
+            if (Audio) /* the freeze is silent */
+                SDL_ClearAudioStream(Audio);
             fprintf(stderr, "rodland: frame %X: %s\n", (unsigned)Frame, stop);
             if (src.session)
                 save_stop(&session);
