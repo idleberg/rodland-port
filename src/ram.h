@@ -81,7 +81,8 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define BlitSource (Vars + 0x10B8u)        /* two copper list structs TaskRender restores from */
 #define BlitSource2 (Vars + 0x10BCu)
 #define ObjectEpoch (Vars + 0x140Cu)       /* bumped to end every object watching it (ObjectSpawn's default) */
-#define HurryPaused (Vars + 0x1885u)       /* meaning unknown: enemies leave $A4AC, objects freeze ($54B6) */
+#define HurryOn (Vars + 0x1884u)           /* $FF once the hurry-up is on (TaskHurry): enemies take the hurry look */
+#define HurryPaused (Vars + 0x1885u)       /* the hurry's count paused (TaskFlowersAll): enemies leave $A4AC, objects freeze ($54B6) */
 #define PlayerEpoch (Vars + 0x140Eu)       /* the same for the players' objects; QuitGame bumps it */
 #define ShotEpoch (Vars + 0x1410u)         /* the same for enemies' shots */
 #define EnemyEpoch (Vars + 0x1412u)        /* the same for enemies; QuitGame bumps it */

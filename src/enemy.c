@@ -19,7 +19,6 @@
 #define E_BONUS OBJ_PATH /* +$158: the code of the bonus it leaves */
 
 #define Trails (Vars + 0x15DE) /* a byte a map cell: the way the last enemy left it */
-#define Freeze (Vars + 0x1884) /* word */
 
 static uint8_t Kind(void) { return rd8(CurrentTask + OBJ_FRAME); } /* its bank */
 
@@ -78,8 +77,9 @@ static void EnemyAppear(void)
    freezes it, else its own kind. */
 void EnemyLook(void)
 {
-    int frozen = rd16(Freeze) && !rd8(HurryPaused);
-    uint8_t bank = !rd16(Freeze) ? rd8(CurrentTask + OBJ_KIND) : frozen ? 0xF : 0x14;
+    int hurry = rd16(HurryOn) != 0; /* a word: HurryOn or HurryPaused */
+    int frozen = hurry && !rd8(HurryPaused);
+    uint8_t bank = !hurry ? rd8(CurrentTask + OBJ_KIND) : frozen ? 0xF : 0x14;
     if (Kind() == bank)
         return;
     wr8(CurrentTask + OBJ_FRAME, bank);
@@ -830,7 +830,7 @@ static void EnemyAnimOnce(uint32_t anim, uint16_t ticks)
 static void EnemyAttack(void)
 {
     uint32_t me = CurrentTask;
-    if (rd16(Freeze))
+    if (rd16(HurryOn) /* or HurryPaused */)
         goto walk;
     if (EnemyHitBeam() || EnemyHitHeld() || EnemyTouch() || EnemyHitSwung())
         return;

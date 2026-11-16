@@ -14,7 +14,7 @@ Spec: [Playable level 1](../spec.md).
 
 **Blocked by:** 04 (Live play).
 
-- [ ] A saved session replays in the window exactly as it was played.
-- [ ] A stop, inside or outside a task, freezes with its reason, and the log is saved.
+- [x] A saved session replays in the window exactly as it was played.
+- [x] A stop, inside or outside a task, freezes with its reason, and the log is saved.
 - [x] The live-log replay ctest passes.
 - [x] `mise run test` passes.

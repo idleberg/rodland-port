@@ -548,7 +548,7 @@ static void enemy_case(uint32_t o, uint8_t kind, int16_t x, int16_t y, uint16_t 
 {
     both32(o + OBJ_X, (uint32_t)x << 16), both32(o + OBJ_Y, (uint32_t)y << 16);
     both8(o + OBJ_FRAME, kind), both8(o + OBJ_KIND, kind == 0x14 ? 0xB : kind);
-    both16(Vars + 0x1884, kind == 0x14 ? 0x00FF : 0);
+    both16(HurryOn, kind == 0x14 ? 0x00FF : 0);
     both8(o + OBJ_FLAGS, n & 1), both8(o + OBJ_ON_LIFT, 0);
     both16(o + 0x132, n & 2 ? 0x12 : 0xA); /* speed */
     both16(o + 0x134, state);
@@ -977,7 +977,7 @@ static void test_enemy_look(void)
         assert(diff_load(CHIP524, 0) == 0);
         Body = EnemyLook, Done = 0;
         spawn(TaskBody, 0x8D22, 1, 0x18C, 0);
-        both16(Vars + 0x1884, cases[i].freeze);
+        both16(HurryOn, cases[i].freeze);
         both8(Blk + OBJ_KIND, 0x10), both8(Blk + OBJ_FRAME, cases[i].bank), both8(Blk + OBJ_FRAME + 1, 0);
         both32(Blk + OBJ_WATCH, ObjectEpoch), both16(Blk + OBJ_WATCHED, rd16(ObjectEpoch));
         both16(Blk + OBJ_X, 0x60), both16(Blk + OBJ_Y, 0x60), both16(Blk + 0x134, 0), both16(Blk + 0x132, 0xA);
@@ -1000,7 +1000,7 @@ static void test_task_flowers_all(void)
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         assert(diff_load(CHIP524, 0) == 0);
         TaskListsInit();
-        wr8(Vars + 0x1884, cases[i].freeze), wr16(EnemiesLeft, cases[i].left);
+        wr8(HurryOn, cases[i].freeze), wr16(EnemiesLeft, cases[i].left);
         wr8(HurryPaused, 0), wr16(SongRequest, 0);
         spawn_both(TaskFlowersAll, 0x99DC, 1, 0, 0);
         diff_sync();
@@ -1026,7 +1026,7 @@ static void test_task_hurry(void)
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         assert(diff_load(CHIP524, 0) == 0);
         TaskListsInit();
-        wr16(Vars + 0x1884, cases[i].pause ? 0x00FF : 0); /* HurryPaused is its low byte */
+        wr16(HurryOn, cases[i].pause ? 0x00FF : 0); /* HurryPaused is its low byte */
         uint16_t epoch = rd16(EnemyEpoch);
         spawn_both(TaskHurry, 0x9A82, 1, 0, 0);
         diff_sync();
@@ -1039,7 +1039,7 @@ static void test_task_hurry(void)
                 both16(ObjectEpoch, (uint16_t)(rd16(ObjectEpoch) + 1));
             frame_both(0);
         }
-        assert(n == cases[i].frames && rd8(Vars + 0x1884) == 0xFF && !rd8(HurryPaused));
+        assert(n == cases[i].frames && rd8(HurryOn) == 0xFF && !rd8(HurryPaused));
         assert(rd16(EnemyEpoch) == (uint16_t)(epoch + cases[i].ended));
     }
 }
@@ -1099,29 +1099,34 @@ static void test_attract(const uint8_t *adf)
 }
 
 /* LevelPictures ($464A) from master1's frame $105 with player 1 in, after
-   level 1: song 7 and picture 2 ($4674, PictureScreen), every page in full,
-   with TaskRender and TaskCopperSwap. */
+   levels 1, $D and $27: song 7 and pictures 2, 3 and 4 ($4674,
+   PictureScreen), every page in full, with TaskRender and TaskCopperSwap.
+   After level 2, none. */
 static void test_level_pictures(const uint8_t *adf)
 {
-    assert(diff_load("work/ref/master1overlay/chip_105.bin", 0) == 0);
-    dirty_free_memory();
-    disk_instant(adf);
-    both8(Player1, 0xFF), both8(Player2, 0), both8(DemoMode, 0), both8(AbortOnFire, 0xFF); /* in a game, as PlayGame */
-    both16(LevelIndex, 1), both16(SongRequest, 0), both16(JoyPort1, 0);
-    TaskListsInit();
-    spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
-    spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
-    spawn_both(TaskBody, 0x464A, 0, 0, 0);
-    Body = LevelPictures, Done = 0;
-    diff_sync();
-    orig_entries();
-    int n = 0, printing = 0;
-    for (; n < 3000 && !Done; n++) {
-        printing += rd8(Vars + 0x3523) != 0; /* a page's text is printing */
-        frame_both(3);
+    static const uint16_t levels[] = {1, 0xD, 0x27, 2};
+    for (int i = 0; i < 4; i++) {
+        assert(diff_load("work/ref/master1overlay/chip_105.bin", 0) == 0);
+        dirty_free_memory();
+        disk_instant(adf);
+        both8(Player1, 0xFF), both8(Player2, 0), both8(DemoMode, 0), both8(AbortOnFire, 0xFF); /* in a game, as PlayGame */
+        both16(LevelIndex, levels[i]), both16(SongRequest, 0), both16(JoyPort1, 0);
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        spawn_both(TaskBody, 0x464A, 0, 0, 0);
+        Body = LevelPictures, Done = 0;
+        diff_sync();
+        orig_entries();
+        int n = 0, printing = 0;
+        for (; n < 3000 && !Done; n++) {
+            printing += rd8(Vars + 0x3523) != 0; /* a page's text is printing */
+            frame_both(3);
+        }
+        int picture = levels[i] != 2;
+        assert(Done && !printing == !picture && rd16(SongRequest) == (picture ? 7 : 0));
+        disk_off();
     }
-    assert(Done && printing && rd16(SongRequest) == 7);
-    disk_off();
 }
 
 /* GameFlowMain ($44AE) from frame 0 with player 1 in: the high scores, the

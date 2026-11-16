@@ -649,7 +649,7 @@ void LevelPlay(void)
     wr8(GameQuit, 0);
     MapDraw();
     LevelSetup();
-    wr16(Vars + 0x1884, 0); /* the hurry's freeze and HurryPaused */
+    wr16(HurryOn, 0); /* and HurryPaused */
     wr32(Vars + 0x189E, 0);
     SpawnTaskVbl(0, 0x116, TaskLevelEnd);
     SpawnTaskVbl(0, 0x116, TaskHurry);
@@ -707,9 +707,13 @@ void LevelPictures(void)
     if (rd8(DemoMode) || !AnyPlayerActive())
         return;
     uint16_t next = (uint16_t)(rd16(LevelIndex) + 1);
-    uint16_t n = next == 2 ? 2 : next == 0xE ? 3 : next == 0x28 ? 4 : 0;
-    if (!n)
-        return;
+    uint16_t n;
+    switch (next) {
+    case 2: n = 2; break;
+    case 0xE: n = 3; break;
+    case 0x28: n = 4; break;
+    default: return;
+    }
     wr16(SongRequest, 7);
     PictureScreen(n);
 }

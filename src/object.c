@@ -283,7 +283,7 @@ static void TaskFlowersMessage2(void) { FlowersMessage(0x1501, 0x90); }
 void TaskFlowersAll(void)
 {
     ObjectWatch(ObjectEpoch);
-    if (!rd8(Vars + 0x1884) && rd16(EnemiesLeft)) {
+    if (!rd8(HurryOn) && rd16(EnemiesLeft)) {
         ObjectSpawnPrio(0x1F4, TaskFlowersMessage1);
         ObjectSpawnPrio(0x1F4, TaskFlowersMessage2);
         wr16(SongRequest, 3);
@@ -319,7 +319,7 @@ void TaskHurry(void)
             break;
     }
     wr8(HurryPaused, 0);
-    wr8(Vars + 0x1884, 0xFF);
+    wr8(HurryOn, 0xFF);
     for (uint16_t n = 0x5DC; n; n--) {
         WaitFrame();
         if (ObjectExpired())

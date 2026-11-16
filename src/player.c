@@ -652,7 +652,7 @@ void TaskPlayerObject(void)
     p = Record();
     wr8(p + P_DEAD, 0xFF);
     wr16(p + P_LADDERS, (uint16_t)(rd16(p + P_LADDERS) + 1));
-    if (rd8(DemoMode) || rd8(Vars + 0x1884))
+    if (rd8(DemoMode) || rd8(HurryOn))
         wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
     ObjectExit();
 }
