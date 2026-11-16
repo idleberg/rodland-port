@@ -1,6 +1,6 @@
 # 09: The loading screen's figure animates as on the original
 
-Status: needs-triage
+Status: done
 
 Spec: [Playable level 1](../spec.md).
 
@@ -16,10 +16,11 @@ Spec: [Playable level 1](../spec.md).
 
 **Seen in:** the `master4` recording (2026-11-15) showed the figure animating. The user remembers the walk-off from the original too.
 
-- [ ] The figure walks in place during loads as on the original.
+- [x] The figure walks in place during loads as on the original.
 - [x] `$4E98` is translated and tested.
 
 ## Comments
 
 - 2026-11-16: master4 reached `$4E98` at tick `$2000`, during level 2's loading screen, so ticket 06 translated it (`test_task_loading`).
 - 2026-11-16: The first item's premise looks wrong. At master4's `$2014` the oracle had the figure on the VBL list (block `$400A0`), and it had moved 1 px a frame through the load since `$2000`, so it isn't held to main-list passes. Before building anything here, check whether the port's figure already animates during a load, in parity (`parity_master4` passes the whole run now) and by eye with `mise run play`.
+- 2026-11-16: Checked: the port already animates the figure through a load; nothing to build. A per-VBL trace of `$400A0` through master4's level 2 load: from `$1E78` to `$1FFF` it walks in place at x `$80` (frames 9, 4, 3, 4, 9 … every 10 VBLs), turns at tick `$2000`, and walks 1 px a VBL. At `$2014` it has x `$6C`, frame `$0000` and anim `$4EE3`, the same as the oracle's `chip_2014.bin`. The port has it on the VBL list, and loads run that list (`test_disk_io_runs_logged_vbls`). `parity_master4` can't show this, because it only compares settled frames and `$2014` isn't one.
