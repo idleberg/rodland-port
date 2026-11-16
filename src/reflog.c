@@ -247,10 +247,9 @@ long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t
     return (long)(ld->frame - frame + ld->vbls + ld->busy);
 }
 
-/* The set that closes the CPU-time drift in master1, master2, demo1 and
-   master3 (ADR 0009, re/notes.md). FS-UAE's replay stopped being
-   deterministic once with ten more breakpoints than capture's own four;
-   nine work. A point that comes in has to replace one. */
+/* The set that closes the CPU-time drift in master1..5 and demo1 (ADR 0009,
+   re/notes.md). FS-UAE has 20 breakpoint slots; capture uses four, and
+   one more while DiskIo runs. */
 const uint32_t SyncPoints[] = {
     SYNC_BACKGROUND, /* TaskImageSum: add.l d0,4(a5), after its loop: the main list doesn't wait */
     0xBA5A, /* PictureBlit: bra BlitQueueAdd, after the plane blits and then() */
@@ -261,6 +260,10 @@ const uint32_t SyncPoints[] = {
     0xCA74, /* the high-score table: sf $34D0(a6), after its glyphs, before the reveal task */
     0xBC46, /* FadeOut: bsr WaitFrame, after each step's PaletteRefresh */
     0xBBE4, /* ScreenClear and ScreenFill, after their first BlitQueueWait, before the blit */
+    0xCF78, /* ExtraBonus: lea ExtraLetterE, after its PaletteSet, before the letters */
+    0xCFD0, /* ExtraBonus: lea ExtraBadge, after the first image sum, before the badge */
+    0xCFF2, /* ExtraBonus: moveq #$32,d0, after the second image sum, before the wait */
+    0xD06E, /* ExtraBonus: moveq #$10,d0, after its last PaletteRefresh, before BankUnref */
 };
 const int NSyncPoints = (int)(sizeof SyncPoints / sizeof *SyncPoints);
 

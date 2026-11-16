@@ -833,6 +833,7 @@ static void ExtraBonus(uint32_t p)
     wr16(FadeDark, 0);
     PaletteRefresh();
     PaletteSet(0x4B06);
+    SyncPoint(0xCF78);
     ExtraLetterIn(ExtraLetterE);
     ExtraLetterIn(ExtraLetterX);
     ExtraLetterIn(ExtraLetterT);
@@ -849,8 +850,10 @@ static void ExtraBonus(uint32_t p)
     PictureBlit(0, 0x100, 0xE0, 0x1C00, rd32(ExtraPic), NULL);
     FreeMem(rd32(ExtraPic), rd32(ExtraPicSize)); /* $D27A */
     ExtraImageSum();
+    SyncPoint(0xCFD0);
     ObjectSpawn(ExtraBadge);
     ExtraImageSum();
+    SyncPoint(0xCFF2);
     WaitTicksAbortable(0x32);
     TextToLists();
     wr32(PrintColours, 0xD096);
@@ -873,6 +876,7 @@ static void ExtraBonus(uint32_t p)
     ScreenClear();
     wr16(FadeDark, 0);
     PaletteRefresh();
+    SyncPoint(0xD06E);
     BankUnref(0x10);
 }
 

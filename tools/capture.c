@@ -32,6 +32,7 @@
 #define KEY_DECODED 0xB908u /* KeyDecoded: d0.b is the code, see re/notes.md */
 #define OVERRUN_READ 0xBD4Au /* the instruction after $BD44's INTREQR read: d0 */
 #define DISK_IO 0xE934u
+#define INPUTEVENT_SPC_ENTERDEBUGGER 290 /* FS-UAE's inputevents.def */
 #define JOY_PORTS 0x1F4FAu
 #define SLOW_START 0xC00000u
 #define SLOW_LEN 0x80000u
@@ -103,6 +104,13 @@ static const char *emu_prompt(void)
     if (c == EOF)
         die("FS-UAE exited before its debugger prompt");
     buf[n] = '\0';
+    /* a host input event in playback truncates the recording and FS-UAE
+       records from there (recording.c, fs_uae_record_input_event) */
+    const char *ev = strstr(buf, "record input event");
+    if (ev)
+        die("FS-UAE took a host input event, so the replay left the recording (%.*s). "
+            "Keep the FS-UAE window unfocused and hands off mouse and keyboard.",
+            (int)strcspn(ev, "\n"), ev);
     return buf;
 }
 
@@ -299,6 +307,10 @@ static void replay(const Pass *p, int pass, Capture *c)
             if (capture_load(c, disk.frame, c->nhits - disk.hits, disk.sector, disk.count))
                 die("out of memory");
             disk.ret = 0;
+        } else if (!st.bp && strstr(buf, "event: " STR(INPUTEVENT_SPC_ENTERDEBUGGER) " state: 1")) {
+            /* Cmd+D pressed while recording (master5's vsync 7349): the
+               replay plays it back; whether it stops depends on breakpoint timing */
+            continue;
         } else {
             die("unexpected debugger stop: %s", buf);
         }

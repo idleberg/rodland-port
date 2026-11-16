@@ -543,8 +543,9 @@ static void test_task_slide_in(void)
 }
 
 /* One EnemyThink ($8398) case on an object at o, each side; n's bits pick
-   the rest of its state. */
-static void enemy_case(uint32_t o, uint8_t kind, int16_t x, int16_t y, uint16_t state, uint32_t n, int16_t px, int16_t py)
+   the rest of its state, and the timer too unless timer >= 0. */
+static void enemy_case(uint32_t o, uint8_t kind, int16_t x, int16_t y, uint16_t state, uint32_t n, int16_t px, int16_t py,
+                       int timer)
 {
     both32(o + OBJ_X, (uint32_t)x << 16), both32(o + OBJ_Y, (uint32_t)y << 16);
     both8(o + OBJ_FRAME, kind), both8(o + OBJ_KIND, kind == 0x14 ? 0xB : kind);
@@ -552,7 +553,7 @@ static void enemy_case(uint32_t o, uint8_t kind, int16_t x, int16_t y, uint16_t 
     both8(o + OBJ_FLAGS, n & 1), both8(o + OBJ_ON_LIFT, 0);
     both16(o + 0x132, n & 2 ? 0x12 : 0xA); /* speed */
     both16(o + 0x134, state);
-    both16(o + 0x136, n & 4 ? 5 : 0); /* timer */
+    both16(o + 0x136, timer >= 0 ? (uint16_t)timer : n & 4 ? 5 : 0); /* timer */
     both16(o + 0x13A, 0), both16(o + 0x138, n & 32 ? 9 : 1); /* wait, charge */
     both8(o + 0x13C, (uint8_t)(n >> 3 & 3));
     both32(o + 0x160, Player1);
@@ -595,7 +596,7 @@ static void test_enemy_think(void)
             for (size_t k = 0; k < sizeof kinds; k++)
                 for (size_t s = 0; s < 4; s++)
                     for (size_t p = 0; p < sizeof near / sizeof *near; p++, n++) {
-                        enemy_case(o, kinds[k], x, y, states[s], n, (int16_t)(x + near[p][0]), (int16_t)(y + near[p][1]));
+                        enemy_case(o, kinds[k], x, y, states[s], n, (int16_t)(x + near[p][0]), (int16_t)(y + near[p][1]), -1);
                         seen |= 1u << rd16(o + 0x134);
                     }
         }
@@ -605,7 +606,20 @@ static void test_enemy_think(void)
        either side: it goes away ($944C) */
     for (int16_t px = 0x18; px <= 0x78; px += 0x60)
         for (uint32_t m = 9; m <= 41; m += 32)
-            enemy_case(o, 0x14, 0x48, 0x60, 0, m, px, 0x60);
+            enemy_case(o, 0x14, 0x48, 0x60, 0, m, px, 0x60, -1);
+
+    /* state 8, the charge ($89C0): each kind's branch, timers either side
+       of its thresholds, mirrored or not, near a screen edge, with one
+       enemy left or more; player 1 out of reach */
+    static const uint8_t charging[] = {1, 3, 4, 6, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0x14};
+    static const int timers[] = {0, 1, 7, 8, 0xF, 0x10, 0x11, 0x1F, 0x20, 0x31, 0x32, 0x46, 0x47, 0x50, 0x51, 0x70};
+    for (size_t k = 0; k < sizeof charging; k++)
+        for (size_t t = 0; t < sizeof timers / sizeof *timers; t++)
+            for (uint32_t m = 0; m < 8; m++) {
+                int16_t x = m & 4 ? 0xF4 : 0x48;
+                both16(EnemiesLeft, m & 2 ? 1 : 5);
+                enemy_case(o, charging[k], x, 0x60, 8, m & 3, (int16_t)(x - 0x70), 0x60, timers[t]);
+            }
 }
 
 /* PlayerTerrain ($ACB0) on an object at $70000 in master1's level: each

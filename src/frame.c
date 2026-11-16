@@ -195,7 +195,8 @@ void HudSplit(uint32_t site)
    step goes to another site and HudLapHook says the short way already
    matches the reference's HUD (whether a value changed late in the frame
    is CPU time); after an unsettled one, or across a load or sync wait (Frame moved in the passes),
-   it was busy and takes the first time there: across a load TaskHud is
+   it was busy and takes the first time there, or a round more if
+   HudLapHook says the HUD differs there; across a load TaskHud is then
    held there (HudHold) while the rest of the list settles. A first pass counts as
    settled only after a settled seed, the reference's frame 0 to 1, where the
    original runs no main-list pass at all and TaskHud yields where it stood.
@@ -217,6 +218,9 @@ static int MainLoop(void)
     int lap = (need || Splits >= 2) && HudLapHook && HudSite != HudTarget();
     if (lap)
         need = 1;
+    /* busy (an unsettled step before, or a wait in this one): a round more
+       if the HUD differs at the site */
+    int busy_lap = !!HudLapHook, round = 0;
     uint32_t frame = Frame;
     uint64_t prev = 0;
     uint32_t at = 0;
@@ -232,8 +236,14 @@ static int MainLoop(void)
         if (Frame != frame)
             need = 0;
         at = HudTarget();
-        if (Frame != frame && at && HudSite == at && !hud_split(at) && !(HudPastHook && HudPastHook(Frame)))
-            HudHold = 1;
+        if (at && HudSite == at && moved >= round && !hud_split(at) && !(HudPastHook && HudPastHook(Frame))) {
+            int busy = !StepSettled || Frame != frame;
+            if (busy_lap && busy && HudLapHook(Frame))
+                round = moved + HUD_YIELDS;
+            else if (Frame != frame)
+                HudHold = 1;
+            busy_lap &= !busy;
+        }
         int same = MainPasses > 1 && YieldSites == prev;
         int repeat = MainPasses > 1 ? same && (at || HudSite == hud) : at && first;
         prev = YieldSites;
@@ -242,7 +252,7 @@ static int MainLoop(void)
                 break;
             continue;
         }
-        if (repeat && (!at || (HudSite == at && moved >= need))) {
+        if (repeat && (!at || (HudSite == at && moved >= need && moved >= round))) {
             if (at && HudPastHook && HudLapHook && HudPastHook(Frame) && HudLapHook(Frame)) {
                 past = HUD_YIELDS - 1;
                 continue;

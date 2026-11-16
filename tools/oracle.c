@@ -437,6 +437,7 @@ int main(int argc, char **argv)
         int lap = (need || splits >= 2) && HudSite != trace_hud_site(&RefTrace, Frame); /* frame.c's HudLapHook */
         if (lap)
             need = 1;
+        int busy_lap = 1, round = 0; /* frame.c's: a round more when busy and the HUD differs */
         uint32_t frame = Frame, at = 0;
         uint64_t prev = 0;
         int past = 0; /* frame.c's: yields TaskHud may still go past a HudPastHook site */
@@ -448,8 +449,14 @@ int main(int argc, char **argv)
             if (Frame != frame)
                 need = 0;
             at = trace_hud_site(&RefTrace, Frame);
-            if (Frame != frame && at && HudSite == at && !hud_split(at) && !trace_hud_past(&RefTrace, Frame))
-                Hold = 1;
+            if (at && HudSite == at && moved >= round && !hud_split(at) && !trace_hud_past(&RefTrace, Frame)) {
+                int busy = !settled || Frame != frame;
+                if (busy_lap && busy && trace_hud_differs(&RefTrace, Frame, Mem))
+                    round = moved + 7;
+                else if (Frame != frame)
+                    Hold = 1;
+                busy_lap &= !busy;
+            }
             int same = p > 1 && Sites == prev;
             int repeat = p > 1 ? same && (at || HudSite == hud) : at && first;
             prev = Sites;
@@ -458,7 +465,7 @@ int main(int argc, char **argv)
                     break;
                 continue;
             }
-            if (repeat && (!at || (HudSite == at && moved >= need))) {
+            if (repeat && (!at || (HudSite == at && moved >= need && moved >= round))) {
                 if (at && trace_hud_past(&RefTrace, Frame) && trace_hud_differs(&RefTrace, Frame, Mem)) {
                     past = 6;
                     continue;

@@ -2,9 +2,8 @@
 
 /* Enemies ($82BE), as far as master1 runs them: appearing, walking the
    floors, climbing ladders, turning at cell centres, looking out for a
-   player (each kind its own way) and touching one. The attack and charge
-   states (7, 8) are entered but stop when they run, as do the other
-   states and the rods, lifts and freezes. */
+   player (each kind its own way) and touching one, attacking (7) and
+   charging (8). Some kinds' shots still stop when they run. */
 
 #define E_SPEED 0x132   /* word, 16ths of a pixel a frame */
 #define E_STATE 0x134
@@ -898,6 +897,101 @@ static void EnemySmashed(void)
         wr16(CurrentTask + E_STATE, 4);
 }
 
+/* $9520: x kept within 8..$F8. */
+static void EnemyClampX(void)
+{
+    int16_t x = ObjX();
+    if (x <= 8)
+        wr16(CurrentTask + OBJ_X, 8);
+    else if (x >= 0xF8)
+        wr16(CurrentTask + OBJ_X, 0xF8);
+}
+
+/* dx (16.16) added to x, negated when the mirror bit equals neg_on
+   ($8A82: 1, $8AF0: 0). */
+static void EnemyNudge(int32_t dx, int neg_on)
+{
+    uint32_t me = CurrentTask;
+    if ((rd8(me + OBJ_FLAGS) & 1) == neg_on)
+        dx = -dx;
+    wr32(me + OBJ_X, rd32(me + OBJ_X) + (uint32_t)dx);
+}
+
+/* $8B30: back to walking, a little faster (at most $18, or $18 at once with
+   one enemy left), and a new charge timer. */
+static void EnemyChargeEnd(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + E_STATE, 0);
+    wr16(me + E_TIMER, 4);
+    uint16_t s = (uint16_t)(rd16(me + E_SPEED) + ((int16_t)rd16(LevelIndex) >> 3) + 3);
+    wr16(me + E_SPEED, s > 0x18 || rd16(EnemiesLeft) == 1 ? 0x18 : s);
+    EnemyChargeTimer();
+}
+
+/* $89C0: state 8, the charge, each kind its own way, until E_TIMER runs out
+   (or the hurry-up): then walks. */
+static void EnemyCharge(void)
+{
+    uint32_t me = CurrentTask;
+    if (rd16(HurryOn)) {
+        EnemyChargeEnd();
+        return;
+    }
+    if (EnemyHits(1))
+        return;
+    ObjectOnLift();
+    EnemyFall();
+    uint16_t t = (uint16_t)(rd16(me + E_TIMER) - 1);
+    wr16(me + E_TIMER, t);
+    if (t == 0xFFFF) {
+        EnemyChargeEnd();
+        return;
+    }
+    uint8_t f;
+    switch (Kind()) {
+    case 4: EnemyAnimOnce(0x8B62, 7); return;
+    case 0xE: EnemyAnimOnce(0x8B6B, 8); return;
+    case 3: EnemyAnimOnce(0x8B76, 4); return;
+    case 0xA: EnemyAnimOnce(0x8B7D, 6); return;
+    case 0xC: EnemyAnimOnce(0x8B82, 0x14); return;
+    case 0xD:
+        if ((int16_t)(0x50 - t) < 0)
+            EnemyNudge((int32_t)((uint32_t)(uint16_t)(t - 0x50) << 16) >> 3, 0);
+        EnemyAnimOnce(0x8B87, 5);
+        return;
+    }
+    ObjectAnimStop();
+    switch (Kind()) {
+    case 0xB: /* $8A46 */
+        EnemyClampX();
+        if (t >= 0x20) {
+            f = t & 0x10 ? 5 : 6;
+            break;
+        }
+        wr8(me + OBJ_X + 1, rd8(me + OBJ_X + 1) ^ 1); /* a pixel's shake */
+        f = 7;
+        if (t > 0x10)
+            break;
+        if (t == 0x10)
+            wr16(me + OBJ_Y, (uint16_t)(rd16(me + OBJ_Y) - 8));
+        wr8(me + OBJ_X + 1, rd8(me + OBJ_X + 1) ^ 1);
+        f = 8;
+        EnemyNudge((int32_t)((uint32_t)t << 16) >> 3, 1);
+        break;
+    case 6: /* $8A92 */
+        f = t >= 0x32 ? (t > 0x46 ? 5 : 6) : t & 4 ? 7 : 8;
+        break;
+    case 9: /* $8AB4 */
+        f = t >= 0x32 ? (t > 0x46 ? 5 : 6) : t & 8 ? 7 : 8;
+        break;
+    default:
+        EnemyChargeEnd();
+        return;
+    }
+    wr8(me + OBJ_FRAME + 1, f);
+}
+
 /* $8398 */
 void EnemyThink(void)
 {
@@ -911,7 +1005,7 @@ void EnemyThink(void)
     case 0xA: EnemyKnockedBack(); break;
     case 3: EnemyDropped(); break;
     case 7: EnemyAttack(); break;
-    case 8: Untranslated("EnemyThink state 8", 0x89C0); break;
+    case 8: EnemyCharge(); break;
     }
 }
 

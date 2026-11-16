@@ -1,6 +1,6 @@
 # 10: Parity passes master5 through the EXTRA bonus
 
-Status: needs-triage
+Status: done
 
 Spec: [Playable level 1](../spec.md).
 
@@ -20,5 +20,15 @@ Then add a `parity_master5` ctest (with `--from 2`) and run the port loop on wha
 
 **Blocked by:** None.
 
-- [ ] Parity passes master5 from `$2` to its last frame.
-- [ ] `parity_master5` is in, and `mise run test` passes.
+- [x] Parity passes master5 from `$2` to its last frame.
+- [x] `parity_master5` is in, and `mise run test` passes.
+
+## Comments
+
+- 2026-11-16: The breakpoint count was never the limit. FS-UAE 3.2.35 has 20 slots (`BREAKPOINT_TOTAL`). The failed ten-point captures were host input: in playback FS-UAE's recorder truncates the recording on any host input event and records from there (`WARNING: Truncating recording` in `fs-uae.log.txt`, after a debugger resume). With `$CF78` as a tenth point, master1 reproduced its fixture byte for byte. Capture now stops on FS-UAE's `record input event` line and names the event.
+- master5's recording has Cmd+D at vsync 7349 (input event 290, `SPC_ENTERDEBUGGER`). The nine-point capture ended there at `$1908`; capture now carries on past a recorded debugger key, and master5 runs to `$198D` (6542 frames, 3119 settled).
+- Sync points added, all in `ExtraBonus`: `$CF78` (before the letters), `$CFD0` and `$CFF2` (after each image sum, ~6 frames of CPU each), `$D06E` (after the last `PaletteRefresh`, before `BankUnref`). 12 points plus capture's 4 (5 during a load), 17 of 20 slots.
+- ADR 0012: when the main list was busy (an unsettled step before, or a wait in this one), `TaskHud` goes a round more if the HUD bitmap differs at the site (`$1274` EXTRA letters, `$16DA` level number). The oracle does the same; it runs master5 `--from 2` to the end clean.
+- Translated `EnemyThink` state 8, the charge (`$89C0`), checked in `test_enemy_think`.
+- `$198D` is the recording's end, a few seconds into level 2's play, after its loading screen and setup; state 8 was the only stop on the way. `mise run test` passes all 21 (master1..5, demo1, boot, session1, routines).
+- Re-captured as `work/ref/master5`; the nine-point capture is kept as `work/ref/master5-ninepoints`.

@@ -153,6 +153,12 @@ set_tests_properties(parity_master3 PROPERTIES SKIP_REGULAR_EXPRESSION "can't op
 add_test(NAME parity_master4 COMMAND parity tests/fixtures/master4.log work/ref/master4
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master4 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# Level 1 cleared with all of EXTRA, the bonus, picture 2 and into level 2
+# (playable-level-1 tickets 08 and 10), skipped without its data. Frame 0
+# caught FadeIn mid-step, like demo1.
+add_test(NAME parity_master5 COMMAND parity --from 2 tests/fixtures/master5.log work/ref/master5
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(parity_master5 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path, from the bootblock to master1's frame 0 (widen-parity
 # ticket 05), skipped without its data.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
