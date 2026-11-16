@@ -19,7 +19,8 @@
 
    busy: the VBLs after the load's return during which the original's main
    list was still computing (Unpack, bank setup), up to its next settled
-   frame. 0 when another load or a sync point comes first.
+   frame or one where the VBL caught TaskHud running (trace_hud_site). 0
+   when another load or a sync point comes first.
 
    sector, count: DiskIo's D1 and D2. Older logs have L <frame> <vbls>
    [<busy>]; their loads have count 0 and match any call. So does a logged
@@ -41,7 +42,7 @@ typedef struct {
 typedef struct {
     uint32_t frame; /* the frame DiskIo was entered in */
     uint32_t vbls;  /* VblHandler entries until it returned */
-    uint32_t busy;  /* VblHandler entries after that, until the next settled frame */
+    uint32_t busy;  /* VblHandler entries after that, until the next settled or TaskHud frame */
     uint32_t sector, count; /* count 0: not checked */
 } InputLoad;
 
@@ -181,6 +182,9 @@ uint32_t hud_site_parked(const uint8_t *ram, uint32_t len, uint32_t head);
    that pc, a split site. At a settled frame outside TaskHud (in Yield or
    MainLoop) just after a split, the yield after that draw. Else 0. */
 uint32_t trace_hud_site(const Trace *t, uint32_t frame);
+/* Nonzero for that last case: the site is the least TaskHud got to, the
+   pc (in Yield or MainLoop) doesn't say which yield it's at. */
+int trace_hud_past(const Trace *t, uint32_t frame);
 /* Nonzero for a split site: TaskHud stops there only when it's the step's
    target (HudSplit), and the step after it is busy time. */
 int hud_split(uint32_t site);

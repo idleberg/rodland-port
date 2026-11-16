@@ -231,8 +231,10 @@ void TaskLoading(void)
     ObjectAnim(0x4EC6, 0xA);
     wr32(me + OBJ_DX, 0);
     do {
-        if (!(rd16(TickCount + 2) & 0x1FFF))
-            Untranslated("TaskLoading turn", 0x4E98);
+        if (!(rd16(TickCount + 2) & 0x1FFF)) { /* $4E98: every $2000th tick it walks off, its way */
+            ObjectAnim(0x4EDF, 5);
+            wr32(me + OBJ_DX, rd8(me + OBJ_FLAGS) & 1 ? 0x10000u : 0xFFFF0000u);
+        }
         wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + OBJ_DX));
     } while (!ObjectStep());
     ObjectExit();
@@ -303,7 +305,9 @@ void TaskFlowersAll(void)
     TaskExit();
 }
 
-/* $9A82: after $BB8 ticks (not counting while $1885(a6) is set), hurry. */
+/* $9A82: after $BB8 ticks (not counting while $1885(a6) is set), hurry
+   ($9AA4): the enemies take their hurry look ($1884, EnemyLook), and $5DC
+   ticks on their epoch moves on, which ends them. */
 void TaskHurry(void)
 {
     ObjectWatch(ObjectEpoch);
@@ -314,5 +318,13 @@ void TaskHurry(void)
         if (!rd8(HurryPaused) && !--n)
             break;
     }
-    Untranslated("TaskHurry", 0x9AA4);
+    wr8(HurryPaused, 0);
+    wr8(Vars + 0x1884, 0xFF);
+    for (uint16_t n = 0x5DC; n; n--) {
+        WaitFrame();
+        if (ObjectExpired())
+            TaskExit();
+    }
+    wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
+    TaskExit();
 }

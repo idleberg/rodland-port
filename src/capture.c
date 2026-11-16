@@ -111,8 +111,10 @@ int capture_sync(Capture *c, uint32_t frame, uint32_t addr)
     return 0;
 }
 
-void capture_busy(const uint8_t *settled, InputLog *log)
+void capture_busy(const uint8_t *settled, const uint32_t *pc, InputLog *log)
 {
+    /* TaskHud caught by the VBL: its passes were running, the work done */
+    Trace t = {.pc = (uint32_t *)pc, .settled = (uint8_t *)settled, .nframes = log->nframes};
     for (uint32_t i = 0; i < log->nloads; i++) {
         InputLoad *ld = &log->loads[i];
         uint32_t from = ld->frame + ld->vbls + 1, at = from;
@@ -122,11 +124,11 @@ void capture_busy(const uint8_t *settled, InputLog *log)
         for (uint32_t s = 0; s < log->nsyncs; s++)
             if (log->syncs[s].addr != SYNC_BACKGROUND && log->syncs[s].frame >= from && log->syncs[s].frame < end)
                 end = log->syncs[s].frame;
-        while (at < end && at < log->nframes && !settled[at])
+        while (at < end && at < log->nframes && !settled[at] && !trace_hud_site(&t, at))
             at++;
         /* a load entered before the main list settles waits out the gap
            itself; one entered in the settled frame comes after its dump */
-        ld->busy = at < log->nframes && at <= end && settled[at] ? at - from : 0;
+        ld->busy = at < log->nframes && at <= end && (settled[at] || trace_hud_site(&t, at)) ? at - from : 0;
     }
 }
 

@@ -434,6 +434,7 @@ int main(int argc, char **argv)
             need = 1;
         uint32_t frame = Frame, at = 0;
         uint64_t prev = 0;
+        int past = 0; /* frame.c's: yields TaskHud may still go past a HudPastHook site */
         for (p = 1; p <= MAX_PASSES; p++) {
             uint32_t hud = HudSite;
             Sites = 0;
@@ -442,9 +443,19 @@ int main(int argc, char **argv)
             if (Frame != frame)
                 need = 0;
             at = trace_hud_site(&RefTrace, Frame);
-            int repeat = p > 1 ? Sites == prev && (at || HudSite == hud) : at && first;
+            int same = p > 1 && Sites == prev;
+            int repeat = p > 1 ? same && (at || HudSite == hud) : at && first;
             prev = Sites;
+            if (past) {
+                if (HudSite != hud && same && (!--past || !trace_hud_differs(&RefTrace, Frame, Mem)))
+                    break;
+                continue;
+            }
             if (repeat && (!at || (HudSite == at && moved >= need))) {
+                if (at && trace_hud_past(&RefTrace, Frame) && trace_hud_differs(&RefTrace, Frame, Mem)) {
+                    past = 6;
+                    continue;
+                }
                 if (!(lap && need && trace_hud_differs(&RefTrace, Frame, Mem)))
                     break;
                 lap = 0, need = moved + 7;

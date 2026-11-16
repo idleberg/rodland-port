@@ -403,6 +403,10 @@ static void test_hud_site(void)
     Trace t2 = {.pc = pcs2, .settled = settled2, .nframes = 8};
     assert(trace_hud_site(&t2, 1) == 0xAEE6 && trace_hud_site(&t2, 3) == 0xAEDE && trace_hud_site(&t2, 5) == 0xAEEE);
     assert(trace_hud_site(&t2, 7) == 0);
+    /* those sites are the least TaskHud got to: the step may go further */
+    assert(trace_hud_past(&t2, 1) && trace_hud_past(&t2, 3) && trace_hud_past(&t2, 5));
+    assert(!trace_hud_past(&t2, 0) && !trace_hud_past(&t2, 6) && !trace_hud_past(&t2, 7) && !trace_hud_past(&t2, 8));
+    assert(!trace_hud_past(&t, 0) && !trace_hud_past(&t, 6));
 
     /* a main list head at $100 -> $200 -> $300 -> back to the head; the
        block at $300 is TaskHud, its stale sp at $3F0 holding $AEE2 */

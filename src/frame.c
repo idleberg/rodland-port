@@ -170,6 +170,7 @@ static void VblFrame(void)
 
 uint32_t (*HudTargetHook)(uint32_t frame);
 int (*HudLapHook)(uint32_t frame);
+int (*HudPastHook)(uint32_t frame);
 int StepSettled;
 static int LastKnown; /* a step has run since the seed */
 static int Splits; /* steps in a row that ended at a split site (hud_split) */
@@ -201,10 +202,13 @@ void HudSplit(uint32_t site)
    the VBL caught it. After one, the next step takes a yield less than a
    round; after two in a row the main list was busy, and a first pass can
    do: the original's HUD crawled, and may have done no more than finish the
-   draw.
+   draw. A site HudPastHook flags is only the least TaskHud got to (the
+   reference in Yield after a split): while HudLapHook says the HUD still
+   differs there, TaskHud goes on a yield at a time, short of a round.
    Frame is read after each pass: a DiskIo can move it. */
 static int MainLoop(void)
 {
+    int past = 0; /* yields TaskHud may still go past such a site */
     int need = StepSettled && LastKnown && Splits < 2 ? HUD_YIELDS - Splits : 0, moved = 0;
     int first = (StepSettled && !LastKnown) || Splits >= 2; /* a first pass can end the step */
     /* to another site: the short way, and a round more only if the reference's HUD has drawn it */
@@ -224,9 +228,19 @@ static int MainLoop(void)
         if (Frame != frame)
             need = 0;
         at = HudTarget();
-        int repeat = MainPasses > 1 ? YieldSites == prev && (at || HudSite == hud) : at && first;
+        int same = MainPasses > 1 && YieldSites == prev;
+        int repeat = MainPasses > 1 ? same && (at || HudSite == hud) : at && first;
         prev = YieldSites;
+        if (past) {
+            if (HudSite != hud && same && (!--past || !HudLapHook(Frame)))
+                break;
+            continue;
+        }
         if (repeat && (!at || (HudSite == at && moved >= need))) {
+            if (at && HudPastHook && HudLapHook && HudPastHook(Frame) && HudLapHook(Frame)) {
+                past = HUD_YIELDS - 1;
+                continue;
+            }
             if (!(lap && need && HudLapHook(Frame)))
                 break;
             lap = 0, need = moved + HUD_YIELDS;

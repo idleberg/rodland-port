@@ -701,14 +701,17 @@ static void ExtraCheck(void)
             Untranslated("ExtraCheck bonus game", 0x49E2);
 }
 
-/* $464A: the pictures after levels 1, 13 and 39 (untranslated). */
-static void LevelPictures(void)
+/* $464A: the pictures after levels 1, 13 and 39 (2, 3 and 4), with song 7. */
+void LevelPictures(void)
 {
     if (rd8(DemoMode) || !AnyPlayerActive())
         return;
     uint16_t next = (uint16_t)(rd16(LevelIndex) + 1);
-    if (next == 2 || next == 0xE || next == 0x28)
-        Untranslated("LevelPictures", 0x4674);
+    uint16_t n = next == 2 ? 2 : next == 0xE ? 3 : next == 0x28 ? 4 : 0;
+    if (!n)
+        return;
+    wr16(SongRequest, 7);
+    PictureScreen(n);
 }
 
 /* $52C2: a word of the image from $100 a turn, $635B of them, their sum

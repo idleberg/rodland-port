@@ -451,6 +451,17 @@ static void test_task_loading(void)
         turn();
     }
     assert(rd32(rd32(CopperListOther) + 4) != rd32(CopperListOther) + 0x1B0); /* it drew */
+    /* the turn ($4E98) at each $2000th tick: walking off, right if mirrored, else left */
+    for (int mirrored = 1; mirrored >= 0; mirrored--) {
+        int16_t x = (int16_t)rd16(Blk + OBJ_X);
+        both32(TickCount, rd32(TickCount) | 0x1FFF); /* turn() moves it onto the boundary */
+        both8(Blk + OBJ_FLAGS, (uint8_t)((rd8(Blk + OBJ_FLAGS) & ~1) | mirrored));
+        for (int i = 0; i < 40; i++) {
+            queues_empty();
+            turn();
+        }
+        assert(mirrored ? (int16_t)rd16(Blk + OBJ_X) > x : (int16_t)rd16(Blk + OBJ_X) < x);
+    }
     both16(Vars + 0x1414, (uint16_t)(rd16(Vars + 0x1414) + 1));
     m68k_write_memory_32(TaskListVbl + TASK_SP, TaskListVbl + 0x100); /* where TaskExit switches to */
     m68k_write_memory_32(TaskListVbl + 0x100, ORIG_SENTINEL);
@@ -831,10 +842,11 @@ static void test_sprite_draw(void)
 /* PlaySfx ($DC38) from an object at $70000 in master1's level, on either
    side of the screen, then its VBL task a frame at a time until it ends:
    effects 0 (the rod, $DCD4), 1 (a smash, $DF08), 3 (a fall, $E2E6), 5 (the
-   last smash, $E46A), 6 (a bonus out, $E50C) and $A (one taken, $E5CE). */
+   last smash, $E46A), 6 (a bonus out, $E50C), 8 (a blast, $E7D6) and $A
+   (one taken, $E5CE). */
 static void test_sfx(void)
 {
-    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {0xA, 20}}; /* the steps, then SfxEnd; $A ends early, on both sides alike */
+    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {8, 51}, {0xA, 25}}; /* the steps, then SfxEnd */
     for (size_t e = 0; e < sizeof fx / sizeof *fx; e++)
     for (uint16_t x = 0x40; x <= 0xC0; x += 0x80) {
         assert(diff_load(CHIP524, 0) == 0);
@@ -852,7 +864,7 @@ static void test_sfx(void)
         assert(rd32(TaskListVbl) != TaskListVbl);
         assert(diff_compare(stderr) == 0);
         int n = 0;
-        for (; n < 20 && rd32(TaskListVbl) != TaskListVbl; n++) {
+        for (; n < 60 && rd32(TaskListVbl) != TaskListVbl; n++) {
             both32(TickCount, rd32(TickCount) + 1);
             orig_call(0x5112);
             RunTaskListVbl();
@@ -1002,6 +1014,36 @@ static void test_task_flowers_all(void)
     }
 }
 
+/* TaskHurry ($9A82) in master1's level, on the VBL list alone: $BB8 frames,
+   less while the hurry is paused, then the hurry ($9AA4) for $5DC and the
+   enemies' epoch moved on; or ended early by the objects' epoch in the
+   hurry, the enemies left alone. */
+static void test_task_hurry(void)
+{
+    /* the first frame is the task's start, which counts nothing, paused or not */
+    static const struct { int pause, bump, frames, ended; } cases[] = {
+        {0, 0, 1 + 0xBB8 + 0x5DC, 1}, {100, 0, 100 + 0xBB8 + 0x5DC, 1}, {0, 0xBB8 + 10, 0xBB8 + 11, 0}};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        TaskListsInit();
+        wr16(Vars + 0x1884, cases[i].pause ? 0x00FF : 0); /* HurryPaused is its low byte */
+        uint16_t epoch = rd16(EnemyEpoch);
+        spawn_both(TaskHurry, 0x9A82, 1, 0, 0);
+        diff_sync();
+        orig_entries();
+        int n = 0;
+        for (; n < 0x2000 && rd32(TaskListVbl) != TaskListVbl; n++) {
+            if (cases[i].pause && n == cases[i].pause)
+                both8(HurryPaused, 0);
+            if (cases[i].bump && n == cases[i].bump)
+                both16(ObjectEpoch, (uint16_t)(rd16(ObjectEpoch) + 1));
+            frame_both(0);
+        }
+        assert(n == cases[i].frames && rd8(Vars + 0x1884) == 0xFF && !rd8(HurryPaused));
+        assert(rd16(EnemyEpoch) == (uint16_t)(epoch + cases[i].ended));
+    }
+}
+
 /* HiScoreInit ($C7B8): ten fresh entries, then the disk's over them. */
 static void test_hiscore_init(const uint8_t *adf)
 {
@@ -1053,6 +1095,32 @@ static void test_attract(const uint8_t *adf)
     for (int i = 0; i < 20 && !Done; i++)
         frame_both(3);
     assert(Done);
+    disk_off();
+}
+
+/* LevelPictures ($464A) from master1's frame $105 with player 1 in, after
+   level 1: song 7 and picture 2 ($4674, PictureScreen), every page in full,
+   with TaskRender and TaskCopperSwap. */
+static void test_level_pictures(const uint8_t *adf)
+{
+    assert(diff_load("work/ref/master1overlay/chip_105.bin", 0) == 0);
+    dirty_free_memory();
+    disk_instant(adf);
+    both8(Player1, 0xFF), both8(Player2, 0), both8(DemoMode, 0), both8(AbortOnFire, 0xFF); /* in a game, as PlayGame */
+    both16(LevelIndex, 1), both16(SongRequest, 0), both16(JoyPort1, 0);
+    TaskListsInit();
+    spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+    spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+    spawn_both(TaskBody, 0x464A, 0, 0, 0);
+    Body = LevelPictures, Done = 0;
+    diff_sync();
+    orig_entries();
+    int n = 0, printing = 0;
+    for (; n < 3000 && !Done; n++) {
+        printing += rd8(Vars + 0x3523) != 0; /* a page's text is printing */
+        frame_both(3);
+    }
+    assert(Done && printing && rd16(SongRequest) == 7);
     disk_off();
 }
 
@@ -1348,6 +1416,7 @@ int main(void)
     test_sprite_draw();
     test_player_ladder_build();
     test_task_flowers_all();
+    test_task_hurry();
     test_enemy_look();
     test_bonus_extra();
     test_print_number();
@@ -1364,6 +1433,7 @@ int main(void)
     test_bank_load(adf);
     test_hiscore_init(adf);
     test_attract(adf);
+    test_level_pictures(adf);
     test_game_flow(adf);
     if ((f = fopen("work/ref/demo1/chip_453.bin", "rb"))) {
         fclose(f);

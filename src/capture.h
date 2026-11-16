@@ -41,10 +41,11 @@ void capture_overrun(Capture *c, int vertb); /* INTREQR VERTB as $BD44 read it *
 int capture_load(Capture *c, uint32_t frame, uint32_t vbls, uint32_t sector, uint32_t count); /* a DiskIo call */
 int capture_sync(Capture *c, uint32_t frame, uint32_t addr); /* a sync point reached */
 
-/* Sets each load's busy count (see reflog.h) from the settled flags, one
-   per log->nframes: 0 when another load or a sync point comes before the
-   settled frame. */
-void capture_busy(const uint8_t *settled, InputLog *log);
+/* Sets each load's busy count (see reflog.h) from the settled flags and
+   trace pcs, one per log->nframes: up to the next settled frame, or one
+   where the VBL caught TaskHud (trace_hud_site); 0 when another load or a
+   sync point comes first. */
+void capture_busy(const uint8_t *settled, const uint32_t *pc, InputLog *log);
 
 /* Marks the frames that get a tier 2 dump: frame 0 (settled or not), the first settled frame
    at or after each 50-frame mark, and the first settled frame after each

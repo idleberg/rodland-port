@@ -419,15 +419,20 @@ uint32_t hud_site_parked(const uint8_t *ram, uint32_t len, uint32_t head)
 
 int hud_split(uint32_t site) { return site == 0xAF88 || site == 0xAFFE || site == 0xB076; }
 
+int trace_hud_past(const Trace *t, uint32_t frame)
+{
+    return frame && frame < t->nframes && t->settled[frame] && !hud_site(t->pc[frame]) && !t->settled[frame - 1] &&
+           hud_split(t->pc[frame - 1]);
+}
+
 uint32_t trace_hud_site(const Trace *t, uint32_t frame)
 {
     if (frame >= t->nframes)
         return 0;
     uint32_t pc = t->pc[frame];
     if (t->settled[frame]) {
-        uint32_t at = hud_site(pc);
-        if (at || !frame || t->settled[frame - 1] || !hud_split(t->pc[frame - 1]))
-            return at;
+        if (!trace_hud_past(t, frame))
+            return hud_site(pc);
         switch (t->pc[frame - 1]) { /* in Yield or MainLoop just after a split: TaskHud past the draw */
         case 0xAF88: return 0xAEE6;
         case 0xAFFE: return 0xAEDE;

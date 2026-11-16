@@ -83,42 +83,53 @@ static void test_picks_tier2_frames(void)
         assert(pick[i] == (i == 0 || i == 3 || i == 52 || i == 60 || i == 120));
 }
 
-/* After a return, the main list is busy until the next settled frame,
-   unless another load is entered first. */
+/* After a return, the main list is busy until the next settled frame, or
+   one where the VBL caught TaskHud (trace_hud_site), unless another load is
+   entered first. */
 static void test_counts_busy_frames_after_loads(void)
 {
     uint8_t settled[100] = {0};
+    uint32_t pc[100] = {0};
     settled[2] = settled[40] = settled[41] = settled[90] = 1;
     /* returns in 9: busy 10..39; returns in 20: the next load comes first;
        returns in 60, never settles before the log ends... */
     InputLoad loads[4] = {{.frame = 5, .vbls = 4}, {.frame = 15, .vbls = 5}, {.frame = 30, .vbls = 3}, {.frame = 50, .vbls = 10}};
     InputLog log = {.nframes = 100, .loads = loads, .nloads = 4};
-    capture_busy(settled, &log);
+    capture_busy(settled, pc, &log);
     assert(loads[0].busy == 0);           /* load 2 entered in 15, before 40 */
     assert(loads[1].busy == 0);           /* load 3 entered in 30, before 40 */
     assert(loads[2].busy == 40 - 34);     /* returns in 33: 34..39 */
     assert(loads[3].busy == 90 - 61);     /* returns in 60: 61..89 */
     InputLoad edge[2] = {{.frame = 30, .vbls = 3}, {.frame = 40, .vbls = 1}}; /* the next load entered in settled frame 40 */
     InputLog log2 = {.nframes = 100, .loads = edge, .nloads = 2};
-    capture_busy(settled, &log2);
+    capture_busy(settled, pc, &log2);
     assert(edge[0].busy == 40 - 34); /* its dump comes before that load */
     settled[90] = 0;
-    capture_busy(settled, &log);
+    capture_busy(settled, pc, &log);
     assert(loads[3].busy == 0); /* no settled frame left in the log */
 
     /* a sync point reached before the settled frame waits instead */
     settled[90] = 1;
     InputSync syncs[2] = {{20, 0xD302}, {70, 0x4684}};
     log.syncs = syncs, log.nsyncs = 2;
-    capture_busy(settled, &log);
+    capture_busy(settled, pc, &log);
     assert(loads[2].busy == 40 - 34); /* the sync in 20 came before its return */
     assert(loads[3].busy == 0);       /* returns in 60, sync in 70, settled in 90 */
     syncs[1].frame = 90;              /* reached in the settled frame itself */
-    capture_busy(settled, &log);
+    capture_busy(settled, pc, &log);
     assert(loads[3].busy == 90 - 61);
     syncs[1] = (InputSync){70, SYNC_BACKGROUND}; /* the main list doesn't wait there */
-    capture_busy(settled, &log);
+    capture_busy(settled, pc, &log);
     assert(loads[3].busy == 90 - 61);
+
+    /* TaskHud between a draw's halves in 89, or in a draw in 80: its
+       passes were running, the main list done */
+    pc[89] = 0xAFFE;
+    capture_busy(settled, pc, &log);
+    assert(loads[3].busy == 89 - 61);
+    pc[80] = 0xB0F4;
+    capture_busy(settled, pc, &log);
+    assert(loads[3].busy == 80 - 61);
 }
 
 /* home is a directory CMake made with Documents/FS-UAE/Save States/rodland in it. */

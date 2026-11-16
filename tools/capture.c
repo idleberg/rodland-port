@@ -436,7 +436,7 @@ int main(int argc, char **argv)
         memcmp(two.log.syncs, one.log.syncs, one.log.nsyncs * sizeof *one.log.syncs) ||
         memcmp(two.pc, one.pc, n * sizeof *one.pc))
         die("pass 2 didn't replay pass 1's frames: the replay isn't deterministic");
-    capture_busy(flags, &one.log);
+    capture_busy(flags, one.pc, &one.log);
     while (one.log.nsyncs && one.log.syncs[one.log.nsyncs - 1].frame >= n) /* hit in the unclosed last frame */
         one.log.nsyncs--;
     snprintf(path, sizeof path, "%s/input.log", dir);

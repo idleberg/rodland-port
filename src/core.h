@@ -230,6 +230,7 @@ void HiScoreShow(void);           /* $C824 */
 void RunDemo(void);               /* $4536 */
 void PictureFree(void);           /* $D4AC */
 void PictureScreen(uint16_t n);   /* $467E */
+void LevelPictures(void);         /* $464A */
 void LevelPlay(void);             /* $481E: up to InGame, then untranslated */
 void GameFlowMain(void);          /* $44AE */
 void TaskGameFlow(void);          /* $4412 */
@@ -288,6 +289,10 @@ extern uint32_t (*HudTargetHook)(uint32_t frame);
    at frame. With it, a settled step to another site takes TaskHud the short
    way there, and a round more only when this says so (ADR 0012). */
 extern int (*HudLapHook)(uint32_t frame);
+/* NULL, or nonzero when frame's site is only the least TaskHud got to (the
+   reference in Yield after a split): while HudLapHook differs there, TaskHud
+   goes on a yield at a time, short of a round (ADR 0012). */
+extern int (*HudPastHook)(uint32_t frame);
 /* Between a two-player HUD draw's halves: TaskHud yields at site (a
    hud_split one) only when the step's target is that site. */
 void HudSplit(uint32_t site);

@@ -581,6 +581,19 @@ static void TaskSfxBonusTaken(void)
     SfxEnd();
 }
 
+/* $E7D6: effect 8, a blast: one sample at $2360C, 50 frames. */
+static void TaskSfxBlast(void)
+{
+    SfxCheck();
+    SfxStart(0x2360C, 0xEAC);
+    SfxDma();
+    SfxReg(8, 0x40);
+    SfxReg(6, 0x1F4);
+    for (uint16_t n = 0x32; n; n--)
+        SfxWaitFrame();
+    SfxEnd();
+}
+
 /* $DC38: effect n on the side of the screen the object is on, unless in a
    demo. $DC00 holds the entries. */
 void PlaySfx(uint16_t n)
@@ -591,7 +604,7 @@ void PlaySfx(uint16_t n)
     if (n >= 0xE)
         return;
     static const TaskFn fx[0xE] = {[0] = TaskSfxRod, [1] = TaskSfxSmash, [2] = TaskSfxFlower, [3] = TaskSfxFall,
-                                   [4] = TaskSfxLadder, [5] = TaskSfxLastSmash, [6] = TaskSfxBonusOut,
+                                   [4] = TaskSfxLadder, [5] = TaskSfxLastSmash, [6] = TaskSfxBonusOut, [8] = TaskSfxBlast,
                                    [0xA] = TaskSfxBonusTaken};
     TaskFn entry = fx[n];
     if (!entry)
