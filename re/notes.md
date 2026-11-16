@@ -250,3 +250,27 @@ Capture breakpoints: FS-UAE 3.2.35 has 20 slots (`BREAKPOINT_TOTAL`, `debug.h`),
 - Text routines' scratch (ADR 0008): `TextState` (`$18BC`..`$18C7(a6)`) and `TextBuf` (`$350E`..`$3519(a6)`) say which HUD draw ran last, which is CPU time in the original. Always masked.
 - Freed task blocks: a task that ends through `TaskExit` leaves the original's stack bytes in its freed block, which the port never wrote. Parity keeps them masked while the port holds what it had when the task ended (ADR 0011). Master1's first case is a sound effect task freed before `$4D4`.
 - Boot-path check (`parity --boot <refdir>`): `CoreBoot` from cleared RAM, with TaskHud synced to the reference's frame-0 site (ADR 0012), compared under the parity mask plus the boot residue (ADR 0013): below `$100` but `$60` and `$68`..`$6F`, the heap's free block bodies, and both copper lists' bitplanes. `$3E6C`..`$3E75` is not residue: the crack's stub writes it, and the port does too.
+
+## Game structure
+
+Source: `.scratch/untranslated-stops/issues/01-stop-site-survey.md`. Level numbers are `LevelIndex` (0-based).
+
+- **40 levels**, 0..39. `PlayGame` (`$45A2`) runs, per level: `LevelPlay` (`$481E`), `ExtraCheck` (`$49BC`), `LevelPictures` (`$464A`), then `LevelAfter` (`$46A2`: spawns `TaskImageSum`, and the boss stage when `LevelIndex + 1` is a multiple of 10). It stops when no player is left or `LevelIndex` reaches `$28`.
+- **Level records**: `LevelRecords` (`$267A`), 40 × `$74`, then `BossRecords` (`$389A`), 4 more. Enemy entries at `+$12` are (column, row, kind, path); the path byte picks the bonus the enemy leaves when smashed to death (`EnemyDie` `$870A`), from `BonusPaths` (`$266C`): 0 `TaskBonusBeam` `$9DF0`, 1 `$9E9C`, 2 `TaskBonusBlast` `$9D72`, 3 `$A31E`, 4 `$A0B6`, 5 `$A20E`, 6 `$9F94`. While `HurryPaused` (`$1885(a6)`, every flower picked) it's the EXTRA letter (`$A4AC`) instead.
+- **Enemy kinds by first level**: 2 (L0), 3 and 4 (L2), 5 (L6), 6 and 7 (L10), 8 (L14), 9 and `$A` (L15), `$B` and `$E` (L20), `$C` and `$D` (L25). Kind 2 attacks only from L2 on, and only with fewer than 6 enemies (`$90A4`). Kind 2 is on L0, L1, L9, L30, L32, L33, L35, L38 and L39, none on L2..L8, so L9 first. Lifts on L4, 6, 10, 12, 19, 30, 37; bobbers on L27, 30, 31; cell pairs (record `+8`/`+$C`) on L17, 19, 22, 30.
+- **Map packs**: `$1C` for L0..1, `$1D` L2..9, `$1E` L10..19, `$1F` L20..29, `$20` L30..39 (`LevelMapPack` `$5F82`); boss stages `$21 + LevelIndex/10` (`ExtraStageMapPack` `$5F72`, which is the boss stages' pack).
+- **Songs**: level song `[1, 2, 4, 1][LevelIndex/10]` (`LevelSong` `$49A2`), 7 for pictures, 8 for a boss stage, 9 for EXTRA.
+- **Story pictures**: 1 at the game's start (`$45D0`), 2 after L1, 3 after L13, 4 after L39 (`LevelPictures`), 5 after the game is won (`$4626`).
+- **Boss stages** (`BossStage`, `$46D2`, the "every tenth level" flow): after L9, L19, L29 and L39 (after picture 4). `BossRecordSet` (`$5D06`) picks record `BossRecords + LevelIndex/10 × $74`. The stage sets `InGame` and `BossStageOn` (`$351F(a6)`, `$229A7`; `ObjectDraw` then clips at `$D0`), spawns only `TaskLevelEnd`, plays song 8 and waits for `LevelOver` or no player. On `LevelOver` it shows `BossClear` (`$4B3E`: "BOSS CLEAR", "BONUS 10000 POINTS", +10000 to each player in, `$122` ticks).
+
+| Stage | After | Enemies | Banks | Task |
+|---|---|---|---|---|
+| 0 | L9 | six of kind `$16` | `$16` | `TaskBoss16` `$7B3A` |
+| 1 | L19 | one `$17` | `$17` | `TaskBoss17` `$76CC` |
+| 2 | L29 | one `$18` | `$18` | `TaskBoss18` `$70AC` |
+| 3 | L39 | one `$19` | `$19`, `$1B` | `TaskBoss19` `$6106` |
+
+`TaskEnemy` (`$82BE`) branches to these four on kinds `$16`..`$19`. `ObjectVanish` (`$5CB8`) and `ObjectReappear` (`$5CD8`) set `OBJ_FLAGS` bits 5 and 6 for a frame each; only `TaskBoss16`, `TaskBoss17` and `TaskBoss19` call them.
+
+- **The ending**: `Boss19Beaten` (`$633C`) sets `GameWon` (`$3520(a6)`, `$229A8`). `TaskPlayer` stops respawning once it's set (`$B2A8`), so the level loop ends, and `$4626` shows picture 5 before `GameOverScreen` and the high-score entry. `GameOverScreen` skips "Please Try Again" only at `LevelIndex` `$28`, which the loop reaches only if level 39's boss stage ends with a player still in; which way the real ending goes is for the run that plays it to show.
+- **Dead code**: `ObjectLinkChild` (`$52EC`) is the only writer of `OBJ_PARENT`/`OBJ_CHILDREN`, and its only callers `ObjectSpawnLinked`/`ObjectAllocLinked` (`$53BE`/`$53C4`) have no caller: no `bsr`/`bra`/`jsr`/`lea` or absolute long in the image points at them. Sound effects 9 (`$E71E`) and `$C` (`$E648`) are in `SfxTable` but nothing plays them. Every track command the 10 songs use is one the port translates.
