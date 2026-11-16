@@ -58,6 +58,10 @@ FetchContent_MakeAvailable(stb_image)
 add_executable(rodland-render tools/render.c)
 target_link_libraries(rodland-render PRIVATE rodland_display rodland_reflog)
 target_include_directories(rodland-render SYSTEM PRIVATE ${stb_image_SOURCE_DIR})
+# stb_image calls pow(); glibc keeps it in libm
+if(NOT MSVC)
+  target_link_libraries(rodland-render PRIVATE m)
+endif()
 
 add_executable(rodland src/main.c)
 target_link_libraries(rodland PRIVATE rodland_core rodland_display SDL3::SDL3-static)
