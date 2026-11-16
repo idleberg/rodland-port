@@ -139,11 +139,14 @@ void Yield(void)
 }
 
 uint32_t HudSite;
+int HudHold;
 
 void YieldHud(uint32_t site)
 {
     HudSite = site;
-    YieldOn();
+    do
+        YieldOn();
+    while (HudHold);
 }
 
 /* $510A, $5112: the head is the caller, so one pass runs every task once,

@@ -691,14 +691,201 @@ void LevelPlay(void)
     wr8(ScreenCleared, 0);
 }
 
-/* $49BC: a player with all of EXTRA gets the bonus game (untranslated). */
-static void ExtraCheck(void)
+/* The EXTRA bonus screen ($CF34). */
+#define ExtraPlayer (Vars + 0x34FEu)  /* long: the player record it's for */
+#define ExtraOut (Vars + 0x34FDu)     /* set: the letters spiral away */
+#define ExtraPicSize (Vars + 0x34F0u) /* picture 44's block */
+#define ExtraPic (Vars + 0x34F4u)
+#define XB_ANGLE 0x16C  /* a letter's angle round ($82, $52), low byte */
+#define XB_RADIUS 0x16E
+#define XB_SPIN 0x170   /* how fast the angle falls, x16 */
+
+/* $D19E: at angle (low byte) and radius round ($82, $52), sine table $5AB8
+   ($5A9C), then ObjectStep. Nonzero when the object is to end. */
+static int ExtraOrbit(uint16_t angle, uint16_t radius)
+{
+    uint32_t me = CurrentTask, a = angle & 0xFFu;
+    int16_t r = (int16_t)(uint16_t)(radius << 8);
+    int16_t sin = (int16_t)rd16(0x5AB8 + a * 2), cos = (int16_t)rd16(0x5AB8 + ((a + 0x40) & 0xFFu) * 2);
+    wr32(me + OBJ_X, (uint32_t)(cos * r) + 0x828000u);
+    wr32(me + OBJ_Y, (uint32_t)(r * sin) + 0x528000u);
+    return ObjectStep();
+}
+
+/* $D10A: letter n of EXTRA, from x = $82 + dx, waiting $32 + wait frames,
+   then spiralling in, and out once ExtraOut is set. */
+static void ExtraLetter(int16_t dx, uint16_t wait, uint8_t n)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + XB_ANGLE, 0x80);
+    wr16(me + XB_RADIUS, (uint16_t)-dx);
+    wr16(me + XB_SPIN, 0);
+    wr16(me + OBJ_X, (uint16_t)(dx + 0x82));
+    wr16(me + OBJ_Y, 0x52);
+    wr8(me + OBJ_FRAME + 1, n);
+    wr8(me + OBJ_FRAME, 0x10);
+    ObjectSteps((uint16_t)(0x32 + wait));
+    for (;;) {
+        int16_t spin = (int16_t)(rd16(me + XB_SPIN) + 1);
+        if (spin >= 0x40)
+            spin = 0x40;
+        wr16(me + XB_SPIN, (uint16_t)spin);
+        wr16(me + XB_ANGLE, (uint16_t)(rd16(me + XB_ANGLE) - (spin >> 4)));
+        int16_t r = (int16_t)(rd16(me + XB_RADIUS) + 1);
+        if (r > 0x64)
+            r = 0x64;
+        wr16(me + XB_RADIUS, (uint16_t)r);
+        if (ExtraOrbit(rd16(me + XB_ANGLE), (uint16_t)r))
+            break;
+        if (!rd8(ExtraOut))
+            continue;
+        for (;;) { /* $D176 */
+            int16_t s = (int16_t)(rd16(me + XB_SPIN) + 4);
+            wr16(me + XB_SPIN, (uint16_t)s);
+            wr16(me + XB_ANGLE, (uint16_t)(rd16(me + XB_ANGLE) - (s >> 4)));
+            wr16(me + XB_RADIUS, (uint16_t)(rd16(me + XB_RADIUS) - 1));
+            if (!rd16(me + XB_RADIUS) || ExtraOrbit(rd16(me + XB_ANGLE), rd16(me + XB_RADIUS)))
+                break;
+        }
+        break;
+    }
+    ObjectExit(); /* $D19A */
+}
+
+static void ExtraLetterE(void) { ExtraLetter(-0x24, 0x28, 0); } /* $D0DA */
+static void ExtraLetterX(void) { ExtraLetter(-0x12, 0x1E, 1); } /* $D0E4 */
+static void ExtraLetterT(void) { ExtraLetter(0, 0x14, 2); }     /* $D0EE */
+static void ExtraLetterR(void) { ExtraLetter(0x12, 0xA, 3); }   /* $D0F8 */
+static void ExtraLetterA(void) { ExtraLetter(0x24, 0, 4); }     /* $D102 */
+
+/* $D1BC: frame 5 of bank $10 circling ($82, $52) at radius 5. */
+static void ExtraBadge(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(me + OBJ_FRAME, 0x10);
+    wr8(me + OBJ_FRAME + 1, 5);
+    wr16(me + OBJ_X, 0x82);
+    wr16(me + OBJ_Y, 0x52);
+    do
+        wr16(me + XB_ANGLE, (uint16_t)(rd16(me + XB_ANGLE) - 2));
+    while (!ExtraOrbit(rd16(me + XB_ANGLE), 5));
+    ObjectExit();
+}
+
+/* $D0B6: a letter flies in, and the HUD's EXTRA loses its first. */
+static void ExtraLetterIn(TaskFn letter)
+{
+    ObjectSpawn(letter);
+    wr16(TextCol, 0);
+    uint32_t p = rd32(ExtraPlayer);
+    wr8(p + P_EXTRA, (uint8_t)((rd8(p + P_EXTRA) << 1) & 0x1F));
+    WaitTicks(0x14);
+}
+
+/* The image's $635B words from $100 taken from $156A(a6): 0 for an
+   untouched image ($CFD6, $D288). */
+static void ExtraImageSum(void)
+{
+    uint16_t sum = 0;
+    for (uint32_t a = 0x100, n = 0x635B; n--; a += 2)
+        sum = (uint16_t)(sum + rd16(a));
+    wr16(MapFirstLevel, (uint16_t)(rd16(MapFirstLevel) - sum));
+}
+
+/* $CF02: on the VBL list, three white flashes, then back from white. */
+static void TaskExtraFlash(void)
+{
+    for (int i = 0; i < 3; i++) { /* $CF1C */
+        wr16(FadeTint, 0);
+        PaletteSet(rd32(PaletteCurrent));
+        WaitFrame();
+        wr16(FadeTint, 0x100);
+        PaletteSet(rd32(PaletteCurrent));
+        WaitFrame();
+    }
+    do {
+        PaletteSet(rd32(PaletteCurrent));
+        WaitFrame();
+        wr16(FadeTint, (uint16_t)(rd16(FadeTint) - 6));
+    } while (!(rd16(FadeTint) & 0x8000));
+    wr16(FadeTint, 0);
+    PaletteSet(rd32(PaletteCurrent));
+    WaitFrame();
+    TaskExit();
+}
+
+/* $CF34: player p's bonus for all of EXTRA: the letters, picture 44, its
+   name, 10000 points and a life. */
+static void ExtraBonus(uint32_t p)
+{
+    wr32(ExtraPlayer, p);
+    wr8(p + P_EXTRA, 0x1F);
+    wr8(ExtraOut, 0);
+    wr8(Vars + 0x34FB, 0); /* both: meaning unknown, nothing else reads them */
+    wr8(Vars + 0x34FC, 0);
+    BankRef(0x10);
+    BankFreeUnused();
+    MapPackFreeStale();
+    BankLoadPending();
+    FadeOut();
+    ScreenClear();
+    BlitQueueWait();
+    wr16(FadeDark, 0);
+    PaletteRefresh();
+    PaletteSet(0x4B06);
+    ExtraLetterIn(ExtraLetterE);
+    ExtraLetterIn(ExtraLetterX);
+    ExtraLetterIn(ExtraLetterT);
+    ExtraLetterIn(ExtraLetterR);
+    ExtraLetterIn(ExtraLetterA);
+    PackLoad(0x2C, ExtraPic, ExtraPicSize); /* $D20A: the motor stays on */
+    Unpack(rd32(ExtraPic));
+    WaitTicksAbortable(0x96);
+    wr8(ExtraOut, 0xFF);
+    WaitTicks(0x64);
+    SpawnTaskVbl(-0x64, 0x116, TaskExtraFlash);
+    wr16(ObjectEpoch, (uint16_t)(rd16(ObjectEpoch) + 1));
+    PaletteSet(0xD25A); /* $D23A */
+    PictureBlit(0, 0x100, 0xE0, 0x1C00, rd32(ExtraPic), NULL);
+    FreeMem(rd32(ExtraPic), rd32(ExtraPicSize)); /* $D27A */
+    ExtraImageSum();
+    ObjectSpawn(ExtraBadge);
+    ExtraImageSum();
+    WaitTicksAbortable(0x32);
+    TextToLists();
+    wr32(PrintColours, 0xD096);
+    wr16(PrintDelay, 4);
+    wr8(PrintFireCuts, 0xFF);
+    PrintString(0xDAB4);
+    WaitTicksAbortable(0x32);
+    BlitQueueAdd(0x610, 2, 0x1540); /* $BA84 */
+    WaitTicksAbortable(0x1E);
+    wr16(PrintDelay, 0);
+    PrintString(rd32(rd32(ExtraPlayer) + 0x40)); /* the player's name */
+    PrintString(0xDB14);
+    p = rd32(ExtraPlayer);
+    wr32(p + P_SCORE, rd32(p + P_SCORE) + 10000);
+    WaitTicksAbortable(0x64);
+    wr16(ObjectEpoch, (uint16_t)(rd16(ObjectEpoch) + 1));
+    p = rd32(ExtraPlayer);
+    wr16(p + P_LIVES, (uint16_t)(rd16(p + P_LIVES) + 1));
+    FadeOut();
+    ScreenClear();
+    wr16(FadeDark, 0);
+    PaletteRefresh();
+    BankUnref(0x10);
+}
+
+/* $49BC: a player with all of EXTRA gets the bonus, with song 9. */
+void ExtraCheck(void)
 {
     if (rd8(DemoMode) || !AnyPlayerActive())
         return;
     for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
-        if (rd8(p) && rd8(p + P_EXTRA) == 0x1F)
-            Untranslated("ExtraCheck bonus game", 0x49E2);
+        if (rd8(p) && rd8(p + P_EXTRA) == 0x1F) {
+            wr16(SongRequest, 9);
+            ExtraBonus(p);
+        }
 }
 
 /* $464A: the pictures after levels 1, 13 and 39 (2, 3 and 4), with song 7. */

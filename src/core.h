@@ -65,6 +65,7 @@ extern uint64_t YieldSites;
    that bsr Yield. */
 void YieldHud(uint32_t site);
 extern uint32_t HudSite; /* hud_site (reflog.h) of where TaskHud is */
+extern int HudHold;       /* set: TaskHud stays at HudSite, yielding (MainLoop) */
 
 /* A named fatal stop. Inside a task it parks the task and the step returns
    STEP_STOPPED with the reason; outside one it calls CoreStopHook, which
@@ -231,6 +232,7 @@ void RunDemo(void);               /* $4536 */
 void PictureFree(void);           /* $D4AC */
 void PictureScreen(uint16_t n);   /* $467E */
 void LevelPictures(void);         /* $464A */
+void ExtraCheck(void);            /* $49BC */
 void LevelPlay(void);             /* $481E: up to InGame, then untranslated */
 void GameFlowMain(void);          /* $44AE */
 void TaskGameFlow(void);          /* $4412 */

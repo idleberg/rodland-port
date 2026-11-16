@@ -294,11 +294,16 @@ static void sync(uint32_t pc)
 static uint32_t Resumed; /* the split site TaskHud will return to from that Yield */
 static int SumGo, SumHeld; /* TaskImageSum's logged frame has come; its d0 is in SumD0 */
 static uint32_t SumD0;
+static int Hold; /* frame.c's HudHold: TaskHud back to its bsr Yield (HudSite) each time it returns */
 static void pass(void)
 {
     uint32_t budget = 20000000;
     step(&budget);
     for (uint32_t pc; (pc = reg(M68K_REG_PC)) != MAIN_LOOP;) {
+        if (Hold && pc == HudSite + 4) {
+            m68k_set_reg(M68K_REG_PC, HudSite);
+            continue;
+        }
         if (pc == Resumed) {
             Resumed = 0;
         } else if (hud_split(pc) && trace_hud_site(&RefTrace, Frame) == pc) {
@@ -429,7 +434,7 @@ int main(int argc, char **argv)
         vbl();
         /* frame.c's MainLoop, step for step */
         int need = settled && known && splits < 2 ? 7 - splits : 0, moved = 0, first = (settled && !known) || splits >= 2, p;
-        int lap = need == 7 && HudSite != trace_hud_site(&RefTrace, Frame); /* frame.c's HudLapHook */
+        int lap = (need || splits >= 2) && HudSite != trace_hud_site(&RefTrace, Frame); /* frame.c's HudLapHook */
         if (lap)
             need = 1;
         uint32_t frame = Frame, at = 0;
@@ -443,6 +448,8 @@ int main(int argc, char **argv)
             if (Frame != frame)
                 need = 0;
             at = trace_hud_site(&RefTrace, Frame);
+            if (Frame != frame && at && HudSite == at && !hud_split(at) && !trace_hud_past(&RefTrace, Frame))
+                Hold = 1;
             int same = p > 1 && Sites == prev;
             int repeat = p > 1 ? same && (at || HudSite == hud) : at && first;
             prev = Sites;
@@ -461,6 +468,7 @@ int main(int argc, char **argv)
                 lap = 0, need = moved + 7;
             }
         }
+        Hold = 0;
         settled = p <= MAX_PASSES, known = 1, splits = hud_split(at) && HudSite == at ? splits + 1 : 0;
         Boundary = 1;
     }

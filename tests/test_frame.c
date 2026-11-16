@@ -157,6 +157,45 @@ static void test_step_at_a_split_draw(void)
     HudTargetHook = NULL;
 }
 
+static int Differs;
+static int differs(uint32_t frame)
+{
+    (void)frame;
+    return Differs;
+}
+
+/* After a split, as after a settled step, a step to another site goes the
+   short way, and a round more only while HudLapHook says the reference's
+   HUD differs there: master5's $1142 (one split, the short way) and $D4F
+   (two, a round more). */
+static int after_split(int splits, int differ)
+{
+    reset();
+    CoreSeedRam(NULL);
+    HudTargetHook = target;
+    HudLapHook = differs;
+    Differs = 0;
+    Target = 0xAED6;
+    SpawnTaskMain(0, 0x116, TaskHudSplitLike);
+    assert(CoreStep() == STEP_SETTLED && HudSite == 0xAED6);
+    for (int i = 0; i < splits; i++) {
+        Target = 0xAFFE;
+        assert(CoreStep() == STEP_SETTLED && HudSite == 0xAFFE);
+    }
+    Target = 0xAEDE, Differs = differ;
+    assert(CoreStep() == STEP_SETTLED && HudSite == 0xAEDE);
+    HudTargetHook = NULL, HudLapHook = NULL;
+    return MainPasses;
+}
+
+static void test_step_after_a_split_laps_by_the_hud(void)
+{
+    /* one split: AEDE at 1 (the split's yield, not a move), 3; then 7 more */
+    assert(after_split(1, 0) == 3 && after_split(1, 1) == 11);
+    /* two: the first pass can end it; then 7 more and the pass agreeing */
+    assert(after_split(2, 0) == 1 && after_split(2, 1) == 9);
+}
+
 static int LoadNow;
 static void TaskLoadOnCue(void)
 {
@@ -170,7 +209,10 @@ static void TaskLoadOnCue(void)
 }
 
 /* A load inside the step is busy time, even after a settled step: the
-   first time TaskHud is there ends it. */
+   first time TaskHud is there ends it. TaskHud gets to $AED6 in the pass
+   the load starts in, and is held there (HudHold) while the next pass
+   shows the rest settled, as the original's sat at that yield through the
+   load (master5's $251). */
 static void test_step_across_a_load_takes_the_first_hud_match(void)
 {
     reset();
@@ -186,7 +228,7 @@ static void test_step_across_a_load_takes_the_first_hud_match(void)
     LoadNow = 1;
     Target = 0xAED6;
     assert(CoreStep() == STEP_SETTLED);
-    assert(Frame == 2 + 3 && MainPasses == 4 && HudSite == 0xAED6); /* not 7 */
+    assert(Frame == 2 + 3 && MainPasses == 2 && HudSite == 0xAED6); /* not 4, a round later */
     HudTargetHook = NULL;
 }
 
@@ -481,6 +523,7 @@ int main(int argc, char **argv)
     test_hud_without_a_target_runs_to_the_cap();
     test_step_ends_at_the_hud_target();
     test_step_at_a_split_draw();
+    test_step_after_a_split_laps_by_the_hud();
     test_first_step_from_a_settled_seed();
     test_step_across_a_load_takes_the_first_hud_match();
     test_pause_freezes_tick();

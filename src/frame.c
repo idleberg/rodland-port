@@ -195,7 +195,8 @@ void HudSplit(uint32_t site)
    step goes to another site and HudLapHook says the short way already
    matches the reference's HUD (whether a value changed late in the frame
    is CPU time); after an unsettled one, or across a load or sync wait (Frame moved in the passes),
-   it was busy and takes the first time there. A first pass counts as
+   it was busy and takes the first time there: across a load TaskHud is
+   held there (HudHold) while the rest of the list settles. A first pass counts as
    settled only after a settled seed, the reference's frame 0 to 1, where the
    original runs no main-list pass at all and TaskHud yields where it stood.
    A step can end at a split site (HudSplit), TaskHud stopped mid-draw where
@@ -211,8 +212,9 @@ static int MainLoop(void)
     int past = 0; /* yields TaskHud may still go past such a site */
     int need = StepSettled && LastKnown && Splits < 2 ? HUD_YIELDS - Splits : 0, moved = 0;
     int first = (StepSettled && !LastKnown) || Splits >= 2; /* a first pass can end the step */
-    /* to another site: the short way, and a round more only if the reference's HUD has drawn it */
-    int lap = need == HUD_YIELDS && HudLapHook && HudSite != HudTarget();
+    /* to another site after a settled step or a split: the short way, and a
+       round more only if the reference's HUD has drawn it */
+    int lap = (need || Splits >= 2) && HudLapHook && HudSite != HudTarget();
     if (lap)
         need = 1;
     uint32_t frame = Frame;
@@ -222,12 +224,16 @@ static int MainLoop(void)
         uint32_t hud = HudSite;
         YieldSites = 0;
         RunTaskListMain();
-        if (CoreStopReason())
+        if (CoreStopReason()) {
+            HudHold = 0;
             return STEP_STOPPED;
+        }
         moved += HudSite != hud;
         if (Frame != frame)
             need = 0;
         at = HudTarget();
+        if (Frame != frame && at && HudSite == at && !hud_split(at) && !(HudPastHook && HudPastHook(Frame)))
+            HudHold = 1;
         int same = MainPasses > 1 && YieldSites == prev;
         int repeat = MainPasses > 1 ? same && (at || HudSite == hud) : at && first;
         prev = YieldSites;
@@ -246,6 +252,7 @@ static int MainLoop(void)
             lap = 0, need = moved + HUD_YIELDS;
         }
     }
+    HudHold = 0;
     LastKnown = 1;
     Splits = hud_split(at) && HudSite == at ? Splits + 1 : 0;
     if (MainPasses <= STEP_MAX_PASSES)

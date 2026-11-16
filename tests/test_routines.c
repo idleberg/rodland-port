@@ -1129,6 +1129,43 @@ static void test_level_pictures(const uint8_t *adf)
     }
 }
 
+/* ExtraCheck ($49BC) from master1's frame $105 with player 1 in and all of
+   EXTRA: song 9 and the bonus ($CF34): the letters spiralling in and out,
+   the flash, picture 44, the texts, 10000 points and a life, with
+   TaskRender and TaskCopperSwap. Once with no input; once with fire held
+   from the first text, cutting it and the waits short. With EXTRA short of
+   a letter, nothing. */
+static void test_extra_bonus(const uint8_t *adf)
+{
+    static const struct { uint8_t extra; int fire; } cases[] = {{0x1F, 0}, {0x1F, 1}, {0x1E, 0}};
+    for (int i = 0; i < 3; i++) {
+        assert(diff_load("work/ref/master1overlay/chip_105.bin", 0) == 0);
+        dirty_free_memory();
+        disk_instant(adf);
+        both8(Player1, 0xFF), both8(Player2, 0), both8(DemoMode, 0), both8(AbortOnFire, 0xFF); /* in a game, as PlayGame */
+        both8(Player1 + P_EXTRA, cases[i].extra), both16(Player1 + P_LIVES, 2), both32(Player1 + P_SCORE, 1234);
+        both16(SongRequest, 0), both16(JoyPort1, 0);
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        spawn_both(TaskBody, 0x49BC, 0, 0, 0);
+        Body = ExtraCheck, Done = 0;
+        diff_sync();
+        orig_entries();
+        int n = 0, printed = 0;
+        for (; n < 3000 && !Done; n++) {
+            if (rd8(Vars + 0x3523) && !printed++ && cases[i].fire) /* the first text is printing */
+                both16(JoyPort1, 0x80);
+            frame_both(3);
+        }
+        int bonus = cases[i].extra == 0x1F;
+        assert(Done && !printed == !bonus && rd16(SongRequest) == (bonus ? 9 : 0));
+        assert(rd16(Player1 + P_LIVES) == (bonus ? 3 : 2) && rd32(Player1 + P_SCORE) == (bonus ? 1234 + 10000 : 1234));
+        assert(rd8(Player1 + P_EXTRA) == (bonus ? 0 : 0x1E));
+        disk_off();
+    }
+}
+
 /* GameFlowMain ($44AE) from frame 0 with player 1 in: the high scores, the
    attract loop passed by, PlayGame's story picture (paged, fire held from
    the first text for 120 frames) and level 0's setup up to InGame, with
@@ -1439,6 +1476,7 @@ int main(void)
     test_hiscore_init(adf);
     test_attract(adf);
     test_level_pictures(adf);
+    test_extra_bonus(adf);
     test_game_flow(adf);
     if ((f = fopen("work/ref/demo1/chip_453.bin", "rb"))) {
         fclose(f);
