@@ -5,6 +5,7 @@
    repo root. Never shipped. */
 #include "m68k.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
