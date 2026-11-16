@@ -25,7 +25,7 @@ All commands run from the repo root.
 2. **Note the last vsync.** On quit, FS-UAE logs `amiga vsync counter = N`:
 
    ```sh
-   grep "amiga vsync counter" ~/Documents/FS-UAE/Cache/Logs/fs-uae.log.txt | tail -1
+   grep "amiga vsync counter" "$HOME/Documents/FS-UAE/Cache/Logs/fs-uae.log.txt" | tail -1
    ```
 
    Use that `N` below. Don't start FS-UAE again before this, because each run overwrites the log.

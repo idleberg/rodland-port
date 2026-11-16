@@ -7,6 +7,16 @@ out/
 work/
 build/
 mise.local.toml
+# Game bytes wherever they land: disks, FS-UAE's overlays and recordings, Kickstarts
+*.adf
+*.sdf
+*.rec
+*.rom
+
+# Machine-local
+.DS_Store
+.claude/
+*.log
 
 # Input log fixtures hold no game bytes; overrides a global *.log ignore
 !tests/fixtures/*.log

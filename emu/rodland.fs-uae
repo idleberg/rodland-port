@@ -1,6 +1,6 @@
 [fs-uae]
 amiga_model = A500
-kickstart_file = ~/Documents/FS-UAE/Kickstarts/amiga-os-130.rom
+kickstart_file = $BASE/Kickstarts/amiga-os-130.rom
 floppy_drive_0 = ../rom/Rodland (1991)(Sales Curve)[cr CSL].adf
 # Left Cmd+D (FS-UAE 3.2.35's modifier key) breaks into the UAE debugger on the terminal.
 # "f C0" stops at the bootblock's jump into the game;

@@ -12,7 +12,7 @@ Researched 2026-10-29 from the emulators' own source trees (downloaded as tarbal
 
 | Emulator | Source read | Installed here |
 |---|---|---|
-| FS-UAE | `FrodeSolheim/fs-uae`, branch `fs-uae-3.0` @ `4b03820` (no `v3.0.5` tag exists; the branch head is already 3.1-dev, so I also checked the strings in the installed binary), tag `v3.1.66`, branch `recording` (4.0-dev) | 3.2.35 (Homebrew), `/opt/homebrew/bin/fs-uae`. Researched against 3.0.5, the copy bundled with FS-UAE Launcher |
+| FS-UAE | `FrodeSolheim/fs-uae`, branch `fs-uae-3.0` @ `4b03820` (no `v3.0.5` tag exists; the branch head is already 3.1-dev, so I also checked the strings in the installed binary), tag `v3.1.66`, branch `recording` (4.0-dev) | 3.2.35, installed with Homebrew. Researched against 3.0.5, the copy bundled with FS-UAE Launcher |
 | WinUAE | `tonioni/WinUAE` master @ `3c9cbbc` (2026-10-28). Last release tag `6030` = 6.0.3, 2026-03-03 | not installed. Wine Stable, Wine Crossover and CrossOver are in `/Applications` |
 | vAmiga | `dirkwhoffmann/vAmiga` master @ `de4a0fb` (2026-10-27). Latest stable release v4.5 (2026-08-07), betas v5.0b1/b2 | not installed |
 
