@@ -133,11 +133,12 @@
 000082BE TaskEnemy code
 00009A82 TaskHurry code
 00009AC8 TaskLevelEnd code
-00009E9C TaskBonus1 code
+00009E9C TaskBonusBall code
 00009F94 TaskBonus6 code
 0000A0B6 TaskBonus4 code
 0000A20E TaskBonus5 code
-0000A31E TaskBonus3 code
+0000A31E TaskBonusSpread code
+0000A396 TaskBonusHalf code
 0000AED0 TaskHud code
 0000AF04 HudDrawLevel code
 0000AF82 HudDrawScores code
@@ -201,6 +202,7 @@
 0000BECE TileCopy code
 0000BF5E TileDraw code
 0000C006 TileBlit code
+0000C06E TaskScrollIn code
 0000C252 QueueClearBoth code
 0000C27E QueueClear code
 0000C292 SpriteDraw code
@@ -245,7 +247,7 @@
 0000E572 TaskSfxB code
 0000E648 TaskSfxC code
 0000E71E TaskSfx9 code
-0000E762 TaskSfx7 code
+0000E762 TaskSfxBounce code
 0000E7A0 TaskSfxD code
 0000E80C AudioInit code
 0000E84C ChannelStop code

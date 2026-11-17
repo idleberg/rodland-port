@@ -62,11 +62,11 @@ uint32_t ObjectSpawnPrio(int16_t prio, TaskFn entry)
 /* $53D2: a child at 0 where the spawner is, the spawner's watch too. */
 uint32_t ObjectSpawnChild(TaskFn entry) { return ObjectAlloc(0, entry); }
 
-int MapBit(uint16_t w, int16_t n, uint32_t pc)
+/* btst Dn,d2 with the row word in d2.w: past bit 15 it reads d2's upper
+   half, which the task that ran before left (Yield saves no registers). */
+int MapBit(uint16_t w, int16_t n)
 {
-    if ((n & 31) >= 16)
-        Untranslated("btst past a word", pc);
-    return w >> (n & 15) & 1;
+    return ((uint32_t)LeftD2Hi << 16 | w) >> (n & 31) & 1;
 }
 
 /* $8C3E */
@@ -80,7 +80,7 @@ int CellsNear(uint32_t a, uint32_t b, int16_t dx, int16_t dy)
         right = 0xFF;
     if (left < 0)
         left = 0;
-    return MapBit(w, (int16_t)(right >> 4), 0x8C6A) || MapBit(w, (int16_t)(left >> 4), 0x8C6E);
+    return MapBit(w, (int16_t)(right >> 4)) || MapBit(w, (int16_t)(left >> 4));
 }
 
 /* $5476: unlinks children and parent, then TaskExit. */
@@ -142,6 +142,7 @@ static void ObjectDraw(void)
         return;
     if (rd8(o + OBJ_FLAGS) & 1)
         f = FrameMirrorGet(f);
+    LeftD2Hi = 0; /* $5512: moveq #0,d2, the window's top */
     if (rd8(Vars + 0x351F)) /* meaning unknown */
         Untranslated("ObjectDraw short screen", 0x551E); /* its bottom $D0, not $E0 */
     if (rd8(o + OBJ_FLAGS) & 0x60)

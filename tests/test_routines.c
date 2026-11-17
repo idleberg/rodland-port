@@ -542,6 +542,25 @@ static void test_task_slide_in(void)
     assert(n == 70 && rd8(Vars + 0x3525) && rd32(TaskListVbl) == TaskListVbl);
 }
 
+/* TaskScrollIn ($C06E) in master1's level: 61 frames of the play area
+   scrolling down and the new screen's rows coming in at the top, then the
+   play area restored and SlideDone set; its TaskExit lands on the sentinel. */
+static void test_task_scroll_in(void)
+{
+    assert(diff_load(CHIP524, 0) == 0);
+    spawn(TaskScrollIn, 0xC06E, 1, 0x116, 0);
+    both8(Vars + 0x3525, 0);
+    m68k_write_memory_32(TaskListVbl + TASK_SP, TaskListVbl + 0x100);
+    m68k_write_memory_32(TaskListVbl + 0x100, ORIG_SENTINEL);
+    int n = 0;
+    for (; orig_reg(M68K_REG_PC) != ORIG_SENTINEL; n++) {
+        assert(n < 80);
+        queues_empty();
+        turn();
+    }
+    assert(n == 62 && rd8(Vars + 0x3525) && rd32(TaskListVbl) == TaskListVbl);
+}
+
 /* One EnemyThink ($8398) case on an object at o, each side; n's bits pick
    the rest of its state, and the timer too unless timer >= 0. */
 static void enemy_case(uint32_t o, uint8_t kind, int16_t x, int16_t y, uint16_t state, uint32_t n, int16_t px, int16_t py,
@@ -856,11 +875,11 @@ static void test_sprite_draw(void)
 /* PlaySfx ($DC38) from an object at $70000 in master1's level, on either
    side of the screen, then its VBL task a frame at a time until it ends:
    effects 0 (the rod, $DCD4), 1 (a smash, $DF08), 3 (a fall, $E2E6), 5 (the
-   last smash, $E46A), 6 (a bonus out, $E50C), 8 (a blast, $E7D6) and $A
-   (one taken, $E5CE). */
+   last smash, $E46A), 6 (a bonus out, $E50C), 7 (a bounce, $E762), 8 (a
+   blast, $E7D6) and $A (one taken, $E5CE). */
 static void test_sfx(void)
 {
-    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {8, 51}, {0xA, 25}}; /* the steps, then SfxEnd */
+    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {7, 9}, {8, 51}, {0xA, 25}}; /* the steps, then SfxEnd */
     for (size_t e = 0; e < sizeof fx / sizeof *fx; e++)
     for (uint16_t x = 0x40; x <= 0xC0; x += 0x80) {
         assert(diff_load(CHIP524, 0) == 0);
@@ -976,6 +995,46 @@ static void test_bonus_extra(void)
             assert(diff_compare(stderr) == 0);
         }
         assert(n > 300 && n < 400 && rd8(Player1 + P_EXTRA) != 0x0F == taken);
+    }
+}
+
+/* The bonuses of enemy paths 1 ($9E9C, a ball bouncing along the floor away
+   from the player, sound 7 a bounce) and 3 ($A31E, two halves shooting
+   out either way, faster each frame), from BonusTask, with sounds: each
+   rises and settles, then player 1 takes it at frame 300, or the shot
+   epoch moves on, and all of it (sounds too) runs to its end. */
+static void test_bonus_paths(void)
+{
+    static const uint32_t paths[] = {0x9E9C, 0xA31E};
+    for (size_t i = 0; i < sizeof paths / sizeof *paths; i++)
+    for (int taken = 0; taken < 2; taken++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        uint32_t b = spawn_obj_both(BonusTask(paths[i]), paths[i]);
+        both8(DemoMode, 0);
+        both8(Beams, 0), both8(Beams + 0x1A, 0);
+        both16(Player1 + P_X, 0x10), both16(Player1 + P_Y, 0x10);
+        both32(b + OBJ_WATCH, ObjectEpoch), both16(b + OBJ_WATCHED, rd16(ObjectEpoch));
+        both16(b + OBJ_X, 0x48), both16(b + OBJ_Y, 0x50), both8(b + OBJ_FLAGS, 0);
+        both32(b + OBJ_ANIM, 0), both32(b + OBJ_ANIM_START, 0);
+        both32(b + OBJ_PARENT, 0), both32(b + OBJ_CHILDREN, 0);
+        int n = 0, bounces = 0;
+        for (; n < 700 && rd32(TaskListVbl) != TaskListVbl; n++) {
+            if (n == 300 && taken)
+                both16(Player1 + P_X, (uint16_t)(rd16(b + OBJ_X) - 4)), both16(Player1 + P_Y, rd16(b + OBJ_Y));
+            if (n == 300 && !taken)
+                both16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+            uint32_t dy = rd32(b + OBJ_DY);
+            both32(TickCount, rd32(TickCount) + 1);
+            orig_call(0x5112);
+            RunTaskListVbl();
+            assert(!CoreStopReason());
+            assert(diff_compare(stderr) == 0);
+            bounces += n > 301 && dy != 0xFFF80000u && rd32(b + OBJ_DY) == 0xFFF80000u + 0x6000;
+        }
+        assert(n > 300 && n < 700);
+        assert(paths[i] == 0x9E9C && taken ? bounces > 0 : 1); /* the floor bounce, sound 7 */
+        assert(!rd8(Beams) && !rd8(Beams + 0x1A)); /* let go */
+        assert(taken ? n > 340 : n < 340);
     }
 }
 
@@ -1462,6 +1521,7 @@ int main(void)
     test_hiscore_new();
     test_task_loading();
     test_task_slide_in();
+    test_task_scroll_in();
     test_bank_free();
     test_enemy_go_along();
     test_enemy_think();
@@ -1475,6 +1535,7 @@ int main(void)
     test_task_hurry();
     test_enemy_look();
     test_bonus_extra();
+    test_bonus_paths();
     test_print_number();
     test_scroll_down_from();
 

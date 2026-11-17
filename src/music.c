@@ -581,6 +581,21 @@ static void TaskSfxBonusTaken(void)
     SfxEnd();
 }
 
+/* $E762: effect 7, a bounce: the rod's sample, 8 frames, its volume and
+   period falling. */
+static void TaskSfxBounce(void)
+{
+    SfxCheck();
+    SfxStart(0xDD08, 0x80);
+    SfxDma();
+    for (uint16_t n = 8; n; n--) {
+        SfxReg(8, (uint16_t)(n << 3));
+        SfxReg(6, (uint16_t)(n * 2 + 0xF0));
+        SfxWaitFrame();
+    }
+    SfxEnd();
+}
+
 /* $E7D6: effect 8, a blast: one sample at $2360C, 50 frames. */
 static void TaskSfxBlast(void)
 {
@@ -600,11 +615,12 @@ void PlaySfx(uint16_t n)
 {
     if (rd8(DemoMode))
         return;
+    LeftD2Hi = 0; /* $DC42: moveq #2,d2, the side */
     uint16_t side = rd16(CurrentTask + OBJ_X) < 0x7F ? 2 : 3;
     if (n >= 0xE)
         return;
     static const TaskFn fx[0xE] = {[0] = TaskSfxRod, [1] = TaskSfxSmash, [2] = TaskSfxFlower, [3] = TaskSfxFall,
-                                   [4] = TaskSfxLadder, [5] = TaskSfxLastSmash, [6] = TaskSfxBonusOut, [8] = TaskSfxBlast,
+                                   [4] = TaskSfxLadder, [5] = TaskSfxLastSmash, [6] = TaskSfxBonusOut, [7] = TaskSfxBounce, [8] = TaskSfxBlast,
                                    [0xA] = TaskSfxBonusTaken};
     TaskFn entry = fx[n];
     if (!entry)

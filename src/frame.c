@@ -250,6 +250,11 @@ static int MainLoop(void)
                 HudHold = 1;
             busy_lap &= !busy;
         }
+        /* the least TaskHud got to, and the HUD matches there: held while the
+           rest of the list settles, so it doesn't lap into a value that
+           changed later in the frame (master6's $2A12) */
+        if (at && HudSite == at && !past && HudPastHook && HudLapHook && HudPastHook(Frame) && !HudLapHook(Frame))
+            HudHold = 1;
         int same = MainPasses > 1 && YieldSites == prev;
         int repeat = MainPasses > 1 ? same && (at || HudSite == hud) : at && first;
         prev = YieldSites;

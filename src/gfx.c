@@ -43,6 +43,7 @@ void BlitStart(uint32_t con, uint32_t masks, uint32_t c, uint32_t b, uint32_t a,
    whatever the original's d4 held; the port writes 0. */
 static void BlitQueueRun(uint32_t src, uint32_t dst)
 {
+    LeftD2Hi = 0xFFFF; /* $C3D6: moveq #-1,d2 */
     uint32_t from = rd32(src), to = rd32(dst), q = dst + QUEUE;
     uint16_t size;
     while ((size = rd16(q)) != 0) {
@@ -148,6 +149,12 @@ void CopperClear(uint32_t at) { CopperRuns(at, 1); }
    cookie-cut into its bitplanes. The original takes the window in d2..d5;
    ObjectDraw, its one caller so far, passes the play area. */
 uint32_t LeftA3, LeftA4;
+/* d2's upper half as the original leaves it, for the btsts that read past
+   a word (MapBit). ponytail: set only at the writers the oracle saw last
+   before $8C6A in master6 (SpriteDraw, ObjectDraw, BlitQueueRun, TileBlit,
+   FlowersAnimate, PlaySfx, PlayerTerrain); another writer reached first in
+   a later run shows up as a parity difference, so add it then. */
+uint16_t LeftD2Hi;
 
 void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list)
 {
@@ -175,6 +182,7 @@ void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list)
     rows = (int16_t)(rows - cutt);
     if (rows <= 0)
         return;
+    LeftD2Hi = 0xFFFF; /* $C316: moveq #-1,d2 */
     uint16_t off = (uint16_t)(((x >> 3) & ~1) + (int16_t)(y * 0x22));
     uint32_t dst = sext16(off) + sext16(skipl);
     uint16_t row = (uint16_t)(rd16(f + 0x10) * 2);
@@ -317,11 +325,36 @@ void TaskSlideIn(void)
     TaskExit();
 }
 
-/* $C04A: TaskSlideIn, waited for. */
-void LevelSlideIn(void)
+/* $C094: count steps of n rows, a frame each, src moving up n rows a step
+   (bra to its dbra: count, not count+1). */
+static uint32_t ScrollRun(uint16_t n, uint16_t count, uint32_t src)
+{
+    for (; count; count--) {
+        src -= n * 34u;
+        ScrollDownFrom(n, src);
+        WaitFrame();
+    }
+    return src;
+}
+
+/* $C06E: the new level scrolls in from the top, its rows from the bottom
+   of plane 0 up, 4 rows a frame, then 2, then 1 (224 in all), and the play
+   area is restored from it. */
+void TaskScrollIn(void)
+{
+    uint32_t src = ScrollRun(4, 0x35, rd32(Screen) + 0x1DC0);
+    src = ScrollRun(2, 4, src);
+    ScrollRun(1, 4, src);
+    PlayAreaRestore();
+    wr8(SlideDone, 0xFF);
+    TaskExit();
+}
+
+/* $C04A (TaskSlideIn), $C050 (TaskScrollIn): task, waited for. */
+void LevelSlideIn(TaskFn task)
 {
     wr8(SlideDone, 0);
-    SpawnTaskVbl(0, 0x116, TaskSlideIn);
+    SpawnTaskVbl(0, 0x116, task);
     do
         WaitFrame();
     while (!rd8(SlideDone));

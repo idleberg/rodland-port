@@ -521,6 +521,7 @@ static void PictureShow(void)
             break;
         ScreenClear();
         PaletteSet(rd32(rd32(entry + 0xC) + sext16((uint16_t)(page << 2))));
+        SyncPoint(0xD516);
         CopperWrite(0xDBBC);
         int image = images & 1;
         images >>= 1;
@@ -660,9 +661,7 @@ void LevelPlay(void)
         FadeIn();
     } else { /* $490A: from the level before, slid in */
         PaletteSet(rd32(MapPalette));
-        if (rd16(LevelIndex) >= 2)
-            Untranslated("LevelPlay scrolled in", 0xC050);
-        LevelSlideIn();
+        LevelSlideIn(rd16(LevelIndex) >= 2 ? TaskScrollIn : TaskSlideIn);
     }
     wr16(Vars + 0x1882, 0); /* meaning unknown */
     wr8(InGame, 0xFF);

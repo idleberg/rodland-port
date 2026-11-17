@@ -115,6 +115,106 @@ static void TaskBonusBeam(void)
     ObjectExit();
 }
 
+/* $9E9C: path 1's bonus. Taken, a ball thrown up away from the player, a
+   pixel a frame, falling faster each frame to at most 8; falling at 7 or
+   more onto a floor, it bounces with sound 7. Its place in its Beams entry;
+   it ends like a beam, with sound 8. */
+static void TaskBonusBall(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_FRAME, 0x1303);
+    BonusOut();
+    if (ObjectExpired())
+        ObjectExit();
+    ObjectAnim(0x9F8C, 5);
+    wr32(me + OBJ_DX, 0xFFFF0000u);
+    if (ObjX() > (int16_t)rd16((LeftA4 = rd32(me + OBJ_RECORD)) + P_X))
+        wr32(me + OBJ_DX, 0x10000);
+    wr32(me + OBJ_DY, 0xFFF80000u);
+    PlaySfx(7);
+    uint32_t b = rd32(me + B_SLOT);
+    wr16(b + BEAM_AT, (uint16_t)(rd16(b + BEAM_AT) - 1));
+    for (;;) {
+        if ((int16_t)rd16(me + OBJ_DY) > 6 && FloorBit((int16_t)(ObjY() + 0xA), (int16_t)(ObjX() >> 4), 0x9F04)) {
+            wr32(me + OBJ_DY, 0xFFF80000u);
+            PlaySfx(7);
+        }
+        int32_t dy = (int32_t)rd32(me + OBJ_DY) + 0x6000;
+        if (dy >= 0x80000)
+            dy = 0x80000;
+        wr32(me + OBJ_DY, (uint32_t)dy);
+        wr32(me + OBJ_Y, rd32(me + OBJ_Y) + (uint32_t)dy);
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + OBJ_DX));
+        b = rd32(me + B_SLOT);
+        if (!rd32(b + BEAM_AT) || ObjX() <= 0xC || ObjX() > 0xF4) {
+            PlaySfx(8);
+            ObjectAnim(0x9F8F, 5);
+            ObjectStepUntil();
+            break;
+        }
+        wr16(b + BEAM_AT, (uint16_t)ObjX());
+        wr16(b + BEAM_AT + 2, (uint16_t)ObjY());
+        if (ObjectStep())
+            break;
+    }
+    wr8(rd32(me + B_SLOT), 0);
+    ObjectExit();
+}
+
+/* $A396: a half of path 3's bonus, at dx (16.16), 1/16 faster each frame,
+   its place in the Beams word pair at B_SLOT, cleared when it leaves the
+   screen. */
+static void TaskBonusHalf(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(me + OBJ_FRAME, 0x13);
+    ObjectAnim(0xA3DC, 5);
+    do {
+        int32_t dx = (int32_t)rd32(me + OBJ_DX);
+        dx += dx >> 4;
+        wr32(me + OBJ_DX, (uint32_t)dx);
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + (uint32_t)dx);
+        if (rd16(me + OBJ_X) >= 0x100)
+            break;
+        wr16(rd32(me + B_SLOT), (uint16_t)ObjX());
+        wr16(rd32(me + B_SLOT) + 2, (uint16_t)ObjY());
+    } while (!ObjectStep());
+    wr32(rd32(me + B_SLOT), 0);
+    ObjectExit();
+}
+
+/* $A374: a half at dx, mirrored by flags, its place the pair at at. */
+static void BonusHalf(int32_t dx, uint8_t flags, uint32_t at)
+{
+    uint32_t h = ObjectSpawnChild(TaskBonusHalf);
+    wr32(h + OBJ_DX, (uint32_t)dx);
+    wr8(h + OBJ_FLAGS, flags);
+    wr32(h + B_SLOT, at);
+    wr16(at, (uint16_t)(rd16(at) - 1));
+}
+
+/* $A31E: path 3's bonus. Taken, sound 8 and two halves $30 by $18 shooting
+   out either way; it waits until both have left the screen. */
+static void TaskBonusSpread(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_FRAME, 0x1312);
+    BonusOut();
+    if (ObjectExpired())
+        ObjectExit();
+    PlaySfx(8);
+    uint32_t b = rd32(me + B_SLOT);
+    wr16(b + BEAM_W, 0x30);
+    wr16(b + BEAM_H, 0x18);
+    BonusHalf(0x4000, 1, b + BEAM_AT);
+    BonusHalf(-0x4000, 0, b + BEAM_AT + 4);
+    do
+        Yield();
+    while (rd32(rd32(me + B_SLOT) + BEAM_AT) | rd32(rd32(me + B_SLOT) + BEAM_AT + 4));
+    wr8(rd32(me + B_SLOT), 0);
+    ObjectExit();
+}
+
 /* $9DDC: its place into its Beams entry, and a frame. */
 static void BlastStep(void)
 {
@@ -266,6 +366,8 @@ TaskFn BonusTask(uint32_t addr)
     switch (addr) {
     case 0x9DF0: return TaskBonusBeam;
     case 0x9D72: return TaskBonusBlast;
+    case 0x9E9C: return TaskBonusBall;
+    case 0xA31E: return TaskBonusSpread;
     case 0xA4AC: return TaskBonusExtra;
     }
     Untranslated("bonus", addr);

@@ -247,7 +247,7 @@ long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t
     return (long)(ld->frame - frame + ld->vbls + ld->busy);
 }
 
-/* The set that closes the CPU-time drift in master1..5 and demo1 (ADR 0009,
+/* The set that closes the CPU-time drift in master1..6 and demo1 (ADR 0009,
    re/notes.md). FS-UAE has 20 breakpoint slots; capture uses four, and
    one more while DiskIo runs. */
 const uint32_t SyncPoints[] = {
@@ -264,6 +264,7 @@ const uint32_t SyncPoints[] = {
     0xCFD0, /* ExtraBonus: lea ExtraBadge, after the first image sum, before the badge */
     0xCFF2, /* ExtraBonus: moveq #$32,d0, after the second image sum, before the wait */
     0xD06E, /* ExtraBonus: moveq #$10,d0, after its last PaletteRefresh, before BankUnref */
+    0xD516, /* PictureShow: bsr CopperWrite, after a page's PaletteSet, before its image and text */
 };
 const int NSyncPoints = (int)(sizeof SyncPoints / sizeof *SyncPoints);
 

@@ -206,7 +206,7 @@ void PlayerLadderBuild(uint8_t in)
     uint32_t p = Record();
     if (rd8(p + P_BUSY) || ObjY() & 0xF)
         return;
-    if (!MapBit(MapRow(FloorMap, (int16_t)((int16_t)(ObjY() + 0x10) >> 4)), (int16_t)(ObjX() >> 4), 0xAC44))
+    if (!MapBit(MapRow(FloorMap, (int16_t)((int16_t)(ObjY() + 0x10) >> 4)), (int16_t)(ObjX() >> 4)))
         return;
     int16_t x = (int16_t)(ObjX() & 0xFFF0), y = (int16_t)((ObjY() + 8) & 0xFFF0);
     if (in & DOWN) { /* $AC8A */
@@ -517,6 +517,7 @@ uint8_t PlayerTerrain(uint8_t in)
 {
     if (rd8(CurrentTask + OBJ_ON_LIFT))
         return PlayerTerrainLift(in);
+    LeftD2Hi = 0; /* $ACD0: moveq #$A,d2 */
     in &= (uint8_t)~FALL;
     int16_t col = (int16_t)(ObjX() >> 4);
     int16_t r = (int16_t)((int16_t)(ObjY() + 0xF) >> 4);

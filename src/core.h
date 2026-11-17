@@ -89,8 +89,9 @@ void ScreenFill(void);                         /* $BBCA */
 void GameOverScreen(void);                     /* $4D00 */
 void GameOver(void);                           /* $C93A */
 void ScrollDownFrom(uint16_t n, uint32_t src); /* $C0B4 */
-void LevelSlideIn(void);                        /* $C04A */
+void LevelSlideIn(TaskFn task);                 /* $C04A, $C050 */
 void TaskSlideIn(void);                         /* $C116 */
+void TaskScrollIn(void);                        /* $C06E */
 void PlayAreaRestore(void);                    /* $C212 */
 void PaletteSet(uint32_t pal);
 void CopperInit(void);                         /* $BB26 */
@@ -112,6 +113,7 @@ void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list);
    ponytail: only SpriteDraw's are kept; another routine that sets a3 or a4
    between the draw and the yield isn't followed. */
 extern uint32_t LeftA3, LeftA4;
+extern uint16_t LeftD2Hi;
 void PictureBlit(uint16_t off, uint16_t width, uint16_t height, uint16_t stride, uint32_t src, void (*then)(void));
 void TextToLists(void);
 void TextToScreen(void);
@@ -183,7 +185,7 @@ void ObjectAnimStop(void);                        /* $5606 */
 void ObjectExit(void);                            /* $5476 */
 /* btst Dn at pc on a word just loaded: bits 16..31 would be the
    register's leftovers, which no map column reaches; those stop. */
-int MapBit(uint16_t w, int16_t n, uint32_t pc);
+int MapBit(uint16_t w, int16_t n);
 /* $8C3E: bitmap a's row ORed with b's has a cell 6 pixels either side of
    the object's (x + dx, y + dy). $8C26 is LadderMap twice, $8C2E FloorMap
    twice, $8C36 FloorMap with LadderMap. */

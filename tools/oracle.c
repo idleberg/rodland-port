@@ -457,6 +457,9 @@ int main(int argc, char **argv)
                     Hold = 1;
                 busy_lap &= !busy;
             }
+            /* frame.c's: held at the least it got to while the HUD matches there */
+            if (at && HudSite == at && !past && trace_hud_past(&RefTrace, Frame) && !trace_hud_differs(&RefTrace, Frame, Mem))
+                Hold = 1;
             int same = p > 1 && Sites == prev;
             int repeat = p > 1 ? same && (at || HudSite == hud) : at && first;
             prev = Sites;

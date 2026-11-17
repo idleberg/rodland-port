@@ -137,6 +137,7 @@ void MapDraw(void)
 /* $C006: tile gfx through mask over the map tile bg, into the screen. */
 static void TileBlit(uint32_t to, uint32_t bg, uint32_t gfx, uint32_t mask)
 {
+    LeftD2Hi = 0xFFFF; /* $C00E: moveq #-1,d2 */
     for (int plane = 0; plane < 4; plane++, bg += 0x20, gfx += 0x20, to += 0x1DC0)
         BlitStart(0x0FCA0000u, 0xFFFFFFFFu, bg, gfx, mask, to, 0, 0, 0, 0x20, 0x401);
 }
@@ -175,8 +176,10 @@ void FlowersAnimate(void)
 {
     uint16_t t = rd16(TickCount + 2), i = t & 0xF;
     int16_t f = (int16_t)((((t >> 4) + i) & 3) - 1);
-    if (f < 0)
+    if (f < 0) {
         f = 1;
+        LeftD2Hi = 0; /* $BF38: moveq #1,d2 */
+    }
     uint32_t cell = FlowerCells + i * 4u;
     uint16_t col = rd16(cell), row = rd16(cell + 2);
     if (rd16(FlowerMap + row * 2u) >> (col & 15) & 1)
