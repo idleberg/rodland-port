@@ -248,7 +248,7 @@
 0000E648 TaskSfxC code
 0000E71E TaskSfx9 code
 0000E762 TaskSfxBounce code
-0000E7A0 TaskSfxD code
+0000E7A0 TaskSfxLiftShot code
 0000E80C AudioInit code
 0000E84C ChannelStop code
 0000E866 ChannelAlloc code

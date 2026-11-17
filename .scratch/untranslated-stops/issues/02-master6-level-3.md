@@ -1,6 +1,6 @@
 # 02: Parity covers level 3 (`master6`)
 
-Status: ready-for-agent
+Status: done
 
 Spec: [Close the untranslated stops](../spec.md).
 
@@ -22,8 +22,8 @@ Spec: [Close the untranslated stops](../spec.md).
 - [x] `parity_master6` passes the whole run, with both known stops translated.
 - [x] `TaskBonus1` (`$9E9C`, with sound effect 7) and `TaskBonus3` (`$A31E`) are translated.
 - [x] Both 2026-11-16 stop logs replay through `parity --session` with no stop.
-- [ ] `session1` reaches level 4, and its replay ctest passes.
-- [ ] `mise run test` passes, every parity ctest included.
+- [x] `session1` reaches level 4, and its replay ctest passes.
+- [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
 
@@ -55,3 +55,4 @@ Spec: [Close the untranslated stops](../spec.md).
 - `$2A12`: HUD timing, and the oracle drifted the same way. After a split (`$2A11`, `$AF88`), the step's `HudPastHook` site (`$AEE6`) was reached on the first pass with the HUD matching, but `TaskHud` ran on while the list settled, and a lap later it redrew a score that changed in `$2A12`. Now it's held there (`HudHold`) while the HUD matches. ADR 0012 amended, oracle the same.
 - `parity_master6` passes all 10879 frames (5794 settled compared). Both stop logs replay through `parity --session` with no stop. `mise run test`: 22/22 pass.
 - Still to do: the user plays live through level 3, and `session1` is cut a little after level 4 starts.
+- 2026-11-17: The user played live from boot. It stopped on level 4 at `$1B699` (`stop-20261117-081001.log`): `sound effect at $E7A0`, effect `$D`, the rod hitting a lift. Translated as `TaskSfxLiftShot` (the blast's sample at `$2360C`, `$EAC` words, volume `$40`, period `$7D`, 12 frames), checked in `test_sfx`. Parity hasn't seen it yet; master7 (ticket 03) reaches it. The log then replays to its end. `LevelIndex` turns 4 at `$1B168`, and `tests/fixtures/session1.log` is that log cut at `$1B3C0`, about 12 s into level 4: `session: 1B3C0 frames, replayed twice the same, ends on level 4` (41 s). `mise run test`: 22/22 pass.

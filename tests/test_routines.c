@@ -876,10 +876,10 @@ static void test_sprite_draw(void)
    side of the screen, then its VBL task a frame at a time until it ends:
    effects 0 (the rod, $DCD4), 1 (a smash, $DF08), 3 (a fall, $E2E6), 5 (the
    last smash, $E46A), 6 (a bonus out, $E50C), 7 (a bounce, $E762), 8 (a
-   blast, $E7D6) and $A (one taken, $E5CE). */
+   blast, $E7D6), $A (one taken, $E5CE) and $D (a lift shot, $E7A0). */
 static void test_sfx(void)
 {
-    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {7, 9}, {8, 51}, {0xA, 25}}; /* the steps, then SfxEnd */
+    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {7, 9}, {8, 51}, {0xA, 25}, {0xD, 13}}; /* the steps, then SfxEnd */
     for (size_t e = 0; e < sizeof fx / sizeof *fx; e++)
     for (uint16_t x = 0x40; x <= 0xC0; x += 0x80) {
         assert(diff_load(CHIP524, 0) == 0);

@@ -23,3 +23,7 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - [ ] `$A0B6`'s bonus, sound effects `$B` and `$D` and the lift shot are translated.
 - [ ] `session1` reaches level 7, and its replay ctest passes.
 - [ ] `mise run test` passes, every parity ctest included.
+
+## Comments
+
+- 2026-11-17 (from ticket 02's live play): sound effect `$D` (`$E7A0`, the lift shot) is already translated as `TaskSfxLiftShot` and checked in `test_sfx`. Its RAM effects still need master7's parity. The live log ends at that stop, so what comes after it on level 4 is still unseen.

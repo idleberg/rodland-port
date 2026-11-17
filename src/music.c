@@ -596,6 +596,19 @@ static void TaskSfxBounce(void)
     SfxEnd();
 }
 
+/* $E7A0: effect $D, a lift shot: the blast's sample, period $7D, 12 frames. */
+static void TaskSfxLiftShot(void)
+{
+    SfxCheck();
+    SfxStart(0x2360C, 0xEAC);
+    SfxDma();
+    SfxReg(8, 0x40);
+    SfxReg(6, 0x7D);
+    for (uint16_t n = 0xC; n; n--)
+        SfxWaitFrame();
+    SfxEnd();
+}
+
 /* $E7D6: effect 8, a blast: one sample at $2360C, 50 frames. */
 static void TaskSfxBlast(void)
 {
@@ -621,7 +634,7 @@ void PlaySfx(uint16_t n)
         return;
     static const TaskFn fx[0xE] = {[0] = TaskSfxRod, [1] = TaskSfxSmash, [2] = TaskSfxFlower, [3] = TaskSfxFall,
                                    [4] = TaskSfxLadder, [5] = TaskSfxLastSmash, [6] = TaskSfxBonusOut, [7] = TaskSfxBounce, [8] = TaskSfxBlast,
-                                   [0xA] = TaskSfxBonusTaken};
+                                   [0xA] = TaskSfxBonusTaken, [0xD] = TaskSfxLiftShot};
     TaskFn entry = fx[n];
     if (!entry)
         Untranslated("sound effect", rd32(0xDC00u + n * 4u));
