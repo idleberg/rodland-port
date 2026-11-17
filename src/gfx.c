@@ -354,6 +354,7 @@ void TaskScrollIn(void)
 void LevelSlideIn(TaskFn task)
 {
     wr8(SlideDone, 0);
+    SlideInWait(); /* the reference's PaletteSet can run into the next frame */
     SpawnTaskVbl(0, 0x116, task);
     do
         WaitFrame();

@@ -652,6 +652,7 @@ void LevelPlay(void)
     LevelSetup();
     wr16(HurryOn, 0); /* and HurryPaused */
     wr32(Vars + 0x189E, 0);
+    SyncPoint(0x48E0); /* $48E0 is after the spawn: the reference can take a VBL in its allocation (master7's $4718) */
     SpawnTaskVbl(0, 0x116, TaskLevelEnd);
     SpawnTaskVbl(0, 0x116, TaskHurry);
     if (rd8(ScreenCleared)) {

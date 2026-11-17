@@ -276,6 +276,13 @@ static void sync(uint32_t pc)
 {
     if (pc == SYNC_BACKGROUND) /* held in pass() instead */
         return;
+    if (pc == 0xC05E) /* gfx.c's SlideInWait */
+        while (trace_slide_in_late(&RefTrace, Frame))
+            vbl();
+    if (pc == 0x48E0) /* waited for at the bsr before it, as flow.c does */
+        return;
+    if (pc == 0x48DC)
+        pc = 0x48E0;
     for (int i = 0; i < NSyncPoints; i++)
         if (SyncPoints[i] == pc) {
             long vbls = input_sync_vbls(&Src, Frame - 1, pc);
@@ -434,9 +441,10 @@ int main(int argc, char **argv)
         vbl();
         /* frame.c's MainLoop, step for step */
         int need = settled && known && splits < 2 ? 7 - splits : 0, moved = 0, first = (settled && !known) || splits >= 2, p;
-        int lap = (need || splits >= 2) && HudSite != trace_hud_site(&RefTrace, Frame); /* frame.c's HudLapHook */
+        int lap = need || splits >= 2, stay = lap && HudSite == trace_hud_site(&RefTrace, Frame); /* frame.c's */
         if (lap)
-            need = 1;
+            need = !stay;
+        Hold = stay;
         int busy_lap = 1, round = 0; /* frame.c's: a round more when busy and the HUD differs */
         uint32_t frame = Frame, at = 0;
         uint64_t prev = 0;
@@ -447,7 +455,7 @@ int main(int argc, char **argv)
             pass();
             moved += HudSite != hud;
             if (Frame != frame)
-                need = 0;
+                need = 0, stay = 0;
             at = trace_hud_site(&RefTrace, Frame);
             if (at && HudSite == at && moved >= round && !hud_split(at) && !trace_hud_past(&RefTrace, Frame)) {
                 int busy = !settled || Frame != frame;
@@ -473,8 +481,10 @@ int main(int argc, char **argv)
                     past = 6;
                     continue;
                 }
-                if (!(lap && need && trace_hud_differs(&RefTrace, Frame, Mem)))
+                if (!(lap && (need || stay) && trace_hud_differs(&RefTrace, Frame, Mem)))
                     break;
+                if (stay)
+                    Hold = 0, stay = 0;
                 lap = 0, need = moved + 7;
             }
         }

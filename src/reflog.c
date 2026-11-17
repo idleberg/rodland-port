@@ -255,6 +255,7 @@ const uint32_t SyncPoints[] = {
     0xBA5A, /* PictureBlit: bra BlitQueueAdd, after the plane blits and then() */
     0x4E18, /* LoadingScreen: spawning TaskLoading, after "Loading" is printed */
     0x48BA, /* LevelSetup: bsr LevelCellPairs, after MapDraw and the ladders, before the spawns */
+    0x48E0, /* after LevelSetup: the first SpawnTaskVbl back, TaskLevelEnd linked; a VBL in its allocation counts */
     0xBC68, /* FadeIn: bsr WaitFrame, after each step's PaletteRefresh */
     0x44EA, /* Attract: clr.w SongRequest, after HiScoreInit or the last demo */
     0xCA74, /* the high-score table: sf $34D0(a6), after its glyphs, before the reveal task */
@@ -422,6 +423,14 @@ uint32_t hud_site_parked(const uint8_t *ram, uint32_t len, uint32_t head)
 }
 
 int hud_split(uint32_t site) { return site == 0xAF88 || site == 0xAFFE || site == 0xB076; }
+
+int trace_slide_in_late(const Trace *t, uint32_t frame)
+{
+    if (frame >= t->nframes || t->settled[frame])
+        return 0;
+    uint32_t pc = t->pc[frame];
+    return (pc >= 0xBA94 && pc < 0xBCAE) || (pc >= 0xC04A && pc <= 0xC05E);
+}
 
 int trace_hud_past(const Trace *t, uint32_t frame)
 {

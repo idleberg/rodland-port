@@ -261,6 +261,7 @@ static int EnemyHits(int touch)
     return EnemyHitBeam() || EnemyHitHeld() || (touch && EnemyTouch()) || EnemyHitSwung();
 }
 
+
 /* $8C04 */
 static void EnemyLifts(void) { ObjectOnLift(); }
 
@@ -523,13 +524,30 @@ static void EnemyTurn(void)
     wr8(cell, rd8(CurrentTask + E_DIR));
 }
 
+/* $848A: on a lift with its target not above it, it rides: kind $F walks on
+   the spot, the rest stand (frame 3); 1 in 128 it faces the other way. */
+static void EnemyRide(void)
+{
+    if (Kind() != 0xF) {
+        ObjectAnimStop();
+        wr8(CurrentTask + OBJ_FRAME + 1, 3);
+    } else if (rd32(CurrentTask + OBJ_ANIM_START) != 0x84C3) {
+        ObjectAnim(0x84C3, 2);
+    }
+    if (!(RandomNext() & 0x7F))
+        wr8(CurrentTask + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS) ^ 1);
+}
+
 /* $83EE: state 0, along the floor at E_SPEED. */
 static void EnemyWalk(void)
 {
     EnemyLook();
     if (EnemyHits(1))
         return;
-    EnemyLifts();
+    if (ObjectOnLift() && (int16_t)(EnemyTargetY() - 0x10) <= ObjY()) { /* $840A */
+        EnemyRide();
+        return;
+    }
     if (EnemyFall()) { /* $8464: the falling frame; kind 8 flaps ($8478) */
         if (Kind() != 8) {
             ObjectAnimStop();

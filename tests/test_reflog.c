@@ -408,6 +408,16 @@ static void test_hud_site(void)
     assert(!trace_hud_past(&t2, 0) && !trace_hud_past(&t2, 6) && !trace_hud_past(&t2, 7) && !trace_hud_past(&t2, 8));
     assert(!trace_hud_past(&t, 0) && !trace_hud_past(&t, 6));
 
+    /* the VBL caught the main list short of the slide-in's spawn: in
+       PaletteSet, its ColorScale helpers or $C04A..$C05E; not past them,
+       elsewhere or settled */
+    static uint32_t pcs3[] = {0xBC9C, 0xBA94, 0xC05E, 0xBCAE, 0xC062, 0x5216, 0xBC9C};
+    static uint8_t settled3[] = {0, 0, 0, 0, 0, 0, 1};
+    Trace t3 = {.pc = pcs3, .settled = settled3, .nframes = 7};
+    assert(trace_slide_in_late(&t3, 0) && trace_slide_in_late(&t3, 1) && trace_slide_in_late(&t3, 2));
+    for (uint32_t f = 3; f <= 7; f++)
+        assert(!trace_slide_in_late(&t3, f));
+
     /* a main list head at $100 -> $200 -> $300 -> back to the head; the
        block at $300 is TaskHud, its stale sp at $3F0 holding $AEE2 */
     static uint8_t m[0x400];

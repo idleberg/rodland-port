@@ -188,6 +188,11 @@ int trace_hud_past(const Trace *t, uint32_t frame);
 /* Nonzero for a split site: TaskHud stops there only when it's the step's
    target (HudSplit), and the step after it is busy time. */
 int hud_split(uint32_t site);
+/* Nonzero when the VBL at frame caught the main list short of the
+   slide-in's spawn ($C05E): in PaletteSet and its ColorScale helpers
+   ($BA94..$BCAD) or $C04A..$C05E. The spawn then waits a frame (master7's
+   $4C9F; no breakpoint slot left for a sync point). */
+int trace_slide_in_late(const Trace *t, uint32_t frame);
 /* The HUD's text bitmap (TextGlyph, $C4CA): 4 column blocks $700 apart,
    each 2 planes of $380. Inside tier 1. */
 #define HUD_BITMAP 0x20D50u

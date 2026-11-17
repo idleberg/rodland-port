@@ -639,6 +639,19 @@ static void test_enemy_think(void)
                 both16(EnemiesLeft, m & 2 ? 1 : 5);
                 enemy_case(o, charging[k], x, 0x60, 8, m & 3, (int16_t)(x - 0x70), 0x60, timers[t]);
             }
+
+    /* state 0 on a lift ($840A): player 1 not above it, so it rides
+       ($848A), kind $F walking on the spot; seeds either side of the 1 in
+       128 that turns it round; player 1 above, so it walks on */
+    both8(Lifts + 6, 0);
+    static const uint32_t seeds[] = {0x10F2B4E5, 0x5A728879, 0x00000040, 0x80000000};
+    for (size_t k = 0; k < sizeof kinds; k++)
+        for (size_t s = 0; s < sizeof seeds / sizeof *seeds; s++)
+            for (int16_t py = 0x20; py <= 0x80; py += 0x30) {
+                both8(Lifts, 0xFF), both16(Lifts + 2, 0x4C), both16(Lifts + 4, 0x60 + 0x1A);
+                both32(RandomSeed, seeds[s]);
+                enemy_case(o, kinds[k], 0x48, 0x60, 0, (uint32_t)s, 0xA0, py, -1);
+            }
 }
 
 /* PlayerTerrain ($ACB0) on an object at $70000 in master1's level: each
@@ -810,10 +823,12 @@ static void disk_off(void)
 /* PlayerLadderBuild ($AC20) for player 1's object at $70000 on a floor in
    master1's level, with up and with down, then the ladder piece's VBL task
    ($A6F4, $A6EE) for 16 frames: drawn into LadderMap, its sound, its
-   animation. Down from low on the screen builds nothing. */
+   animation. Down from low on the screen builds nothing, and a piece
+   whose cell below is a ladder already goes at once ($A794). */
 static void test_player_ladder_build(void)
 {
-    static const struct { uint8_t in; int16_t y; int spawns; } cases[] = {{1, 0x60, 1}, {4, 0x60, 1}, {4, 0xA0, 0}};
+    static const struct { uint8_t in; int16_t y; int spawns, taken; } cases[] = {
+        {1, 0x60, 1, 0}, {4, 0x60, 1, 0}, {4, 0xA0, 0, 0}, {1, 0x60, 1, 1}};
     const uint32_t o = 0x70000;
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         assert(diff_load(CHIP524, 0) == 0);
@@ -824,6 +839,8 @@ static void test_player_ladder_build(void)
         both32(o + OBJ_RECORD, Player1), both8(Player1 + P_BUSY, 0);
         both16(o + OBJ_X, 0x40), both16(o + OBJ_Y, (uint16_t)y);
         both16(FloorMap + (uint32_t)((y + 0x10) >> 4) * 2, 1u << 4);
+        if (cases[i].taken) /* the piece goes at y - 8: its row's next */
+            both16(LadderMap + (uint32_t)((y - 8) >> 4) * 2 + 2, 1u << 4);
         m68k_set_reg(M68K_REG_A5, o), m68k_set_reg(M68K_REG_A4, Player1);
         m68k_set_reg(M68K_REG_D7, cases[i].in);
         m68k_set_reg(M68K_REG_A7, TaskListMain + TASK_PRIO); /* masked, as in test_bank_load */

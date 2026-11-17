@@ -306,6 +306,12 @@ extern int (*HudLapHook)(uint32_t frame);
    reference in Yield after a split): while HudLapHook differs there, TaskHud
    goes on a yield at a time, short of a round (ADR 0012). */
 extern int (*HudPastHook)(uint32_t frame);
+/* NULL, or nonzero when the reference was still short of the slide-in's
+   spawn at frame's VBL (trace_slide_in_late). */
+extern int (*SlideInLateHook)(uint32_t frame);
+/* The main list waits out the frames SlideInLateHook gives, as at a sync
+   point. */
+void SlideInWait(void);
 /* Between a two-player HUD draw's halves: TaskHud yields at site (a
    hud_split one) only when the step's target is that site. */
 void HudSplit(uint32_t site);

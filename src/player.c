@@ -167,8 +167,10 @@ static void LadderRun(uint32_t anim)
     uint32_t bit = 1u << (col & 31);
     wr32(CurrentTask + O_LADDER_BIT, bit);
     wr32(CurrentTask + O_LADDER_ROW, at);
-    if (rd16(at + 2) & bit)
-        Untranslated("TaskLadder taken", 0xA794);
+    if (rd16(at + 2) & bit) { /* the cell below is a ladder already: it goes ($A794) */
+        ObjectExit();
+        return;
+    }
     for (int i = -2; i <= 2; i += 2)
         wr16(at + (uint32_t)i, (uint16_t)(rd16(at + (uint32_t)i) | bit));
     uint32_t p = Record();

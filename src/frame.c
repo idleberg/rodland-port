@@ -177,6 +177,7 @@ static void VblFrame(void)
 uint32_t (*HudTargetHook)(uint32_t frame);
 int (*HudLapHook)(uint32_t frame);
 int (*HudPastHook)(uint32_t frame);
+int (*SlideInLateHook)(uint32_t frame);
 int StepSettled;
 static int LastKnown; /* a step has run since the seed */
 static int Splits; /* steps in a row that ended at a split site (hud_split) */
@@ -219,11 +220,13 @@ static int MainLoop(void)
     int past = 0; /* yields TaskHud may still go past such a site */
     int need = StepSettled && LastKnown && Splits < 2 ? HUD_YIELDS - Splits : 0, moved = 0;
     int first = (StepSettled && !LastKnown) || Splits >= 2; /* a first pass can end the step */
-    /* to another site after a settled step or a split: the short way, and a
-       round more only if the reference's HUD has drawn it */
-    int lap = (need || Splits >= 2) && HudLapHook && HudSite != HudTarget();
+    /* after a settled step or a split: the short way (a yield to another
+       site, none to the same one, TaskHud held there), and a round more
+       only if the reference's HUD has drawn it (master7's $228C) */
+    int lap = (need || Splits >= 2) && HudLapHook, stay = lap && HudSite == HudTarget();
     if (lap)
-        need = 1;
+        need = !stay;
+    HudHold = stay;
     /* busy (an unsettled step before, or a wait in this one): a round more
        if the HUD differs at the site */
     int busy_lap = !!HudLapHook, round = 0;
@@ -240,7 +243,7 @@ static int MainLoop(void)
         }
         moved += HudSite != hud;
         if (Frame != frame)
-            need = 0;
+            need = 0, stay = 0;
         at = HudTarget();
         if (at && HudSite == at && moved >= round && !hud_split(at) && !(HudPastHook && HudPastHook(Frame))) {
             int busy = !StepSettled || Frame != frame;
@@ -268,8 +271,10 @@ static int MainLoop(void)
                 past = HUD_YIELDS - 1;
                 continue;
             }
-            if (!(lap && need && HudLapHook(Frame)))
+            if (!(lap && (need || stay) && HudLapHook(Frame)))
                 break;
+            if (stay)
+                HudHold = 0, stay = 0;
             lap = 0, need = moved + HUD_YIELDS;
         }
     }
@@ -351,6 +356,12 @@ void SyncPoint(uint32_t addr)
     if (vbls < 0)
         CoreStop("input log: sync at $%X in frame $%X out of step", (unsigned)addr, (unsigned)(Frame - 1));
     while (vbls-- > 0) /* the main list waits, as in DiskIo */
+        VblFrame();
+}
+
+void SlideInWait(void)
+{
+    while (SlideInLateHook && SlideInLateHook(Frame))
         VblFrame();
 }
 
