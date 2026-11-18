@@ -238,6 +238,24 @@ static void queue_audio(void)
     SDL_PutAudioStreamData(Audio, Pcm, (int)(frames * sizeof *Pcm));
 }
 
+/* The frames a step waited through (a load, a sync point), rendered as they
+   ran: the original's screen kept moving there (the EXTRA letters circle
+   through picture 44's load). Shown one a period while the host waits their
+   time, then the step's own.
+   ponytail: a fixed cap, about 2.5 s (BSS, paged in on use); past it the
+   last kept frame holds, and a frame that fails to render holds a stale one. */
+#define MAX_WAITED 128
+static uint32_t Waited[MAX_WAITED][DISPLAY_W * DISPLAY_H];
+static int NWaited; /* all of them, kept or not: the timing counts each */
+
+static void waited_frame(void)
+{
+    char err[DISPLAY_ERR_LEN];
+    if (NWaited < MAX_WAITED)
+        DisplayRender(ram, Cop1lc, Waited[NWaited], err);
+    NWaited++;
+}
+
 /* The session so far (the frames VblHandler took) to the prefs dir as name;
    prints where. */
 static void save_session(InputLog *s, const char *name)
@@ -362,11 +380,13 @@ int main(int argc, char **argv)
     if (!(stop = CoreStopReason()))
         queue_audio();
     CoreAttachInput(&src);
+    WaitedFrameHook = waited_frame;
 
     const int64_t period = (int64_t)(SDL_GetPerformanceFrequency() / FPS);
     int64_t acc = 0;
     uint64_t last = SDL_GetPerformanceCounter();
     int running = 1, stepped = 1, reported = 0; /* stepped: draw boot's frame first */
+    int shown = -1; /* of the step's waited frames, then its own (NWaited) */
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -396,6 +416,7 @@ int main(int argc, char **argv)
             src.live.joy1 = read_joy();
             src.live_frame = Frame; /* the frame whose VblHandler comes next */
             uint32_t at = Frame;
+            NWaited = 0;
             if (step() == STEP_STOPPED) {
                 stop = CoreStopReason();
                 break;
@@ -411,9 +432,17 @@ int main(int argc, char **argv)
             if (DisplayRender(ram, Cop1lc, pixels, err)) {
                 snprintf(display_stop, sizeof display_stop, "display: %s", err);
                 stop = display_stop;
-            } else {
-                SDL_UpdateTexture(tex, NULL, pixels, DISPLAY_W * 4);
             }
+            shown = -1;
+        }
+        if (!stop) { /* while acc owes periods, a waited frame is due */
+            int64_t lag = acc < 0 ? (-acc + period - 1) / period : 0;
+            int show = lag < NWaited ? NWaited - (int)lag : 0;
+            if (show < NWaited && show >= MAX_WAITED)
+                show = MAX_WAITED - 1;
+            if (show != shown)
+                SDL_UpdateTexture(tex, NULL, show < NWaited ? Waited[show] : pixels, DISPLAY_W * 4);
+            shown = show;
         }
         if (stop && !reported) {
             reported = 1;

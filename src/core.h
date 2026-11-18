@@ -320,6 +320,10 @@ extern int (*EnemySpawnLateHook)(uint32_t frame, uint16_t spawned);
 /* Before each of EnemiesSpawn's spawns: the main list waits out the frames
    EnemySpawnLateHook gives. */
 void EnemySpawnWait(void);
+/* NULL, or called after each frame the main list waits through (a load, a
+   sync point, the waits above), from inside CoreStep: the original's display
+   kept going there, so a player shows it. */
+extern void (*WaitedFrameHook)(void);
 /* Between a two-player HUD draw's halves: TaskHud yields at site (a
    hud_split one) only when the step's target is that site. */
 void HudSplit(uint32_t site);

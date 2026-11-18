@@ -174,6 +174,16 @@ static void VblFrame(void)
     Frame++;
 }
 
+void (*WaitedFrameHook)(void);
+
+/* A frame the main list waits through: VBL tasks and music keep running. */
+static void WaitedFrame(void)
+{
+    VblFrame();
+    if (WaitedFrameHook)
+        WaitedFrameHook();
+}
+
 uint32_t (*HudTargetHook)(uint32_t frame);
 int (*HudLapHook)(uint32_t frame);
 int (*HudPastHook)(uint32_t frame);
@@ -253,8 +263,9 @@ static int MainLoop(void)
             !(HudPastHook && HudPastHook(Frame)))
             HudHold = stay = 1;
         /* a split is where the VBL caught it: it doesn't finish the draw in
-           this frame (master8's $5007, reached on the first pass) */
-        if (at && hud_split(at) && HudSite == at && Frame == frame)
+           this frame (master8's $5007, reached on the first pass). Only once
+           the step's moves are made: held short of them, it never settles */
+        if (at && hud_split(at) && HudSite == at && Frame == frame && moved >= need)
             HudHold = 1;
         if (at && HudSite == at && moved >= round && !hud_split(at) && !(HudPastHook && HudPastHook(Frame))) {
             int busy = !StepSettled || Frame != frame;
@@ -351,8 +362,8 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
         /* the seek leaves the head on the last track; drive 0 only */
         wr16(DiskHeadPos, (uint16_t)((sector + count - 1) / 11));
     }
-    while (vbls--) /* the main list waits; VBL tasks and music keep running */
-        VblFrame();
+    while (vbls--)
+        WaitedFrame();
     return bad ? 0x1E : 0;
 }
 
@@ -366,20 +377,20 @@ void SyncPoint(uint32_t addr)
     long vbls = Logged() ? input_sync_vbls(Input, Frame - 1, addr) : 0;
     if (vbls < 0)
         CoreStop("input log: sync at $%X in frame $%X out of step", (unsigned)addr, (unsigned)(Frame - 1));
-    while (vbls-- > 0) /* the main list waits, as in DiskIo */
-        VblFrame();
+    while (vbls-- > 0)
+        WaitedFrame();
 }
 
 void SlideInWait(void)
 {
     while (SlideInLateHook && SlideInLateHook(Frame))
-        VblFrame();
+        WaitedFrame();
 }
 
 void EnemySpawnWait(void)
 {
     while (EnemySpawnLateHook && EnemySpawnLateHook(Frame, rd16(EnemiesLeft)))
-        VblFrame();
+        WaitedFrame();
 }
 
 #define ADF_SIZE 901120u

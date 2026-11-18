@@ -1,6 +1,6 @@
 # 03: Close the remaining gap, parity intact
 
-Status: wontfix
+Status: ready-for-human
 
 Spec: [Keep the EXTRA bonus within the frame budget](../spec.md). Only needed if [02](02-budget-test-default-build.md)'s test still fails on the default build.
 
@@ -19,3 +19,14 @@ Spec: [Keep the EXTRA bonus within the frame budget](../spec.md). Only needed if
 ### 2026-11-18: not needed
 
 02's `budget_extra` passes on the default (Release) build. 01 found display rendering, not the blitter, to be the dominant cost, and it is far under budget. The visible slowdown has to be on the SDL side of `src/main.c`, which this spec doesn't time.
+
+### 2026-11-18: reopened, the slowdown is a load
+
+The blitter checkboxes above no longer apply: the cost was never per frame. `ExtraBonus` loads picture 44 (`PackLoad(0x2C)`, sector `$418` count `$12`) while the letters circle. master5 logs it at `$12D7` with `$24` load VBLs and `$38` busy ones. Live, `NominalVbls` makes it about 25 frames. `DiskIo` runs those frames inside one `CoreStep`, and on the original `TaskRender` and the letters are VBL tasks, so its screen kept moving through the load. The player rendered only the step's last frame and then waited the load's time. So the window froze for the whole load and then jumped. The headless `--cost` replay can't see this, because the step itself is cheap.
+
+Fix: `WaitedFrameHook` (`src/core.h`) is called after each frame the main list waits through (`DiskIo`, `SyncPoint`, `SlideInWait`, `EnemySpawnWait`, now all through `WaitedFrame` in `src/frame.c`). The player (`src/main.c`) renders each one into a queue of up to 128 frames and shows one per period while `acc` pays back the load's time, then the step's own frame. The hook is NULL in parity and the tools, so nothing the core computes changes.
+
+- [x] `test_frame`'s `test_disk_io_runs_logged_vbls` checks the hook runs once per waited frame, after its VBL. It passes when run without `test_step_after_a_split_laps_by_the_hud`, the known failure at `:194`, which aborts the binary first.
+- [x] Parity master1 to master7 and `budget_extra` pass, unchanged.
+- [ ] Seen in play: the EXTRA letters keep circling through the picture load (`mise play`, collect EXTRA, or `--log` a session that does).
+- [ ] `mise run test`: 23 of 25, with the same two failures as 02 (`frame` at `:194`, `parity_master8` at `$882E`).

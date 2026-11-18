@@ -464,7 +464,7 @@ int main(int argc, char **argv)
             if (lap && !stay && splits < 2 && Frame == frame && at && HudSite == at && moved >= need && !hud_split(at) &&
                 !trace_hud_past(&RefTrace, Frame))
                 Hold = stay = 1;
-            if (at && hud_split(at) && HudSite == at && Frame == frame) /* frame.c's: held at a split */
+            if (at && hud_split(at) && HudSite == at && Frame == frame && moved >= need) /* frame.c's: held at a split */
                 Hold = 1;
             if (at && HudSite == at && moved >= round && !hud_split(at) && !trace_hud_past(&RefTrace, Frame)) {
                 int busy = !settled || Frame != frame;

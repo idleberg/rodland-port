@@ -321,6 +321,10 @@ static void TaskVblWatch(void)
     }
 }
 
+static uint32_t Waited[8];
+static int NWaited;
+static void waited(void) { Waited[NWaited++] = Frame; }
+
 static void test_disk_io_runs_logged_vbls(void)
 {
     reset();
@@ -330,8 +334,13 @@ static void test_disk_io_runs_logged_vbls(void)
     SpawnTaskMain(1, 0x116, TaskMainCount);
     SpawnTaskVbl(0, 0x116, TaskVblWatch);
     VblRuns = MainRuns = 0;
+    NWaited = 0;
+    WaitedFrameHook = waited;
     assert(CoreStep() == STEP_SETTLED);
+    WaitedFrameHook = NULL;
     assert(Frame == 4 && rd32(TickCount) == 4 && VblRuns == 4);
+    /* each frame the load waited through, after its VBL: the player shows it */
+    assert(NWaited == 3 && Waited[0] == 2 && Waited[2] == 4);
     /* the main list waited: TaskMainCount hadn't run yet in frames 1..3 */
     assert(MainRunsSeenByVbl[1] == 0 && MainRunsSeenByVbl[3] == 0);
     assert(MainRuns >= 2);
