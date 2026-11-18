@@ -432,31 +432,27 @@ int trace_slide_in_late(const Trace *t, uint32_t frame)
     return (pc >= 0xBA94 && pc < 0xBCAE) || (pc >= 0xC04A && pc <= 0xC05E);
 }
 
+int trace_enemy_spawn_late(Trace *t, uint32_t frame, uint16_t spawned)
+{
+    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_hud_differs' */
+    if (frame >= t->nframes || t->settled[frame] || t->pc[frame] < 0x5E1A || t->pc[frame] >= 0x5E3C ||
+        trace_tier1(t, frame, slice))
+        return 0;
+    uint32_t at = ENEMIES_LEFT - TIER1_START;
+    return (uint16_t)(slice[at] << 8 | slice[at + 1]) <= spawned;
+}
+
 int trace_hud_past(const Trace *t, uint32_t frame)
 {
     return frame && frame < t->nframes && t->settled[frame] && !hud_site(t->pc[frame]) && !t->settled[frame - 1] &&
            hud_split(t->pc[frame - 1]);
 }
 
-uint32_t trace_hud_site(const Trace *t, uint32_t frame)
+/* HudDrawLevel, HudDrawScores, HudDrawLives, HudDrawExtras, HudDrawPaused,
+   HudDrawCheat (to PlayersInit): the yield before the draw's call, for a pc
+   inside one; else 0. */
+static uint32_t draw_yield(uint32_t pc)
 {
-    if (frame >= t->nframes)
-        return 0;
-    uint32_t pc = t->pc[frame];
-    if (t->settled[frame]) {
-        if (!trace_hud_past(t, frame))
-            return hud_site(pc);
-        switch (t->pc[frame - 1]) { /* in Yield or MainLoop just after a split: TaskHud past the draw */
-        case 0xAF88: return 0xAEE6;
-        case 0xAFFE: return 0xAEDE;
-        default: return 0xAEEE;
-        }
-    }
-    if (hud_split(pc))
-        return pc;
-    /* HudDrawLevel, HudDrawScores, HudDrawLives, HudDrawExtras,
-       HudDrawPaused, HudDrawCheat (to PlayersInit), each with its caller's
-       yield */
     static const uint32_t draws[][2] = {{0xAF04, 0xAED0}, {0xAF82, 0xAEDE}, {0xAFF8, 0xAED6},
                                         {0xB070, 0xAEE6}, {0xB0F0, 0xAEEE}, {0xB14C, 0xAEF6}};
     if (pc < draws[0][0] || pc >= 0xB19E)
@@ -465,6 +461,37 @@ uint32_t trace_hud_site(const Trace *t, uint32_t frame)
     for (size_t i = 0; i < sizeof draws / sizeof *draws && draws[i][0] <= pc; i++)
         at = draws[i][1];
     return at;
+}
+
+uint32_t trace_hud_site(const Trace *t, uint32_t frame)
+{
+    if (frame >= t->nframes)
+        return 0;
+    uint32_t pc = t->pc[frame];
+    if (t->settled[frame]) {
+        /* in Yield or MainLoop after a settled frame: TaskHud is between the
+           last site and the next frame's, which bounds it from above (master8's
+           $55CE had drawn EXTRA on its way to $55CF's $AED6), else at the last
+           (master8's $8F8 hadn't drawn the lives that changed in it) */
+        uint32_t f = frame;
+        while (!hud_site(t->pc[f]) && f && t->settled[f - 1] && !trace_hud_past(t, f)) {
+            uint32_t n = f + 1 < t->nframes ? t->pc[f + 1] : 0;
+            n = f + 1 < t->nframes && t->settled[f + 1] ? hud_site(n) : draw_yield(n);
+            if (n)
+                return n;
+            f--;
+        }
+        if (!trace_hud_past(t, f))
+            return hud_site(t->pc[f]);
+        switch (t->pc[f - 1]) { /* in Yield or MainLoop just after a split: TaskHud past the draw */
+        case 0xAF88: return 0xAEE6;
+        case 0xAFFE: return 0xAEDE;
+        default: return 0xAEEE;
+        }
+    }
+    if (hud_split(pc))
+        return pc;
+    return draw_yield(pc);
 }
 
 static int is_settled_routine(const char *name)

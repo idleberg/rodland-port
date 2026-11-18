@@ -677,7 +677,30 @@ static void test_player_terrain(void)
                     changed += got != in;
                 }
             }
-    assert(changed && diff_compare(stderr) == 0);
+    /* off either edge, the column past 15: the floor bit from d3's upper
+       half, LeftD3's (master8's $5FCD at x $FFF7) */
+    static const int16_t edges[] = {-0x10, -9, -1, 0x100, 0x105, 0x10F};
+    static const uint32_t d3s[] = {0, 0xFFFFFFFFu, 0x80010000u};
+    int walls = 0, open = 0;
+    for (size_t e = 0; e < sizeof edges / sizeof *edges; e++)
+        for (size_t d = 0; d < sizeof d3s / sizeof *d3s; d++)
+            for (int16_t row = 0x30; row < 0xC0; row += 0x20) {
+                both16(o + OBJ_X, (uint16_t)edges[e]), both16(o + OBJ_Y, (uint16_t)row);
+                for (uint8_t in = 0; in < 0x20; in++) {
+                    m68k_set_reg(M68K_REG_A5, o);
+                    m68k_set_reg(M68K_REG_D7, in);
+                    m68k_set_reg(M68K_REG_D3, d3s[d]);
+                    orig_call(0xACB0);
+                    CurrentTask = o;
+                    LeftD3 = d3s[d];
+                    uint8_t got = PlayerTerrain(in);
+                    assert(!CoreStopReason());
+                    assert(got == (uint8_t)orig_reg(M68K_REG_D7));
+                    walls += got != in && in & 0xA; /* left or right */
+                    open += got == in && in & 0xA;
+                }
+            }
+    assert(changed && walls && open && diff_compare(stderr) == 0);
 }
 
 /* PlayerTouching ($8EF0), PlayerNear ($8F2E) and PlayerHolding ($8D90) on

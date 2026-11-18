@@ -422,8 +422,10 @@ static void EnemiesSpawn(uint32_t rec)
 {
     wr16(EnemiesLeft, 0);
     wr16(Vars + 0x15D6, 0); /* meaning unknown */
-    for (uint32_t e = rec + 0x12, n = 0; n < 6; n++, e += 4)
+    for (uint32_t e = rec + 0x12, n = 0; n < 6; n++, e += 4) {
+        EnemySpawnWait(); /* the reference's VBL can come between spawns */
         EnemySpawn(e);
+    }
 }
 
 /* $48AE..$48C6 */

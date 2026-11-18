@@ -155,6 +155,12 @@ uint32_t LeftA3, LeftA4;
    FlowersAnimate, PlaySfx, PlayerTerrain); another writer reached first in
    a later run shows up as a parity difference, so add it then. */
 uint16_t LeftD2Hi;
+/* d3 as the last TextGlyph left it: its colour pattern's last long. The
+   VBL mostly catches the main list in TaskHud, after a text draw, so VBL
+   tasks see this (PlayerTerrain's $AD36, master8's $5FCD). ponytail: only
+   TextGlyph's is kept; a VBL that catches another task's d3 (TaskImageSum
+   keeps its own) shows up as a parity difference, so add it then. */
+uint32_t LeftD3;
 
 void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list)
 {
@@ -659,6 +665,7 @@ static void TextGlyph(uint8_t left, uint8_t right, uint16_t col, uint16_t row)
         for (uint32_t plane = 0; plane < 0x700; plane += 0x380, pat += 4) {
             uint32_t p = rd32(pat), d = rd32(bg + plane) & shadow;
             wr32(dst + plane, ((d ^ p) & px) ^ p);
+            LeftD3 = p; /* $C534: move.l (a0)+,d3 */
         }
     }
 }

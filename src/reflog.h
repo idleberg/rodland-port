@@ -193,6 +193,13 @@ int hud_split(uint32_t site);
    ($BA94..$BCAD) or $C04A..$C05E. The spawn then waits a frame (master7's
    $4C9F; no breakpoint slot left for a sync point). */
 int trace_slide_in_late(const Trace *t, uint32_t frame);
+/* EnemiesLeft ($15D4(a6)), counted up by EnemySpawn. Inside tier 1. */
+#define ENEMIES_LEFT 0x20A5Cu
+/* Nonzero when the VBL at frame caught the main list between two of
+   EnemiesSpawn's spawns ($5E1A..$5E3B; EnemySpawn masks the VBL) with no
+   more than spawned enemies out: the next spawn waits a frame (master8's
+   $18DB; no breakpoint slot left for a sync point). */
+int trace_enemy_spawn_late(Trace *t, uint32_t frame, uint16_t spawned);
 /* The HUD's text bitmap (TextGlyph, $C4CA): 4 column blocks $700 apart,
    each 2 planes of $380. Inside tier 1. */
 #define HUD_BITMAP 0x20D50u

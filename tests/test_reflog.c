@@ -397,12 +397,13 @@ static void test_hud_site(void)
     assert(trace_hud_site(&t, 5) == 0 && trace_hud_site(&t, 6) == 0 && trace_hud_site(&t, 9) == 0);
 
     /* a settled frame with no site just after a split: in Yield, TaskHud
-       past the draw at the yield after it; not after a settled frame */
+       past the draw at the yield after it; after a settled site, that site
+       (test_hud_site_after_site) */
     static uint32_t pcs2[] = {0xAF88, 0x5126, 0xAFFE, 0x510A, 0xB076, 0x440C, 0xAEDE, 0x5126};
     static uint8_t settled2[] = {0, 1, 0, 1, 0, 1, 1, 1};
     Trace t2 = {.pc = pcs2, .settled = settled2, .nframes = 8};
     assert(trace_hud_site(&t2, 1) == 0xAEE6 && trace_hud_site(&t2, 3) == 0xAEDE && trace_hud_site(&t2, 5) == 0xAEEE);
-    assert(trace_hud_site(&t2, 7) == 0);
+    assert(trace_hud_site(&t2, 7) == 0xAEDE);
     /* those sites are the least TaskHud got to: the step may go further */
     assert(trace_hud_past(&t2, 1) && trace_hud_past(&t2, 3) && trace_hud_past(&t2, 5));
     assert(!trace_hud_past(&t2, 0) && !trace_hud_past(&t2, 6) && !trace_hud_past(&t2, 7) && !trace_hud_past(&t2, 8));
@@ -433,6 +434,42 @@ static void test_hud_site(void)
     assert(hud_site_parked(m, sizeof m, 0x100) == 0);
     put32(m, 0x300, 0x300); /* a loop that misses the head ends too */
     assert(hud_site_parked(m, sizeof m, 0x100) == 0);
+}
+
+/* The VBL caught EnemiesSpawn between spawns: the port's next spawn waits
+   while the reference had no more enemies out than the port has; not when
+   settled, outside $5E1A..$5E3B, or once the reference had more out. */
+static void test_enemy_spawn_late(void)
+{
+    static uint32_t pcs[] = {0x5E30, 0x5E30, 0x5E3C, 0x5E19, 0x5E30};
+    static uint8_t settled[] = {0, 0, 0, 0, 1};
+    static uint8_t slice[TIER1_LEN];
+    FILE *vars = tmpfile();
+    assert(vars);
+    for (int f = 0; f < 5; f++) {
+        slice[ENEMIES_LEFT - TIER1_START + 1] = f == 0 ? 2 : 3; /* EnemiesLeft, big-endian */
+        assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
+    }
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 5, .vars = vars};
+    assert(trace_enemy_spawn_late(&t, 0, 2) && trace_enemy_spawn_late(&t, 0, 3));
+    assert(!trace_enemy_spawn_late(&t, 1, 2) && trace_enemy_spawn_late(&t, 1, 3));
+    for (uint32_t f = 2; f <= 5; f++)
+        assert(!trace_enemy_spawn_late(&t, f, 3));
+    fclose(vars);
+}
+
+/* Settled in Yield or MainLoop after a settled frame: the next frame's site
+   (master8's $55CE), the yield before its draw when it's mid-draw, else the
+   last site back (master8's $8F8); after an unsettled frame, none. */
+static void test_hud_site_after_site(void)
+{
+    static uint32_t pcs[] = {0xAEE6, 0x4410, 0x5122, 0xB000, 0x4410, 0xAEDE, 0x5122, 0xAEFE};
+    static uint8_t settled[] = {1, 1, 1, 0, 1, 1, 1, 1};
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 8};
+    assert(trace_hud_site(&t, 1) == 0xAEE6 && !trace_hud_past(&t, 1)); /* back over MainLoop at 2 */
+    assert(trace_hud_site(&t, 2) == 0xAED6);                            /* HudDrawLives at 3, from $AEDA */
+    assert(trace_hud_site(&t, 4) == 0);                                 /* $B000 is in a draw, not a split */
+    assert(trace_hud_site(&t, 6) == 0xAEFE);
 }
 
 /* No log: the frontend's frame, the stick held for every frame and the keys
@@ -486,6 +523,8 @@ int main(int argc, char **argv)
     test_background_sync();
     test_settled_rule();
     test_hud_site();
+    test_hud_site_after_site();
+    test_enemy_spawn_late();
     test_log_round_trip();
     test_sync_lines();
     test_seek_skips_earlier_loads_and_syncs();

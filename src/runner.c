@@ -14,7 +14,14 @@
 static uint32_t Track;
 static Residue Res;
 
-static void TrackRead(uint32_t track) { Track = track; }
+/* A read through another buffer: the last one, freed with its MFM in place
+   and never allocated over, becomes residue too (master8's $70E18 at $5327) */
+static void TrackRead(uint32_t track)
+{
+    if (Track && Track != track)
+        residue_take(&Res, ram, Track, TRACK_LEN);
+    Track = track;
+}
 
 static void TaskEnded(uint32_t blk) { residue_take_task(&Res, ram, blk); }
 
@@ -72,6 +79,10 @@ static uint32_t TraceHudSite(uint32_t frame)
 static int TraceHudLap(uint32_t frame) { return trace_hud_differs(HudTrace, frame, ram); }
 static int TraceHudPast(uint32_t frame) { return trace_hud_past(HudTrace, frame); }
 static int TraceSlideInLate(uint32_t frame) { return trace_slide_in_late(HudTrace, frame); }
+static int TraceEnemySpawnLate(uint32_t frame, uint16_t spawned)
+{
+    return trace_enemy_spawn_late(HudTrace, frame, spawned);
+}
 
 int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Symbols *syms, FILE *out)
 {
@@ -105,6 +116,7 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     HudLapHook = TraceHudLap;
     HudPastHook = TraceHudPast;
     SlideInLateHook = TraceSlideInLate;
+    EnemySpawnLateHook = TraceEnemySpawnLate;
     CoreAttachInput(&src);
     Frame = from;
     Track = 0;
@@ -138,6 +150,7 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     HudLapHook = NULL;
     HudPastHook = NULL;
     SlideInLateHook = NULL;
+    EnemySpawnLateHook = NULL;
     CoreAttachInput(NULL);
     status = parity_finish(&p, status);
     trace_close(&trace);

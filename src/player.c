@@ -540,15 +540,10 @@ uint8_t PlayerTerrain(uint8_t in)
     uint16_t rx = (uint16_t)(ObjX() + 6);
     if (rx >= 0x100 || TerrainBit(floor, (int16_t)((int16_t)rx >> 4)))
         walled &= (uint8_t)~RIGHT;
-    /* $AD36 tests the floor bit in d3, whose upper half is what the last
-       task to yield left there (Yield saves no registers): unknown past
-       bit 15, which only matters if the walls would change something. */
-    if ((col & 31) >= 16) {
-        if (walled != in)
-            Untranslated("PlayerTerrain floor bit in d3's leftovers", 0xAD36);
-        return in;
-    }
-    return floor >> col & 1 ? in : walled;
+    /* $AD36 tests the floor bit in d3, whose upper half is what the main
+       list left there when the VBL came (TaskPlayer is a VBL task): past
+       bit 15, LeftD3's (master8's $5FCD, off the left edge) */
+    return ((uint32_t)(LeftD3 >> 16) << 16 | floor) >> (col & 31) & 1 ? in : walled;
 }
 
 /* $AE9E (up), $AE8E (down): along a ladder, the climbing frame flipped

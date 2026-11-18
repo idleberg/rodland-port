@@ -114,6 +114,7 @@ void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list);
    between the draw and the yield isn't followed. */
 extern uint32_t LeftA3, LeftA4;
 extern uint16_t LeftD2Hi;
+extern uint32_t LeftD3;
 void PictureBlit(uint16_t off, uint16_t width, uint16_t height, uint16_t stride, uint32_t src, void (*then)(void));
 void TextToLists(void);
 void TextToScreen(void);
@@ -312,6 +313,13 @@ extern int (*SlideInLateHook)(uint32_t frame);
 /* The main list waits out the frames SlideInLateHook gives, as at a sync
    point. */
 void SlideInWait(void);
+/* NULL, or nonzero when the reference's VBL at frame came between two of
+   EnemiesSpawn's spawns with no more than spawned enemies out
+   (trace_enemy_spawn_late). */
+extern int (*EnemySpawnLateHook)(uint32_t frame, uint16_t spawned);
+/* Before each of EnemiesSpawn's spawns: the main list waits out the frames
+   EnemySpawnLateHook gives. */
+void EnemySpawnWait(void);
 /* Between a two-player HUD draw's halves: TaskHud yields at site (a
    hud_split one) only when the step's target is that site. */
 void HudSplit(uint32_t site);

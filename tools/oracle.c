@@ -279,6 +279,9 @@ static void sync(uint32_t pc)
     if (pc == 0xC05E) /* gfx.c's SlideInWait */
         while (trace_slide_in_late(&RefTrace, Frame))
             vbl();
+    if (pc == 0x5E2E) /* level.c's EnemySpawnWait, at the bsr EnemySpawn */
+        while (trace_enemy_spawn_late(&RefTrace, Frame, (uint16_t)Read(ENEMIES_LEFT, 2)))
+            vbl();
     if (pc == 0x48E0) /* waited for at the bsr before it, as flow.c does */
         return;
     if (pc == 0x48DC)
@@ -311,7 +314,7 @@ static void pass(void)
             m68k_set_reg(M68K_REG_PC, HudSite);
             continue;
         }
-        if (pc == Resumed) {
+        if (pc == Resumed && !(Hold && HudSite == pc)) { /* held at a split: yields there again */
             Resumed = 0;
         } else if (hud_split(pc) && trace_hud_site(&RefTrace, Frame) == pc) {
             uint32_t sp = reg(M68K_REG_A7) - 4;
@@ -457,6 +460,12 @@ int main(int argc, char **argv)
             if (Frame != frame)
                 need = 0, stay = 0;
             at = trace_hud_site(&RefTrace, Frame);
+            /* frame.c's: the short way to another site got there, held */
+            if (lap && !stay && splits < 2 && Frame == frame && at && HudSite == at && moved >= need && !hud_split(at) &&
+                !trace_hud_past(&RefTrace, Frame))
+                Hold = stay = 1;
+            if (at && hud_split(at) && HudSite == at && Frame == frame) /* frame.c's: held at a split */
+                Hold = 1;
             if (at && HudSite == at && moved >= round && !hud_split(at) && !trace_hud_past(&RefTrace, Frame)) {
                 int busy = !settled || Frame != frame;
                 if (busy_lap && busy && trace_hud_differs(&RefTrace, Frame, Mem))

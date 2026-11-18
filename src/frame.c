@@ -178,6 +178,7 @@ uint32_t (*HudTargetHook)(uint32_t frame);
 int (*HudLapHook)(uint32_t frame);
 int (*HudPastHook)(uint32_t frame);
 int (*SlideInLateHook)(uint32_t frame);
+int (*EnemySpawnLateHook)(uint32_t frame, uint16_t spawned);
 int StepSettled;
 static int LastKnown; /* a step has run since the seed */
 static int Splits; /* steps in a row that ended at a split site (hud_split) */
@@ -245,6 +246,16 @@ static int MainLoop(void)
         if (Frame != frame)
             need = 0, stay = 0;
         at = HudTarget();
+        /* the short way to another site got there: held while the rest of the
+           list settles, so it doesn't run on into the next draw (master8's
+           $173C, the level number) */
+        if (lap && !stay && Splits < 2 && Frame == frame && at && HudSite == at && moved >= need && !hud_split(at) &&
+            !(HudPastHook && HudPastHook(Frame)))
+            HudHold = stay = 1;
+        /* a split is where the VBL caught it: it doesn't finish the draw in
+           this frame (master8's $5007, reached on the first pass) */
+        if (at && hud_split(at) && HudSite == at && Frame == frame)
+            HudHold = 1;
         if (at && HudSite == at && moved >= round && !hud_split(at) && !(HudPastHook && HudPastHook(Frame))) {
             int busy = !StepSettled || Frame != frame;
             if (busy_lap && busy && HudLapHook(Frame))
@@ -362,6 +373,12 @@ void SyncPoint(uint32_t addr)
 void SlideInWait(void)
 {
     while (SlideInLateHook && SlideInLateHook(Frame))
+        VblFrame();
+}
+
+void EnemySpawnWait(void)
+{
+    while (EnemySpawnLateHook && EnemySpawnLateHook(Frame, rd16(EnemiesLeft)))
         VblFrame();
 }
 
