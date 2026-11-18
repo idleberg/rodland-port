@@ -6,8 +6,12 @@
    boot twice (no stop, the same RAM at the end and the same audio, not all
    silent, the log's frame count), writing the audio to a WAV if asked.
    Run from the repo root: symbols come from re/symbols.txt and the ADF from
-   $ADF, else the fixture path. Never shipped. Exit codes in parity.h. */
+   $ADF, else the fixture path. Never shipped. Exit codes in parity.h.
+   parity --cost ...: any of the above, also timing each step and the
+   DisplayRender after it, as the player pays them in one frame, and naming
+   the worst frames (extra-frame-cost ticket 01). Headless. */
 #include "core.h"
+#include "display.h"
 #include "runner.h"
 
 #include <stdlib.h>
@@ -17,6 +21,62 @@ static int fail(const char *what, const char *detail)
 {
     fprintf(stderr, "parity: %s%s\n", what, detail);
     return PARITY_ERROR;
+}
+
+/* --cost: one step's host time, and the display render after it. */
+typedef struct {
+    uint32_t at, frames;
+    uint64_t step, render;
+} Cost;
+static Cost *Costs;
+static size_t NCosts, CapCosts;
+
+#define BUDGET_NS 20000000u /* a frame at 50 Hz */
+#define WORST 12
+
+static void cost_step(uint32_t at, uint64_t ns)
+{
+    static uint32_t pixels[DISPLAY_W * DISPLAY_H];
+    char err[DISPLAY_ERR_LEN];
+    uint64_t t0 = host_ns();
+    DisplayRender(ram, Cop1lc, pixels, err); /* a stop costs what it cost; parity reports stops */
+    uint64_t render = host_ns() - t0;
+    if (NCosts == CapCosts) {
+        CapCosts = CapCosts ? 2 * CapCosts : 4096;
+        if (!(Costs = realloc(Costs, CapCosts * sizeof *Costs))) {
+            fputs("parity: out of memory\n", stderr);
+            exit(PARITY_ERROR);
+        }
+    }
+    Costs[NCosts++] = (Cost){at, Frame > at ? Frame - at : 1, ns, render};
+}
+
+/* Per frame the step ran: a load's frames are allowed their time. */
+static uint64_t per_frame(const Cost *c) { return (c->step + c->render) / c->frames; }
+
+static int by_cost(const void *a, const void *b)
+{
+    uint64_t x = per_frame(a), y = per_frame(b);
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+
+static void cost_report(void)
+{
+    uint64_t step = 0, render = 0;
+    size_t over = 0;
+    for (size_t i = 0; i < NCosts; i++) {
+        step += Costs[i].step, render += Costs[i].render;
+        over += per_frame(&Costs[i]) > BUDGET_NS;
+    }
+    if (!NCosts)
+        return;
+    printf("cost: %zu steps, mean step %.3f ms, mean render %.3f ms, %zu over %u ms a frame\n", NCosts,
+           step / 1e6 / NCosts, render / 1e6 / NCosts, over, BUDGET_NS / 1000000);
+    qsort(Costs, NCosts, sizeof *Costs, by_cost);
+    puts("worst:  frame  frames  step ms  render ms");
+    for (size_t i = 0; i < NCosts && i < WORST; i++)
+        printf("     %8X  %6u  %7.3f  %9.3f\n", (unsigned)Costs[i].at, (unsigned)Costs[i].frames,
+               Costs[i].step / 1e6, Costs[i].render / 1e6);
 }
 
 /* A replay's audio: FNV-1a over its PCM, whether any of it is sound, and
@@ -84,8 +144,14 @@ static int replay(const InputLog *log, uint8_t *end, Audio *audio)
     if (audio_step(audio)) /* any frames the boot ran: Frame counts them */
         return 1;
     CoreAttachInput(&src);
+    NCosts = 0; /* the last replay's costs */
     while (Frame < log->nframes) {
-        if (CoreStep() == STEP_STOPPED) {
+        uint32_t at = Frame;
+        uint64_t t0 = host_ns();
+        int step = CoreStep();
+        if (step != STEP_STOPPED && RunnerStepHook) /* as parity_run does */
+            RunnerStepHook(at, host_ns() - t0);
+        if (step == STEP_STOPPED) {
             printf("frame %X, level %u: %s\n", (unsigned)Frame, (unsigned)rd16(LevelIndex), CoreStopReason());
             return 1;
         }
@@ -138,6 +204,10 @@ static int session(const InputLog *log, const char *wav)
 int main(int argc, char **argv)
 {
     uint32_t from = 0;
+    if (argc > 1 && strcmp(argv[1], "--cost") == 0) {
+        RunnerStepHook = cost_step;
+        argc--, argv++;
+    }
     if (argc > 2 && strcmp(argv[1], "--from") == 0) {
         char *end;
         from = (uint32_t)strtoul(argv[2], &end, 16);
@@ -155,7 +225,7 @@ int main(int argc, char **argv)
         argc = 3;
     }
     if (argc != 3)
-        return fail("usage: parity [--from <frame>] <log> <refdir> | parity --boot <refdir> | parity --session <log> [--wav <file>]", "");
+        return fail("usage: parity [--cost] [--from <frame>] <log> <refdir> | parity --boot <refdir> | parity --session <log> [--wav <file>]", "");
 
     char err[REFLOG_ERR_LEN];
     Symbols syms;
@@ -187,6 +257,7 @@ int main(int argc, char **argv)
     if (rc || inputlog_check_adf(&log, adf, len, err))
         return fail("input log: ", err);
     rc = sess ? session(&log, wav) : parity_run(&log, argv[2], from, &syms, stdout);
+    cost_report();
     inputlog_free(&log);
     symbols_free(&syms);
     return rc;

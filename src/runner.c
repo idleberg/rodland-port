@@ -1,8 +1,19 @@
+#define _POSIX_C_SOURCE 200809L /* clock_gettime, and snprintf kept visible on macOS */
 #include "runner.h"
 
 #include "core.h"
 
 #include <string.h>
+#include <time.h>
+
+void (*RunnerStepHook)(uint32_t at, uint64_t ns);
+
+uint64_t host_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
 
 #define TRACK_LEN 0x3300u
 
@@ -135,7 +146,10 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
         if (status != PARITY_OK || next >= log->nframes)
             break;
         uint32_t at = Frame;
+        uint64_t t0 = host_ns();
         int step = CoreStep();
+        if (step != STEP_STOPPED && RunnerStepHook)
+            RunnerStepHook(at, host_ns() - t0);
         if (step == STEP_STOPPED) {
             fprintf(out, "frame %X: %s\n", at, CoreStopReason());
             status = PARITY_DIFF;

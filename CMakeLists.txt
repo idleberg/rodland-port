@@ -130,7 +130,7 @@ file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_runner_run)
 add_test(NAME runner COMMAND test_runner ${CMAKE_BINARY_DIR}/test_runner_run)
 
 add_executable(parity tools/parity.c)
-target_link_libraries(parity PRIVATE rodland_runner)
+target_link_libraries(parity PRIVATE rodland_runner rodland_display)
 # The first master run (ticket 09), skipped without its data. The port
 # covers all of it (port-routines ticket 04), so any difference, stop or
 # harness error fails: parity's exit status.

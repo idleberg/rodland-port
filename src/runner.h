@@ -13,6 +13,14 @@
    differ. Prints the report and coverage line to out. Returns PARITY_*. */
 int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Symbols *syms, FILE *out);
 
+/* Called after each of parity_run's steps that didn't stop, with the Frame
+   it started on (it ran Frame - at frames) and its host time in ns, the
+   parity compares not counted. NULL: none. The frame-cost replay's seam. */
+extern void (*RunnerStepHook)(uint32_t at, uint64_t ns);
+
+/* A monotonic host clock, in ns. */
+uint64_t host_ns(void);
+
 /* The boot-path check: CoreBoot from cleared RAM, TaskHud synced to the
    reference's site at frame 0, then compares all of chip RAM with
    <refdir>/chip_0.bin minus the parity mask and the boot residue (ADR 0013).

@@ -183,6 +183,26 @@ static void test_starts_from_a_later_dump(void)
     remove_in("chip_1.bin");
 }
 
+/* The frame-cost replay's seam: one call per step, with the frame it
+   started on. 3 frames compared take 2 steps. */
+static uint32_t Steps[8], NSteps;
+static void count_step(uint32_t at, uint64_t ns)
+{
+    (void)ns;
+    assert(NSteps < 8);
+    Steps[NSteps++] = at;
+}
+
+static void test_step_hook_sees_every_step(void)
+{
+    make_run(0);
+    NSteps = 0;
+    RunnerStepHook = count_step;
+    assert(run() == PARITY_OK);
+    RunnerStepHook = NULL;
+    assert(NSteps == 2 && Steps[0] == 0 && Steps[1] == 1);
+}
+
 static void test_missing_dump_is_harness_error(void)
 {
     make_run(0);
@@ -210,6 +230,7 @@ int main(int argc, char **argv)
     test_slow_ram_must_not_change();
     test_starts_from_a_later_dump();
     test_missing_dump_is_harness_error();
+    test_step_hook_sees_every_step();
     symbols_free(&Syms);
     puts("ok");
     return 0;
