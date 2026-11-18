@@ -1345,12 +1345,15 @@ static void test_game_flow(const uint8_t *adf)
 /* HiScoreShow ($C824) from demo1's frame $453, with TaskRender and
    TaskCopperSwap: the screen filled, the table printed and scrolled in a
    row a frame, the three walkers, then the epoch bumped after $226 ticks.
-   Then again with fire pressed half way through the reveal. */
+   Then again with fire pressed half way through the reveal, and again with
+   Space as the last key, so walker 2 drops what it carries ($CE70, $CD38). */
 static void test_hiscore_show(void)
 {
-    for (int cut = 0; cut < 2; cut++) {
+    for (int cut = 0; cut < 3; cut++) {
         assert(diff_load("work/ref/demo1/chip_453.bin", 0) == 0);
         dirty_free_memory();
+        if (cut == 2)
+            wr16(LastKeyCode, 0x40);
         TaskListsInit();
         spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
         spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
@@ -1361,7 +1364,7 @@ static void test_hiscore_show(void)
         orig_entries();
         int i = 0, walkers = 0;
         for (; i < 1000 && !Done; i++) {
-            if (cut && i == 0x70)
+            if (cut == 1 && i == 0x70)
                 both8(AttractAbort, 0xFF);
             frame_both(3);
             int n = 0;
@@ -1370,7 +1373,8 @@ static void test_hiscore_show(void)
             walkers = n > walkers ? n : walkers;
         }
         assert(Done);
-        assert(cut ? walkers == 0 && rd16(ObjectEpoch) == epoch : walkers == 3 && rd16(ObjectEpoch) == epoch + 1);
+        assert(cut == 1 ? walkers == 0 && rd16(ObjectEpoch) == epoch
+                        : walkers == 3 + (cut == 2) && rd16(ObjectEpoch) == epoch + 1);
     }
 }
 

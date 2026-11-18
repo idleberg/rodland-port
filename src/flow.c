@@ -344,9 +344,27 @@ void GameOver(void)
         WaitFrame();
 }
 
+/* $CD38: what walker 2 drops, falling faster each frame to $D1, then
+   its landed frame until the epoch moves on. */
+static void TaskWalkDrop(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_FRAME, 0x0201);
+    wr32(me + WALK_DX, 0); /* here the fall's speed */
+    do {
+        wr32(me + WALK_DX, rd32(me + WALK_DX) + 0x4000);
+        wr32(me + OBJ_Y, rd32(me + OBJ_Y) + rd32(me + WALK_DX));
+    } while ((int16_t)rd16(me + OBJ_Y) < 0xD1 && !ObjectStep());
+    wr16(me + OBJ_Y, 0xD1);
+    ObjectAnimStop();
+    wr8(me + OBJ_FRAME + 1, 0xC);
+    ObjectStepUntil();
+    ObjectExit();
+}
+
 /* $CE02: walks across the screen at its first height, then again at the
-   top until near WALK_TARGET, then its last animation until the epoch
-   moves on. */
+   top until near WALK_TARGET; with Space the last key, walker 2 drops what
+   it carries and goes; else its last animation until the epoch moves on. */
 static void Walk(void)
 {
     uint32_t me = CurrentTask;
@@ -369,8 +387,11 @@ static void Walk(void)
         if (ObjectStep())
             break;
     }
-    if (rd8(me + OBJ_FRAME) == 2 && rd16(LastKeyCode) == 0x40)
-        Untranslated("Walk key", 0xCE70);
+    if (rd8(me + OBJ_FRAME) == 2 && rd16(LastKeyCode) == 0x40) {
+        ObjectSpawnChild(TaskWalkDrop);
+        ObjectStep();
+        wr16(me + OBJ_WATCHED, (uint16_t)(rd16(me + OBJ_WATCHED) - 1)); /* $50E6: expired */
+    }
     ObjectAnim(0xCE97, 10);
     ObjectStepUntil();
     ObjectExit();
