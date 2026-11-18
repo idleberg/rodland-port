@@ -15,3 +15,6 @@ low_resolution = 1
 line_doubling = 0
 screenshots_output_mask = 1
 screenshots_output_prefix = shot
+# The Amiga Help key (the pause cheat: P, Help x5, P), on F1 as in the port;
+# the game doesn't read the Amiga's F1.
+keyboard_key_f1 = action_key_help
