@@ -20,9 +20,9 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 
 - [x] `master7` is recorded and captured, and its anchors are recorded here.
 - [x] Its fixture log and `parity_master7` ctest are in, and parity passes the whole run.
-- [ ] `$A0B6`'s bonus, sound effects `$B` and `$D` and the lift shot are translated.
-- [ ] `session1` reaches level 7, and its replay ctest passes.
-- [ ] `mise run test` passes, every parity ctest included.
+- [x] `$A0B6`'s bonus, sound effects `$B` and `$D` and the lift shot are translated.
+- [x] `session1` reaches level 7, and its replay ctest passes.
+- [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
 
@@ -33,6 +33,13 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - `LadderRun`'s taken branch (`$A794`): a ladder piece whose cell below is a ladder already goes at once (`ObjectExit`). Checked in `test_player_ladder_build`.
 - `$471A` (level 6's start): CPU time. The VBL at `$4718` caught the original still in `MapDraw` (`$BEBA`), so after the `$48BA` sync it was still in `SpawnTask` (`$5216`) at `$4719`. `TaskLevelEnd`, `TaskHurry` and `TaskScrollIn` are VBL tasks: their first step was `$471A`'s VBL, after its dump, where the port's was `$4719`'s (the scroll-in's first blits at `$2CA72`, `TaskLevelEnd`'s stack at `$58CB8`). Sync point `$48E0` (back from the `SpawnTaskVbl` for `TaskLevelEnd`, after `LevelSetup`) added to `SyncPoints`, and to the port before that spawn: 15 points plus capture's 4, 5 during a load: 20 of 20 slots, none left. A first try at `$48DC`, the `bsr` itself, logged `S 4718 48DC`: the VBL comes during the spawn's allocation (`$4F8C`), so only a PC after it sees the frame the task is linked in. Every run re-captured: master7 logs `S 4719 48E0`, master5 moved from `$1875` to `$1876`, the rest are unchanged. The oracle waits at `$48DC` for the `48E0` line, as the port does.
 - `$4CC2` (level 7's slide-in): CPU time, oracle too. Level 7's spawn is on time (`S 4C9E 48E0`), but the VBL at `$4C9F` caught the original in `PaletteSet`'s `ColorScaleNibble` (`$BC9C`), short of the scroll-in's spawn at `$C05E`. No breakpoint slot left, so a trace rule: `trace_slide_in_late` (the VBL caught an unsettled main list in `$BA94..$BCAD` or `$C04A..$C05E`), and `LevelSlideIn` waits a frame for each (`SlideInWait`, through `SlideInLateHook`); the oracle waits the same at `$C05E`. Checked in `test_reflog`. master7 passes in full; every other parity run and the oracle on all eight are clean.
+- 2026-11-17 (live play, `stop-20261117-232025.log`): stopped on level 5 at `$2681`, `untranslated: bonus at $A0B6`. The stop log replays to its end with the routines below. master7 never reached them, so parity hasn't seen them; accepted, as the Musashi tests cover every exit.
+- `TaskBonus4` (`$A0B6`): path 4's bonus. Taken, four balls out at (5, 3) turned a quarter each time (`$A0FC`); it waits for all four. Checked in `test_bonus_paths`, which resets `CopperListOther`'s restore records each frame for it, as `TaskRender` does: five sprites for 450 frames ran them over the code at `$4F8C` on Musashi.
+- `TaskBonusBall4` (`$A122`): a ball, for `$FA` ticks or until a hit clears its Beams pair. Checked in `test_bonus_paths`: the edge, the timeout and a cleared pair (the test clears one at frame 330) all reached.
+- `BallTurn` (`$A13E`) and `BallWall` (`$A1E2`): a wall (the floor map) or the screen's edge ahead on one axis turns that speed round, with sound `$B`. Checked through `test_bonus_paths`.
+- `TaskSfxRebound` (`$E572`) and its run (`$E59E`): sound effect `$B`, sample `$E5C6`, periods `$C8`..`$640` doubling a frame each, at volume `$20`, then `$C`. Checked in `test_sfx`.
+- 2026-11-18 (probing master7's parity run): the lift's score popup adds into Kickstart ROM (`ScorePopup`'s `$F80000` return, before `$A674`) 13 times, `$28DE`..`$4C47`, on `LevelIndex` 4 and 6: confirmed, as 01 said. Kind 5 first thinks at `$4777` (`LevelIndex` 6), and `EnemyLevelWith`'s kind 5 case runs 19 times. Parity passes over both.
+- 2026-11-18 (live play, `stop-20261118-090643.log`): `session1` is that log cut at `$4419`, `$190` frames after `LevelIndex` 7 (from `$4289`); it replays twice the same and ends on `LevelIndex` 7. The log goes on to a stop on `LevelIndex` 9 at `$57EA`, `untranslated: EnemyAttack kind 2 shot at $882E`, for a later ticket. `mise run test` passes, 23 of 23.
 
 ### Anchors
 

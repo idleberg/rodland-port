@@ -893,10 +893,10 @@ static void test_sprite_draw(void)
    side of the screen, then its VBL task a frame at a time until it ends:
    effects 0 (the rod, $DCD4), 1 (a smash, $DF08), 3 (a fall, $E2E6), 5 (the
    last smash, $E46A), 6 (a bonus out, $E50C), 7 (a bounce, $E762), 8 (a
-   blast, $E7D6), $A (one taken, $E5CE) and $D (a lift shot, $E7A0). */
+   blast, $E7D6), $A (one taken, $E5CE), $B (path 4's rebound, $E572) and $D (a lift shot, $E7A0). */
 static void test_sfx(void)
 {
-    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {7, 9}, {8, 51}, {0xA, 25}, {0xD, 13}}; /* the steps, then SfxEnd */
+    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {7, 9}, {8, 51}, {0xA, 25}, {0xB, 9}, {0xD, 13}}; /* the steps, then SfxEnd */
     for (size_t e = 0; e < sizeof fx / sizeof *fx; e++)
     for (uint16_t x = 0x40; x <= 0xC0; x += 0x80) {
         assert(diff_load(CHIP524, 0) == 0);
@@ -1016,13 +1016,14 @@ static void test_bonus_extra(void)
 }
 
 /* The bonuses of enemy paths 1 ($9E9C, a ball bouncing along the floor away
-   from the player, sound 7 a bounce) and 3 ($A31E, two halves shooting
-   out either way, faster each frame), from BonusTask, with sounds: each
+   from the player, sound 7 a bounce), 3 ($A31E, two halves shooting
+   out either way, faster each frame) and 4 ($A0B6, four balls bouncing off
+   the walls, sound $B, for $FA ticks), from BonusTask, with sounds: each
    rises and settles, then player 1 takes it at frame 300, or the shot
    epoch moves on, and all of it (sounds too) runs to its end. */
 static void test_bonus_paths(void)
 {
-    static const uint32_t paths[] = {0x9E9C, 0xA31E};
+    static const uint32_t paths[] = {0x9E9C, 0xA31E, 0xA0B6};
     for (size_t i = 0; i < sizeof paths / sizeof *paths; i++)
     for (int taken = 0; taken < 2; taken++) {
         assert(diff_load(CHIP524, 0) == 0);
@@ -1040,7 +1041,15 @@ static void test_bonus_paths(void)
                 both16(Player1 + P_X, (uint16_t)(rd16(b + OBJ_X) - 4)), both16(Player1 + P_Y, rd16(b + OBJ_Y));
             if (n == 300 && !taken)
                 both16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+            if (n == 330 && taken && paths[i] == 0xA0B6) /* a hit clears a ball's Beams pair ($A1BC) */
+                for (uint32_t e = Beams; e <= Beams + 0x1A; e += 0x1A)
+                    if (rd32(e + 0xA))
+                        both32(e + 0xA, 0), e = Beams + 0x1A;
             uint32_t dy = rd32(b + OBJ_DY);
+            if (paths[i] == 0xA0B6) { /* TaskRender's reset, as path 4's five sprites would */
+                uint32_t list = rd32(CopperListOther); /* run the restore records over code */
+                both32(list + 4, list + 0x1B0);
+            }
             both32(TickCount, rd32(TickCount) + 1);
             orig_call(0x5112);
             RunTaskListVbl();

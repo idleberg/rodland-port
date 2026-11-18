@@ -581,6 +581,29 @@ static void TaskSfxBonusTaken(void)
     SfxEnd();
 }
 
+/* $E59E: periods $C8, $190, $320 and $640, a frame each. */
+static void SfxReboundRun(void)
+{
+    for (uint16_t p = 0xC8; p <= 0x640; p <<= 1) {
+        SfxReg(6, p);
+        SfxWaitFrame();
+    }
+}
+
+/* $E572: effect $B, a path 4 ball off a wall: the run at volume $20, then
+   at $C. */
+static void TaskSfxRebound(void)
+{
+    SfxCheck();
+    SfxStart(0xE5C6, 4);
+    SfxDma();
+    SfxReg(8, 0x20);
+    SfxReboundRun();
+    SfxReg(8, 0xC);
+    SfxReboundRun();
+    SfxEnd();
+}
+
 /* $E762: effect 7, a bounce: the rod's sample, 8 frames, its volume and
    period falling. */
 static void TaskSfxBounce(void)
@@ -634,7 +657,7 @@ void PlaySfx(uint16_t n)
         return;
     static const TaskFn fx[0xE] = {[0] = TaskSfxRod, [1] = TaskSfxSmash, [2] = TaskSfxFlower, [3] = TaskSfxFall,
                                    [4] = TaskSfxLadder, [5] = TaskSfxLastSmash, [6] = TaskSfxBonusOut, [7] = TaskSfxBounce, [8] = TaskSfxBlast,
-                                   [0xA] = TaskSfxBonusTaken, [0xD] = TaskSfxLiftShot};
+                                   [0xA] = TaskSfxBonusTaken, [0xB] = TaskSfxRebound, [0xD] = TaskSfxLiftShot};
     TaskFn entry = fx[n];
     if (!entry)
         Untranslated("sound effect", rd32(0xDC00u + n * 4u));

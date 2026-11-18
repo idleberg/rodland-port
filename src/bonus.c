@@ -215,6 +215,86 @@ static void TaskBonusSpread(void)
     ObjectExit();
 }
 
+/* $A1E2: a wall at (dx, dy) from the object: a floor bit, or off the
+   screen. */
+static int BallWall(int16_t dx, int16_t dy)
+{
+    uint16_t x = (uint16_t)(ObjX() + dx), y = (uint16_t)(ObjY() + dy);
+    if (x >= 0x100 || y >= 0xE0)
+        return 1;
+    return rd16(FloorMap + (uint32_t)(y >> 4) * 2) >> (x >> 4) & 1;
+}
+
+/* $A13E: a wall ahead on one axis turns that speed round, with sound $B. */
+static void BallTurn(uint32_t speed, int16_t dx, int16_t dy)
+{
+    if (BallWall(dx, dy)) {
+        PlaySfx(0xB);
+        wr16(speed, (uint16_t)-rd16(speed));
+    }
+}
+
+#define BALL_END 0x170 /* the tick it ends at */
+
+/* $A122: a ball of path 4's bonus, at the whole pixels a frame in OBJ_DX
+   and OBJ_DY's high words, off the walls, for $FA ticks or until its
+   Beams pair is cleared by a hit. */
+static void TaskBonusBall4(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(me + OBJ_FRAME, 0x13);
+    ObjectAnim(0xA208, 1);
+    wr16(me + BALL_END, (uint16_t)(rd16(TickCount + 2) + 0xFA));
+    for (;;) {
+        if ((int16_t)rd16(me + OBJ_DX) >= 0)
+            BallTurn(me + OBJ_DX, 6, 0);
+        if ((int16_t)rd16(me + OBJ_DX) < 0)
+            BallTurn(me + OBJ_DX, -6, 0);
+        if ((int16_t)rd16(me + OBJ_DY) >= 0)
+            BallTurn(me + OBJ_DY, 0, 6);
+        if ((int16_t)rd16(me + OBJ_DY) < 0)
+            BallTurn(me + OBJ_DY, 0, -6);
+        wr16(me + OBJ_X, (uint16_t)(ObjX() + rd16(me + OBJ_DX)));
+        wr16(me + OBJ_Y, (uint16_t)(ObjY() + rd16(me + OBJ_DY)));
+        uint32_t at = rd32(me + B_SLOT);
+        if (rd16(me + BALL_END) <= rd16(TickCount + 2) || !rd32(at))
+            break;
+        wr16(at, (uint16_t)ObjX());
+        wr16(at + 2, (uint16_t)ObjY());
+        if (ObjectStep())
+            break;
+    }
+    wr32(rd32(me + B_SLOT), 0);
+    ObjectExit();
+}
+
+/* $A0B6: path 4's bonus. Taken, four balls out at (5, 3) and that turned a
+   quarter each time; it waits until all four are gone. */
+static void TaskBonus4(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_FRAME, 0x130D);
+    BonusOut();
+    if (ObjectExpired())
+        ObjectExit();
+    uint32_t b = rd32(me + B_SLOT);
+    int16_t dx = 5, dy = 3;
+    for (uint32_t at = b + BEAM_AT; at < b + BEAM_AT + 0x10; at += 4) { /* $A0FC */
+        uint32_t h = ObjectSpawnChild(TaskBonusBall4);
+        wr16(h + OBJ_DX, (uint16_t)dx);
+        wr16(h + OBJ_DY, (uint16_t)dy);
+        wr32(h + B_SLOT, at);
+        wr16(at, (uint16_t)(rd16(at) - 1));
+        int16_t t = dx;
+        dx = (int16_t)-dy, dy = t;
+    }
+    do
+        Yield();
+    while (rd32(b + BEAM_AT) | rd32(b + BEAM_AT + 4) | rd32(b + BEAM_AT + 8) | rd32(b + BEAM_AT + 0xC));
+    wr8(b, 0);
+    ObjectExit();
+}
+
 /* $9DDC: its place into its Beams entry, and a frame. */
 static void BlastStep(void)
 {
@@ -368,6 +448,7 @@ TaskFn BonusTask(uint32_t addr)
     case 0x9D72: return TaskBonusBlast;
     case 0x9E9C: return TaskBonusBall;
     case 0xA31E: return TaskBonusSpread;
+    case 0xA0B6: return TaskBonus4;
     case 0xA4AC: return TaskBonusExtra;
     }
     Untranslated("bonus", addr);
