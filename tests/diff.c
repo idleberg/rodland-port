@@ -116,6 +116,8 @@ static void DiskIoSeam(void)
     uint32_t sector = orig_reg(M68K_REG_D1) & 0xFFFF, count = orig_reg(M68K_REG_D2) & 0xFFFF;
     uint32_t dest = orig_reg(M68K_REG_A0), bad = !count || sector + count > 0x6E0;
     if (!bad) {
+        for (uint32_t i = 0, t = orig_reg(M68K_REG_A1); i < 0x3300; i++) /* bank.c's DiskRead: zeros' MFM */
+            orig_ram[(t + i) & (RAM_SIZE - 1)] = 0xAA;
         if ((orig_reg(M68K_REG_D3) & 0xFF) != 1)
             for (uint32_t i = 0; i < count * 512; i++)
                 orig_ram[(dest + i) & (RAM_SIZE - 1)] = Adf[sector * 512 + i];

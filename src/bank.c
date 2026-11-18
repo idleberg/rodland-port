@@ -20,6 +20,12 @@ uint32_t DiskRead(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest
 {
     if (!rd32(DiskTrackBuf))
         wr32(DiskTrackBuf, AllocMemWait(0x3300));
+    /* ponytail: the DMA leaves the track's MFM there, which the port doesn't
+       make; zeros' MFM stands in, so a block later allocated over it reads
+       as MFM does, never 0..3 (master8's E_BLOCKED at $644C). The real bytes
+       depend on where the read started on the track. */
+    for (uint32_t a = rd32(DiskTrackBuf), n = 0; n < 0x3300; n++)
+        wr8(a + n, 0xAA);
     if (DiskReadHook)
         DiskReadHook(rd32(DiskTrackBuf));
     return DiskIo(sector, count, flags, dest);

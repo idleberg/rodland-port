@@ -842,6 +842,43 @@ static void EnemyAnimOnce(uint32_t anim, uint16_t ticks)
         ObjectAnim(anim, ticks);
 }
 
+/* $8342: TaskEnemy's loop, a frame at a time, kept on screen, until it's
+   ended: one enemy fewer. */
+static void EnemyRun(void)
+{
+    do {
+        EnemyThink();
+        int16_t x = ObjX(), y = ObjY();
+        wr16(CurrentTask + OBJ_X, (uint16_t)(x < 8 ? 8 : x > 0xF8 ? 0xF8 : x));
+        wr16(CurrentTask + OBJ_Y, (uint16_t)(y > 0xC0 ? 0xC0 : y));
+        if (!rd8(DemoMode) && !rd8(TickCount + 3))
+            wr32(CurrentTask + E_TARGET, PlayerOther(rd32(CurrentTask + E_TARGET)));
+    } while (!ObjectStep());
+    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
+    ObjectExit();
+}
+
+/* $96DA: the enemy a kind 2 lets out: its kind, dropping (state 3) from 10
+   pixels beside it, facing the other way. No epoch watch of its own, no
+   wait for InGame, no puff. */
+static void TaskEnemyLetOut(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(me + OBJ_KIND, Kind());
+    wr32(me + E_TARGET, PlayerPick());
+    EnemyChargeTimer();
+    EnemyWaitTimer();
+    wr16(me + E_HITS, 3);
+    wr16(me + E_SPEED, 0xA);
+    wr16(me + E_STATE, 3);
+    wr16(me + E_TIMER, 0x2C);
+    uint8_t f = rd8(me + OBJ_FLAGS);
+    wr8(me + OBJ_FLAGS, f ^ 1);
+    wr8(me + E_DIR, f & 1 ? 0 : 2);
+    wr16(me + OBJ_X, (uint16_t)(ObjX() + (f & 1 ? -10 : 10)));
+    EnemyRun();
+}
+
 /* $87A2: state 7, attacking, each kind its own way, until E_TIMER runs
    out (or it's frozen, hit, on a lift or falling): then walks. */
 static void EnemyAttack(void)
@@ -860,8 +897,11 @@ static void EnemyAttack(void)
     t--;
     switch (Kind()) {
     case 2:
-        if (t == 0x20)
-            Untranslated("EnemyAttack kind 2 shot", 0x882E);
+        if (t == 0x20) { /* $882E: one enemy more, leaving path 1's bonus */
+            uint32_t o = EnemyShoot(TaskEnemyLetOut);
+            wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) + 1));
+            wr32(o + E_BONUS, 0x9E9C);
+        }
         EnemyAnimOnce(0x8982, 6);
         return;
     case 3:
@@ -1048,14 +1088,5 @@ void TaskEnemy(void)
     wr16(CurrentTask + E_TIMER, 4);
     EnemyAppear();
     wr8(CurrentTask + E_DIR, rd8(CurrentTask + OBJ_FLAGS) & 1 ? 2 : 0);
-    do {
-        EnemyThink();
-        int16_t x = ObjX(), y = ObjY();
-        wr16(CurrentTask + OBJ_X, (uint16_t)(x < 8 ? 8 : x > 0xF8 ? 0xF8 : x));
-        wr16(CurrentTask + OBJ_Y, (uint16_t)(y > 0xC0 ? 0xC0 : y));
-        if (!rd8(DemoMode) && !rd8(TickCount + 3))
-            wr32(CurrentTask + E_TARGET, PlayerOther(rd32(CurrentTask + E_TARGET)));
-    } while (!ObjectStep());
-    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
-    ObjectExit();
+    EnemyRun();
 }

@@ -258,7 +258,11 @@ static void disk_io(void)
         exit(1);
     }
     if (!bad) {
+        if (Track && Track != reg(M68K_REG_A1)) /* runner.c's TrackRead */
+            residue_take(&Res, Mem, Track, TRACK_LEN);
         Track = reg(M68K_REG_A1); /* the track buffer, masked as in runner.c */
+        for (uint32_t i = 0; i < TRACK_LEN; i++) /* bank.c's DiskRead: zeros' MFM */
+            Mem[(Track + i) & (MEM - 1)] = 0xAA;
         if ((flags & 0xFF) != 1)
             for (uint32_t i = 0; i < count * 512; i++)
                 Mem[(dest + i) & (MEM - 1)] = Adf[sector * 512 + i];

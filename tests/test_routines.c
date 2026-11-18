@@ -654,6 +654,34 @@ static void test_enemy_think(void)
             }
 }
 
+/* A kind 2 attacking ($882E, level 9 on): with its timer at $20 it lets out
+   an enemy ($96DA), one more left, path 1's bonus, 10 pixels to the side it
+   faces, facing the other way; then 150 frames of the new one on the VBL
+   list, dropping and walking off (one onto a ladder), each side mirrored. */
+static void test_enemy_let_out(void)
+{
+    const uint32_t o = 0x70000;
+    for (uint32_t m = 0; m < 2; m++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        TaskListsInit();
+        diff_sync();
+        both16(LevelIndex, 9), both16(EnemiesLeft, 2), both8(DemoMode, 0);
+        both32(o + OBJ_WATCH, EnemyEpoch), both16(o + OBJ_WATCHED, rd16(EnemyEpoch));
+        enemy_case(o, 2, 0x48, 0x60, 7, m, 0xC8, 0x20, 0x21);
+        uint32_t b = rd32(TaskListVbl) & 0x7FFFF;
+        assert(b != TaskListVbl && rd16(EnemiesLeft) == 3 && rd32(b + 0x158) == 0x9E9C);
+        int n = 0;
+        for (; n < 150 && rd32(TaskListVbl) != TaskListVbl; n++) {
+            both32(TickCount, rd32(TickCount) + 1);
+            orig_call(0x5112);
+            RunTaskListVbl();
+            assert(!CoreStopReason());
+            assert(diff_compare(stderr) == 0);
+        }
+        assert(n == 150 && rd16(b + 0x134) <= 2); /* out of the drop: walking or climbing */
+    }
+}
+
 /* PlayerTerrain ($ACB0) on an object at $70000 in master1's level: each
    direction byte, along five rows, at heights through a cell. */
 static void test_player_terrain(void)
@@ -1578,6 +1606,7 @@ int main(void)
     test_bank_free();
     test_enemy_go_along();
     test_enemy_think();
+    test_enemy_let_out();
     test_player_terrain();
     test_player_checks();
     test_object_on_lift();
