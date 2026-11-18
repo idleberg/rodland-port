@@ -1,6 +1,6 @@
 # 03: Close the remaining gap, parity intact
 
-Status: ready-for-agent
+Status: wontfix
 
 Spec: [Keep the EXTRA bonus within the frame budget](../spec.md). Only needed if [02](02-budget-test-default-build.md)'s test still fails on the default build.
 
@@ -15,3 +15,7 @@ Spec: [Keep the EXTRA bonus within the frame budget](../spec.md). Only needed if
 - [ ] `mise run test` passes.
 
 ## Comments
+
+### 2026-11-18: not needed
+
+02's `budget_extra` passes on the default (Release) build. 01 found display rendering, not the blitter, to be the dominant cost, and it is far under budget. The visible slowdown has to be on the SDL side of `src/main.c`, which this spec doesn't time.

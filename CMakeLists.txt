@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
 project(rodland C)
 
+# Release unless asked otherwise (ADR 0014): what `mise play` builds, and
+# what the frame budget is measured on.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
 # SDL3, static, for the playable executable only: the tools and tests stay
 # headless. Fetched before our C standard and warning flags: SDL's warnings aren't
 # ours to fix.
@@ -163,6 +169,15 @@ set_tests_properties(parity_master4 PROPERTIES SKIP_REGULAR_EXPRESSION "can't op
 add_test(NAME parity_master5 COMMAND parity --from 2 tests/fixtures/master5.log work/ref/master5
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master5 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# master5's EXTRA bonus within a frame budget (extra-frame-cost ticket 02),
+# skipped without its data. $1240..$1300 are its circling frames, where
+# ticket 01's --cost report found them. 40 ms is two 50 Hz frames: the worst
+# frame there measured 2.7 ms unoptimised and 0.6 ms in Release on Apple
+# Silicon, so a much slower CI host still passes; it fails only a large
+# regression (about 60x in Release), the kind a player sees.
+add_test(NAME budget_extra COMMAND parity --budget 40 1240-1300 --from 2 tests/fixtures/master5.log work/ref/master5
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(budget_extra PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # Levels 0..2, level 3 (scrolled in, bonuses 1 and 3, an enemy at the
 # screen's edge) and into level 4 (untranslated-stops ticket 02), skipped
 # without its data.

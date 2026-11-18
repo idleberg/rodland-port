@@ -9,11 +9,14 @@
    $ADF, else the fixture path. Never shipped. Exit codes in parity.h.
    parity --cost ...: any of the above, also timing each step and the
    DisplayRender after it, as the player pays them in one frame, and naming
-   the worst frames (extra-frame-cost ticket 01). Headless. */
+   the worst frames (extra-frame-cost ticket 01). Headless.
+   parity --budget <ms> <first>-<last> ...: --cost, and PARITY_DIFF if any
+   frame from <first> to <last> (hex) costs more than <ms> (ticket 02). */
 #include "core.h"
 #include "display.h"
 #include "runner.h"
 
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,6 +36,9 @@ static size_t NCosts, CapCosts;
 
 #define BUDGET_NS 20000000u /* a frame at 50 Hz */
 #define WORST 12
+/* --budget: the most a frame in [BudgetFirst, BudgetLast] may cost; 0 is none */
+static uint64_t BudgetNs;
+static uint32_t BudgetFirst, BudgetLast;
 
 static void cost_step(uint32_t at, uint64_t ns)
 {
@@ -60,16 +66,30 @@ static int by_cost(const void *a, const void *b)
     return x < y ? 1 : x > y ? -1 : 0;
 }
 
-static void cost_report(void)
+/* PARITY_DIFF if --budget's window went over it or was never reached */
+static int cost_report(void)
 {
-    uint64_t step = 0, render = 0;
-    size_t over = 0;
+    uint64_t step = 0, render = 0, worst = 0;
+    size_t over = 0, in = 0;
+    uint32_t worst_at = 0;
     for (size_t i = 0; i < NCosts; i++) {
         step += Costs[i].step, render += Costs[i].render;
         over += per_frame(&Costs[i]) > BUDGET_NS;
+        if (BudgetNs && Costs[i].at >= BudgetFirst && Costs[i].at <= BudgetLast) {
+            in++;
+            if (per_frame(&Costs[i]) > worst)
+                worst = per_frame(&Costs[i]), worst_at = Costs[i].at;
+        }
+    }
+    int rc = PARITY_OK;
+    if (BudgetNs) {
+        printf("budget: frames %X..%X, worst %X at %.3f ms of %.3f ms\n", (unsigned)BudgetFirst,
+               (unsigned)BudgetLast, (unsigned)worst_at, worst / 1e6, BudgetNs / 1e6);
+        if (!in || worst > BudgetNs)
+            rc = PARITY_DIFF;
     }
     if (!NCosts)
-        return;
+        return rc;
     printf("cost: %zu steps, mean step %.3f ms, mean render %.3f ms, %zu over %u ms a frame\n", NCosts,
            step / 1e6 / NCosts, render / 1e6 / NCosts, over, BUDGET_NS / 1000000);
     qsort(Costs, NCosts, sizeof *Costs, by_cost);
@@ -77,6 +97,7 @@ static void cost_report(void)
     for (size_t i = 0; i < NCosts && i < WORST; i++)
         printf("     %8X  %6u  %7.3f  %9.3f\n", (unsigned)Costs[i].at, (unsigned)Costs[i].frames,
                Costs[i].step / 1e6, Costs[i].render / 1e6);
+    return rc;
 }
 
 /* A replay's audio: FNV-1a over its PCM, whether any of it is sound, and
@@ -207,6 +228,18 @@ int main(int argc, char **argv)
     if (argc > 1 && strcmp(argv[1], "--cost") == 0) {
         RunnerStepHook = cost_step;
         argc--, argv++;
+    } else if (argc > 3 && strcmp(argv[1], "--budget") == 0) {
+        char *ms, *dash, *end;
+        BudgetNs = strtoul(argv[2], &ms, 10) * 1000000u;
+        BudgetFirst = (uint32_t)strtoul(argv[3], &dash, 16);
+        BudgetLast = (uint32_t)strtoul(*dash == '-' ? dash + 1 : dash, &end, 16);
+        /* strtoul takes a sign and spaces: only digits may start each number */
+        if (!isdigit((unsigned char)*argv[2]) || !isxdigit((unsigned char)*argv[3]) ||
+            !isxdigit((unsigned char)dash[*dash == '-']) || !BudgetNs || *ms || *dash != '-' || *end ||
+            BudgetLast < BudgetFirst)
+            return fail("--budget: <ms> <first>-<last>, hex frames", "");
+        RunnerStepHook = cost_step;
+        argc -= 3, argv += 3;
     }
     if (argc > 2 && strcmp(argv[1], "--from") == 0) {
         char *end;
@@ -225,7 +258,7 @@ int main(int argc, char **argv)
         argc = 3;
     }
     if (argc != 3)
-        return fail("usage: parity [--cost] [--from <frame>] <log> <refdir> | parity --boot <refdir> | parity --session <log> [--wav <file>]", "");
+        return fail("usage: parity [--cost | --budget <ms> <first>-<last>] [--from <frame>] <log> <refdir> | parity --boot <refdir> | parity --session <log> [--wav <file>]", "");
 
     char err[REFLOG_ERR_LEN];
     Symbols syms;
@@ -257,7 +290,9 @@ int main(int argc, char **argv)
     if (rc || inputlog_check_adf(&log, adf, len, err))
         return fail("input log: ", err);
     rc = sess ? session(&log, wav) : parity_run(&log, argv[2], from, &syms, stdout);
-    cost_report();
+    int over = cost_report();
+    if (!rc)
+        rc = over;
     inputlog_free(&log);
     symbols_free(&syms);
     return rc;
