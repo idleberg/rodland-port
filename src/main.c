@@ -222,20 +222,28 @@ static void open_audio(void)
    audio clock runs slower than the host's), it's dropped so sound doesn't
    drift from the picture; an empty queue gets a silent frame of lead so the
    device doesn't run dry between steps.
+   The cap and lead are checked once a step, at its first frame: a load's
+   frames go in as each runs (waited_frame), so rendering them inside the
+   step can't run the device dry.
    ponytail: a queue cap (a click when it trims); pace the game off the audio
    clock if drift or crackle shows up in long sessions. */
+static uint32_t PcmQueued; /* of the step's frames, put already; 0 before each step */
+
 static void queue_audio(void)
 {
     static const int16_t lead[2 * PAULA_FRAME_SAMPLES];
     uint32_t frames = PcmFrames < CORE_PCM_FRAMES ? PcmFrames : CORE_PCM_FRAMES;
-    if (!Audio || !frames)
+    if (!Audio || frames <= PcmQueued)
         return;
-    size_t queued = (size_t)SDL_GetAudioStreamQueued(Audio);
-    if (queued > AUDIO_CAP_FRAMES * sizeof *Pcm)
-        SDL_ClearAudioStream(Audio);
-    if (queued < sizeof *Pcm || queued > AUDIO_CAP_FRAMES * sizeof *Pcm)
-        SDL_PutAudioStreamData(Audio, lead, sizeof lead);
-    SDL_PutAudioStreamData(Audio, Pcm, (int)(frames * sizeof *Pcm));
+    if (!PcmQueued) {
+        size_t queued = (size_t)SDL_GetAudioStreamQueued(Audio);
+        if (queued > AUDIO_CAP_FRAMES * sizeof *Pcm)
+            SDL_ClearAudioStream(Audio);
+        if (queued < sizeof *Pcm || queued > AUDIO_CAP_FRAMES * sizeof *Pcm)
+            SDL_PutAudioStreamData(Audio, lead, sizeof lead);
+    }
+    SDL_PutAudioStreamData(Audio, Pcm[PcmQueued], (int)((frames - PcmQueued) * sizeof *Pcm));
+    PcmQueued = frames;
 }
 
 /* The frames a step waited through (a load, a sync point), rendered as they
@@ -251,6 +259,7 @@ static int NWaited; /* all of them, kept or not: the timing counts each */
 static void waited_frame(void)
 {
     char err[DISPLAY_ERR_LEN];
+    queue_audio(); /* before the render: the device keeps playing */
     if (NWaited < MAX_WAITED)
         DisplayRender(ram, Cop1lc, Waited[NWaited], err);
     NWaited++;
@@ -417,6 +426,7 @@ int main(int argc, char **argv)
             src.live_frame = Frame; /* the frame whose VblHandler comes next */
             uint32_t at = Frame;
             NWaited = 0;
+            PcmQueued = 0;
             if (step() == STEP_STOPPED) {
                 stop = CoreStopReason();
                 break;

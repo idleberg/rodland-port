@@ -30,3 +30,9 @@ Fix: `WaitedFrameHook` (`src/core.h`) is called after each frame the main list w
 - [x] Parity master1 to master7 and `budget_extra` pass, unchanged.
 - [ ] Seen in play: the EXTRA letters keep circling through the picture load (`mise play`, collect EXTRA, or `--log` a session that does).
 - [ ] `mise run test`: 23 of 25, with the same two failures as 02 (`frame` at `:194`, `parity_master8` at `$882E`).
+
+### 2026-11-18: audio dropout at loads, from the fix above
+
+Replaying the same session log showed a short sound dropout going from the interlude into the loading screen in `87cf712`, but not in the player built from `2f4f921`. Rendering the waited frames inside the step (about 0.5 ms each, so tens of ms for a level load) held back `queue_audio`, which ran only after the step, and the device ran dry. Now `waited_frame` puts each frame's PCM before rendering it, and `queue_audio` puts only the step's frames that haven't gone yet (`PcmQueued`). The cap and lead checks run once, at the step's first frame, so a load's frames aren't trimmed as they arrive.
+
+- [ ] Heard in play: no dropout at that transition (`build/rodland --log` of the same session).
