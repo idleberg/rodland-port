@@ -15,6 +15,16 @@ void ObjectWatch(uint32_t word)
 /* $50DA: nonzero once the watched word has changed. */
 int ObjectExpired(void) { return rd16(CurrentTask + OBJ_WATCHED) != rd16(rd32(CurrentTask + OBJ_WATCH)); }
 
+/* len bytes at off from the spawner's block, which for a $116-byte task
+   reach past it, maybe into an ended task's stack (ResidueCopyHook). */
+static void Inherit(uint32_t o, uint32_t me, uint32_t off, uint32_t len)
+{
+    for (uint32_t i = 0; i < len; i++)
+        wr8(o + off + i, rd8(me + off + i));
+    if (ResidueCopyHook)
+        ResidueCopyHook(o + off, me + off, len);
+}
+
 /* $53EC: a block on the VBL list, inheriting the spawner's watch, links,
    frame and position. */
 uint32_t ObjectAlloc(int16_t prio, TaskFn entry)
@@ -32,13 +42,11 @@ uint32_t ObjectAlloc(int16_t prio, TaskFn entry)
     wr16(o + OBJ_ANIM_LEFT, 0);
     wr32(o + OBJ_WATCH, rd32(me + OBJ_WATCH));
     wr16(o + OBJ_WATCHED, rd16(me + OBJ_WATCHED));
-    wr32(o + 0x15C, rd32(me + 0x15C));
-    wr32(o + 0x160, rd32(me + 0x160));
+    Inherit(o, me, 0x15C, 8);
     wr8(o + OBJ_FLAGS, 0);
     wr8(o + 0x169, 0);
-    wr16(o + OBJ_FRAME, rd16(me + OBJ_FRAME));
-    wr32(o + OBJ_X, rd32(me + OBJ_X));
-    wr32(o + OBJ_Y, rd32(me + OBJ_Y));
+    Inherit(o, me, OBJ_FRAME, 2);
+    Inherit(o, me, OBJ_X, 8);
     IntsOn();
     return o;
 }
@@ -143,11 +151,83 @@ static void ObjectDraw(void)
     if (rd8(o + OBJ_FLAGS) & 1)
         f = FrameMirrorGet(f);
     LeftD2Hi = 0; /* $5512: moveq #0,d2, the window's top */
-    if (rd8(Vars + 0x351F)) /* meaning unknown */
-        Untranslated("ObjectDraw short screen", 0x551E); /* its bottom $D0, not $E0 */
-    if (rd8(o + OBJ_FLAGS) & 0x60)
-        Untranslated("ObjectDraw both lists", rd8(o + OBJ_FLAGS) & 0x20 ? 0x5542 : 0x558A);
-    SpriteDraw(f, (int16_t)rd16(o + OBJ_X), (int16_t)rd16(o + OBJ_Y), rd32(CopperListOther));
+    int16_t x = (int16_t)rd16(o + OBJ_X), y = (int16_t)rd16(o + OBJ_Y);
+    int16_t bottom = rd8(BossStageOn) ? 0xD0 : 0xE0; /* $551E */
+    uint32_t other = rd32(CopperListOther), shown = rd32(CopperList), screen = rd32(BlitSource);
+    if (rd8(o + OBJ_FLAGS) & 0x20) { /* $5542: drawn into the screen too, that entry on the shown list */
+        SpriteDraw(f, x, y, bottom, other);
+        uint32_t from = rd32(screen + 4);
+        SpriteDraw(f, x, y, bottom, screen);
+        uint32_t n = rd32(screen + 4) - from;
+        if (!n)
+            return;
+        wr32(screen + 4, from);
+        wr16(from, 0); /* before the copy: the shown list gets a 0 size, which ends its queue */
+        uint32_t to = rd32(shown + 4);
+        wr32(shown + 4, to + n);
+        for (; n; n -= 2, from += 2, to += 2)
+            wr16(to, rd16(from));
+        LeftA3 = shown;
+        return;
+    }
+    if (rd8(o + OBJ_FLAGS) & 0x40) { /* $558A: its entry on the shown list and the screen too */
+        uint32_t from = rd32(other + 4);
+        SpriteDraw(f, x, y, bottom, other);
+        uint32_t n = rd32(other + 4) - from, a = rd32(shown + 4), b = rd32(screen + 4);
+        if (!n)
+            return;
+        wr32(shown + 4, a + n);
+        wr32(screen + 4, b + n);
+        for (; n; n -= 2, from += 2, a += 2, b += 2) {
+            wr16(a, rd16(from));
+            wr16(b, rd16(from));
+        }
+        wr16(a, 0);
+        wr16(b, 0);
+        LeftA3 = screen;
+        return;
+    }
+    SpriteDraw(f, x, y, bottom, other);
+}
+
+/* $5CFA: a frame, then frames while ObjectsHidden; $5CFE without the first. */
+static void ObjectStepShown(int step)
+{
+    if (step)
+        ObjectStep();
+    while (rd8(ObjectsHidden))
+        ObjectStep();
+}
+
+/* $5CB8: drawn into the screen for a frame, then hidden: it stays there as
+   background. */
+void ObjectVanish(void)
+{
+    uint32_t o = CurrentTask;
+    uint8_t f = rd8(o + OBJ_FLAGS);
+    wr8(o + OBJ_FLAGS, f | 0x10);
+    if (f & 0x10)
+        return;
+    ObjectStepShown(0);
+    wr8(o + OBJ_FLAGS, rd8(o + OBJ_FLAGS) | 0x20);
+    ObjectStepShown(1);
+    wr8(o + OBJ_FLAGS, (rd8(o + OBJ_FLAGS) & ~0x20) | 4);
+}
+
+/* $5CD8: shown again, its place in the screen restored from the boss
+   stage's second screen. */
+void ObjectReappear(void)
+{
+    uint32_t o = CurrentTask;
+    uint8_t f = rd8(o + OBJ_FLAGS);
+    wr8(o + OBJ_FLAGS, f & ~0x10);
+    if (!(f & 0x10))
+        return;
+    ObjectStepShown(0);
+    wr8(o + OBJ_FLAGS, (rd8(o + OBJ_FLAGS) & ~4) | 0x40);
+    ObjectStepShown(1);
+    wr8(o + OBJ_FLAGS, rd8(o + OBJ_FLAGS) & ~0x40);
+    ObjectStepShown(1);
 }
 
 /* $54BC: one frame of an object: animate, draw, priority by y, yield;

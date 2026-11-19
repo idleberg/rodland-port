@@ -147,7 +147,8 @@ void CopperClear(uint32_t at) { CopperRuns(at, 1); }
 
 /* $C292: frame f at (x, y), clipped to the play area, queued on list and
    cookie-cut into its bitplanes. The original takes the window in d2..d5;
-   ObjectDraw, its one caller so far, passes the play area. */
+   ObjectDraw, its one caller so far, passes the play area, its bottom
+   $D0 in the boss stage. */
 uint32_t LeftA3, LeftA4;
 /* d2's upper half as the original leaves it, for the btsts that read past
    a word (MapBit). ponytail: set only at the writers the oracle saw last
@@ -162,9 +163,9 @@ uint16_t LeftD2Hi;
    keeps its own) shows up as a parity difference, so add it then. */
 uint32_t LeftD3;
 
-void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list)
+void SpriteDraw(uint32_t f, int16_t x, int16_t y, int16_t bottom, uint32_t list)
 {
-    enum { top = 0, bottom = 0xE0, left = 0, right = 0x100 };
+    enum { top = 0, left = 0, right = 0x100 };
     x = (int16_t)(x - (int16_t)rd16(f + 4));
     y = (int16_t)(y - (int16_t)rd16(f + 6));
     int16_t width = (int16_t)rd16(f);
@@ -536,6 +537,21 @@ void CopperInit(void)
     wr32(BlitSource2, Screen);
     CopperListInit(Screen, 0x7810);
     CustomWrite(DMACON, 0x8080);
+}
+
+/* $BBA0: the boss stage's second screen at $CA6(a6), TaskRender's second
+   copy's source. */
+void BossScreenAlloc(void)
+{
+    wr32(BlitSource2, BossScreen);
+    CopperListInit(BossScreen, COPPER_PLANES);
+}
+
+/* $BBB0 */
+void BossScreenFree(void)
+{
+    wr32(BlitSource2, Screen);
+    FreeMem(rd32(BossScreen) - 2, COPPER_PLANES + 2);
 }
 
 /* $BAFE: both lists' moves for the 8 HUD bitplanes, TextBitmap's, $380 apart. */

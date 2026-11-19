@@ -48,6 +48,14 @@ uint32_t LevelRecordSet(void)
     return rec;
 }
 
+/* $5D06: the boss record for the level's tens, from $389A. */
+uint32_t BossRecordSet(void)
+{
+    uint32_t rec = 0x389Au + (uint16_t)(rd16(LevelIndex) / 10u * 0x74u);
+    wr32(LevelRecord, rec);
+    return rec;
+}
+
 /* $5F82: the map pack of level's group of ten (two for the first), and the
    group's first level. */
 uint16_t LevelMapPack(uint16_t level, uint16_t *first)
@@ -428,14 +436,15 @@ static void EnemiesSpawn(uint32_t rec)
     }
 }
 
-/* $48AE..$48C6 */
-void LevelSetup(void)
+/* $48AE..$48C6, and the boss stage's $4732..$474A */
+void LevelSetup(int sync)
 {
     uint32_t rec = rd32(LevelRecord);
     LevelFloors(rec);
     LevelFlowers(rec);
     LevelLadders(rec);
-    SyncPoint(0x48BA);
+    if (sync)
+        SyncPoint(0x48BA);
     LevelCellPairs(rec);
     LevelLifts(rec);
     LevelBobbers(rec);

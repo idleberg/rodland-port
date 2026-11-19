@@ -286,6 +286,9 @@ static void sync(uint32_t pc)
     if (pc == 0x5E2E) /* level.c's EnemySpawnWait, at the bsr EnemySpawn */
         while (trace_enemy_spawn_late(&RefTrace, Frame, (uint16_t)Read(ENEMIES_LEFT, 2)))
             vbl();
+    if (pc == 0x4732 || pc == 0x4770) /* flow.c's BossSetupWait, after the boss stage's MapDraw and PaletteSet */
+        while (trace_boss_setup_late(&RefTrace, Frame, pc == 0x4770))
+            vbl();
     if (pc == 0x48E0) /* waited for at the bsr before it, as flow.c does */
         return;
     if (pc == 0x48DC)

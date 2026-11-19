@@ -604,6 +604,23 @@ static void TaskSfxRebound(void)
     SfxEnd();
 }
 
+/* $E648: effect $C, a boss hit: the sample at $E69E, 27 frames, its
+   volume falling by 3 from $51, its length rising, its period a sweep. */
+static void TaskSfxBossHit(void)
+{
+    SfxCheck();
+    SfxStart(0xE69E, 0x40);
+    SfxDma();
+    for (uint16_t n = 0x51; n; n -= 3) {
+        uint16_t p = n & 0x10 ? (uint16_t)~n : n;
+        SfxReg(6, (uint16_t)(((p & 0xF) << 5) + ((0x64 - n) << 4)));
+        SfxReg(4, (uint16_t)((int16_t)(0x80 - n) >> 1));
+        SfxReg(8, n);
+        SfxWaitFrame();
+    }
+    SfxEnd();
+}
+
 /* $E762: effect 7, a bounce: the rod's sample, 8 frames, its volume and
    period falling. */
 static void TaskSfxBounce(void)
@@ -657,7 +674,7 @@ void PlaySfx(uint16_t n)
         return;
     static const TaskFn fx[0xE] = {[0] = TaskSfxRod, [1] = TaskSfxSmash, [2] = TaskSfxFlower, [3] = TaskSfxFall,
                                    [4] = TaskSfxLadder, [5] = TaskSfxLastSmash, [6] = TaskSfxBonusOut, [7] = TaskSfxBounce, [8] = TaskSfxBlast,
-                                   [0xA] = TaskSfxBonusTaken, [0xB] = TaskSfxRebound, [0xD] = TaskSfxLiftShot};
+                                   [0xA] = TaskSfxBonusTaken, [0xB] = TaskSfxRebound, [0xC] = TaskSfxBossHit, [0xD] = TaskSfxLiftShot};
     TaskFn entry = fx[n];
     if (!entry)
         Untranslated("sound effect", rd32(0xDC00u + n * 4u));

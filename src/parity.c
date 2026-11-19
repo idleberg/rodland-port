@@ -77,6 +77,15 @@ void residue_take_task(Residue *r, const uint8_t *port, uint32_t blk)
     residue_take(r, port, blk + STACK_LO, STACK_HI - STACK_LO);
 }
 
+void residue_copy(Residue *r, const uint8_t *port, uint32_t dst, uint32_t src, uint32_t len)
+{
+    for (uint32_t i = 0; i < len; i++) {
+        uint32_t s = (src + i) & (CHIP_LEN - 1);
+        if (r->held[s] && port[s] == r->val[s])
+            residue_take(r, port, dst + i, 1);
+    }
+}
+
 void residue_mask(const Residue *r, const uint8_t *port, uint8_t mask[CHIP_LEN])
 {
     for (uint32_t a = 0; a < CHIP_LEN; a++)

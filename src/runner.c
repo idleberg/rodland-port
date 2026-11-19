@@ -35,6 +35,7 @@ static void TrackRead(uint32_t track)
 }
 
 static void TaskEnded(uint32_t blk) { residue_take_task(&Res, ram, blk); }
+static void ResidueCopied(uint32_t dst, uint32_t src, uint32_t len) { residue_copy(&Res, ram, dst, src, len); }
 
 static void TrackAlloc(uint32_t addr, uint32_t size)
 {
@@ -90,6 +91,7 @@ static uint32_t TraceHudSite(uint32_t frame)
 static int TraceHudLap(uint32_t frame) { return trace_hud_differs(HudTrace, frame, ram); }
 static int TraceHudPast(uint32_t frame) { return trace_hud_past(HudTrace, frame); }
 static int TraceSlideInLate(uint32_t frame) { return trace_slide_in_late(HudTrace, frame); }
+static int TraceBossSetupLate(uint32_t frame, int palette) { return trace_boss_setup_late(HudTrace, frame, palette); }
 static int TraceEnemySpawnLate(uint32_t frame, uint16_t spawned)
 {
     return trace_enemy_spawn_late(HudTrace, frame, spawned);
@@ -128,12 +130,14 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     HudPastHook = TraceHudPast;
     SlideInLateHook = TraceSlideInLate;
     EnemySpawnLateHook = TraceEnemySpawnLate;
+    BossSetupLateHook = TraceBossSetupLate;
     CoreAttachInput(&src);
     Frame = from;
     Track = 0;
     AllocHook = TrackAlloc;
     DiskReadHook = TrackRead;
     TaskExitHook = TaskEnded;
+    ResidueCopyHook = ResidueCopied;
 
     int status = PARITY_OK;
     for (uint32_t next = from;;) {
@@ -160,11 +164,13 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     AllocHook = NULL;
     DiskReadHook = NULL;
     TaskExitHook = NULL;
+    ResidueCopyHook = NULL;
     HudTargetHook = NULL;
     HudLapHook = NULL;
     HudPastHook = NULL;
     SlideInLateHook = NULL;
     EnemySpawnLateHook = NULL;
+    BossSetupLateHook = NULL;
     CoreAttachInput(NULL);
     status = parity_finish(&p, status);
     trace_close(&trace);

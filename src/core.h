@@ -48,6 +48,10 @@ void TaskExit(void);
    The original's stack stays in the freed block and the port's doesn't;
    parity masks it (ADR 0011). */
 extern void (*TaskExitHook)(uint32_t blk);
+/* Called after the port copies [src, src + len) to dst where src can be such
+   a stack (ObjectAlloc's spawner fields past a $116-byte block), if set:
+   parity masks the copy as it masks the source. */
+extern void (*ResidueCopyHook)(uint32_t dst, uint32_t src, uint32_t len);
 
 /* Drops every coroutine and any stop, then gives each block linked into a
    task list a coroutine that starts at the resume point named by the
@@ -86,7 +90,13 @@ void BlitStart(uint32_t con, uint32_t masks, uint32_t c, uint32_t b, uint32_t a,
 void BlitQueueWait(void);
 void ScreenClear(void);
 void ScreenFill(void);                         /* $BBCA */
+void BossScreenAlloc(void);                    /* $BBA0 */
+void BossScreenFree(void);                     /* $BBB0 */
 void GameOverScreen(void);                     /* $4D00 */
+void BossStage(void);                          /* $46D2 */
+void BossClear(void);                          /* $4B3E */
+void TaskFireworks(void);                      /* $9838 */
+void TaskFlash(void);                          /* $BC28 */
 void GameOver(void);                           /* $C93A */
 void ScrollDownFrom(uint16_t n, uint32_t src); /* $C0B4 */
 void LevelSlideIn(TaskFn task);                 /* $C04A, $C050 */
@@ -106,7 +116,7 @@ void PrintNumber(uint32_t value, uint16_t digits); /* $C73C */
 void PaletteRefresh(void);
 void FadeOut(void);
 void BlitQueueAdd(uint16_t size, uint16_t mod, uint16_t off);
-void SpriteDraw(uint32_t f, int16_t x, int16_t y, uint32_t list);
+void SpriteDraw(uint32_t f, int16_t x, int16_t y, int16_t bottom, uint32_t list);
 /* a3 (the frame's mask) and a4 (its last plane's destination) as the last
    SpriteDraw left them. Yield saves no registers, so code that uses a3 or
    a4 after a yield without reloading writes through these.
@@ -165,7 +175,8 @@ void MapPackFreeStale(void);
 void MapPackUnref(void); /* $5FB8 */
 void MapPackLoadPending(void);
 void MapDraw(void);
-void LevelSetup(void);
+void LevelSetup(int sync); /* sync: LevelPlay's $48BA point, which the boss stage doesn't pass */
+uint32_t BossRecordSet(void);
 void FlowersAnimate(void); /* $BF24 */
 void TileDraw(uint16_t col, uint16_t row, uint16_t tile, int queue); /* $BF5E */
 
@@ -183,6 +194,8 @@ int ObjectSteps(uint16_t n);                      /* $549E */
 void ObjectStepUntil(void);                       /* $54B0 */
 void ObjectAnim(uint32_t anim, uint16_t ticks);   /* $5618 */
 void ObjectAnimStop(void);                        /* $5606 */
+void ObjectVanish(void);                          /* $5CB8: drawn into the screen, then hidden */
+void ObjectReappear(void);                        /* $5CD8 */
 void ObjectExit(void);                            /* $5476 */
 /* btst Dn at pc on a word just loaded: bits 16..31 would be the
    register's leftovers, which no map column reaches; those stop. */
@@ -313,6 +326,12 @@ extern int (*SlideInLateHook)(uint32_t frame);
 /* The main list waits out the frames SlideInLateHook gives, as at a sync
    point. */
 void SlideInWait(void);
+/* NULL, or nonzero when the reference was still in MapDraw (or with palette
+   PaletteSet) at frame's VBL (trace_boss_setup_late). */
+extern int (*BossSetupLateHook)(uint32_t frame, int palette);
+/* After the boss stage's MapDraw and its PaletteSet: the main list waits out
+   the frames BossSetupLateHook gives. */
+void BossSetupWait(int palette);
 /* NULL, or nonzero when the reference's VBL at frame came between two of
    EnemiesSpawn's spawns with no more than spawned enemies out
    (trace_enemy_spawn_late). */

@@ -189,6 +189,7 @@ int (*HudLapHook)(uint32_t frame);
 int (*HudPastHook)(uint32_t frame);
 int (*SlideInLateHook)(uint32_t frame);
 int (*EnemySpawnLateHook)(uint32_t frame, uint16_t spawned);
+int (*BossSetupLateHook)(uint32_t frame, int palette);
 int StepSettled;
 static int LastKnown; /* a step has run since the seed */
 static int Splits; /* steps in a row that ended at a split site (hud_split) */
@@ -384,6 +385,12 @@ void SyncPoint(uint32_t addr)
 void SlideInWait(void)
 {
     while (SlideInLateHook && SlideInLateHook(Frame))
+        WaitedFrame();
+}
+
+void BossSetupWait(int palette)
+{
+    while (BossSetupLateHook && BossSetupLateHook(Frame, palette))
         WaitedFrame();
 }
 

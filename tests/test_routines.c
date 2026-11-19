@@ -913,11 +913,13 @@ static void test_player_ladder_build(void)
 
 /* SpriteDraw ($C292) in the play area: a 32x16 frame at $70000 (its mask at
    $71000), its 4 planes blitted onto a list at $60000, clipped at each edge,
-   the top too, and once wholly above. */
+   the top too, and once wholly above; with the bottom at $E0 and at the boss
+   stage's $D0 ($551E), which cuts $C8 and $D8. */
 static void test_sprite_draw(void)
 {
-    static const int16_t at[][2] = {{8, 3}, {7, -5}, {-4, -1}, {0xF8, 0xD8}, {0x41, -0xF}, {0x20, -0x10}};
+    static const int16_t at[][2] = {{8, 3}, {7, -5}, {-4, -1}, {0xF8, 0xD8}, {0x41, -0xF}, {0x20, -0x10}, {0x40, 0xC8}};
     const uint32_t f = 0x70000, list = 0x6F000;
+    for (int16_t bottom = 0xE0; bottom >= 0xD0; bottom -= 0x10)
     for (size_t i = 0; i < sizeof at / sizeof *at; i++) {
         load();
         both16(f, 0x20), both16(f + 2, 0x10), both16(f + 4, 0), both16(f + 6, 0);
@@ -931,10 +933,10 @@ static void test_sprite_draw(void)
         diff_sync();
         m68k_set_reg(M68K_REG_A0, f), m68k_set_reg(M68K_REG_A1, list);
         m68k_set_reg(M68K_REG_D0, (uint16_t)at[i][0]), m68k_set_reg(M68K_REG_D1, (uint16_t)at[i][1]);
-        m68k_set_reg(M68K_REG_D2, 0), m68k_set_reg(M68K_REG_D3, 0xE0);
+        m68k_set_reg(M68K_REG_D2, 0), m68k_set_reg(M68K_REG_D3, (uint16_t)bottom);
         m68k_set_reg(M68K_REG_D4, 0), m68k_set_reg(M68K_REG_D5, 0x100);
         orig_call(0xC292);
-        SpriteDraw(f, at[i][0], at[i][1], list);
+        SpriteDraw(f, at[i][0], at[i][1], bottom, list);
         assert(!CoreStopReason());
         assert(diff_compare(stderr) == 0);
     }
@@ -944,10 +946,11 @@ static void test_sprite_draw(void)
    side of the screen, then its VBL task a frame at a time until it ends:
    effects 0 (the rod, $DCD4), 1 (a smash, $DF08), 3 (a fall, $E2E6), 5 (the
    last smash, $E46A), 6 (a bonus out, $E50C), 7 (a bounce, $E762), 8 (a
-   blast, $E7D6), $A (one taken, $E5CE), $B (path 4's rebound, $E572) and $D (a lift shot, $E7A0). */
+   blast, $E7D6), $A (one taken, $E5CE), $B (path 4's rebound, $E572), $C (a boss hit, $E648) and $D (a lift
+   shot, $E7A0). */
 static void test_sfx(void)
 {
-    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {7, 9}, {8, 51}, {0xA, 25}, {0xB, 9}, {0xD, 13}}; /* the steps, then SfxEnd */
+    static const struct { uint16_t n; int frames; } fx[] = {{0, 13}, {1, 14}, {3, 13}, {5, 16}, {6, 8}, {7, 9}, {8, 51}, {0xA, 25}, {0xB, 9}, {0xC, 28}, {0xD, 13}}; /* the steps, then SfxEnd */
     for (size_t e = 0; e < sizeof fx / sizeof *fx; e++)
     for (uint16_t x = 0x40; x <= 0xC0; x += 0x80) {
         assert(diff_load(CHIP524, 0) == 0);
@@ -1033,6 +1036,190 @@ static uint32_t spawn_obj_both(TaskFn fn, uint32_t entry)
     m68k_write_memory_32(b + TASK_SP, b + TASK_PRIO - 8);
     m68k_write_memory_32(b + TASK_PRIO - 8, entry);
     return b;
+}
+
+/* A boss of kind $16 ($7B3A, from TaskEnemy) alone on the VBL list in
+   master8's boss stage at $7081 (its bank, map and second screen in), each
+   side, player 1 below it and player 2 above: in from the side, still in
+   the screen (ObjectVanish), moving a row up and down into a free slot,
+   letting out minions ($7EBA) that arc out, walk, hop and are knocked away
+   by the rod; from frame 300 a rod tip on it three frames in every 40 (the
+   flash, sound $C, 200 points, knocked back, ObjectReappear), until the
+   ninth hit (1000) and it backs off and ends. */
+static void test_boss16(void)
+{
+    for (uint32_t m = 0; m < 2; m++) {
+        assert(diff_load("work/ref/master8/chip_7081.bin", 0) == 0);
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        uint32_t b = SpawnTaskVbl(0, 0x18C, TaskEnemy);
+        diff_sync();
+        orig_entries();
+        m68k_write_memory_32(b + TASK_SP, b + TASK_PRIO - 8); /* as spawn_obj_both */
+        m68k_write_memory_32(b + TASK_PRIO - 8, 0x82BE);
+        both8(InGame, 0xFF), both8(BossStageOn, 0xFF), both8(DemoMode, 0);
+        both16(EnemiesLeft, 1), both16(Vars + 0x15D8, 0), both8(Vars + 0x188C, 0);
+        both8(Vars + 0x1890, m ? 0x20 : 0x02); /* only its own slot taken */
+        both8(b + OBJ_FRAME, 0x16), both8(b + OBJ_FRAME + 1, 0), both8(b + OBJ_FLAGS, (uint8_t)m);
+        both16(b + OBJ_X, m ? 0x40 : 0xC0), both16(b + OBJ_Y, 0x68);
+        both32(b + OBJ_ANIM, 0), both32(b + OBJ_ANIM_START, 0), both32(b + OBJ_PARENT, 0), both32(b + OBJ_CHILDREN, 0);
+        for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN) /* 1 below it, 2 above */
+            both8(p, 0xFF), both8(p + P_HIT, 0xFF), both8(p + P_DYING, 0), both32(p + P_HOLD, 0), both32(p + P_CARRY, 0),
+                both16(p + P_X, 0x80), both16(p + P_Y, p == Player1 ? 0xA8 : 0x20);
+        int n = 0, hits = 0, moved = 0, minions = 0;
+        for (; n < 3000 && rd16(EnemiesLeft); n++) {
+            moved |= rd16(b + 0x134) == 1 ? 1 : rd16(b + 0x134) == 2 ? 2 : 0; /* up, down */
+            minions |= rd16(Vars + 0x15D8) != 0;
+            int hold = n >= 300 && n % 40 < 3;
+            both32(Player1 + P_HOLD, hold ? (uint32_t)rd16(b + OBJ_X) << 16 | rd16(b + OBJ_Y) : 0);
+            uint16_t e = rd16(b + 0x140);
+            frame_both(0);
+            hits += rd16(b + 0x140) == (uint16_t)(e - 1);
+        }
+        assert(n < 3000 && hits == 9 && moved == 3 && minions);
+        for (int i = 0; i < 600; i++) /* the minions, popups and sounds run out */
+            frame_both(0);
+    }
+}
+
+/* BossClear ($4B3E) from master8's $7BA2, after the boss stage, with
+   TaskRender and TaskCopperSwap: the two lines printed into both lists and
+   the screen, the fireworks (six bursts of sparks in bank $1A), 10000
+   points for player 1 only, $122 ticks. */
+static void test_boss_clear(void)
+{
+    assert(diff_load("work/ref/master8/chip_7BA2.bin", 0) == 0);
+    TaskListsInit();
+    spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+    spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+    spawn_both(TaskBody, 0x4B3E, 0, 0, 0);
+    Body = BossClear, Done = 0;
+    both8(Player1, 0xFF), both8(Player2, 0), both8(DemoMode, 0), both8(InGame, 0), both8(RenderInGame, 0);
+    uint32_t s1 = rd32(Player1 + P_SCORE), s2 = rd32(Player2 + P_SCORE);
+    diff_sync();
+    orig_entries();
+    int n = 0;
+    for (; n < 600 && !Done; n++)
+        frame_both(3);
+    assert(Done && n > 0x122);
+    assert(rd32(Player1 + P_SCORE) == s1 + 10000 && rd32(Player2 + P_SCORE) == s2);
+}
+
+/* TaskFlash ($BC28, from the boss's hit at $76AE) in master8's boss stage:
+   the palette tinted white by $30, back by 2 a frame, then exits. */
+static void test_task_flash(void)
+{
+    assert(diff_load("work/ref/master8/chip_7081.bin", 0) == 0);
+    TaskListsInit();
+    spawn_both(TaskFlash, 0xBC28, 1, 0, 0);
+    diff_sync();
+    orig_entries();
+    int n = 0;
+    for (; n < 40 && rd32(TaskListVbl) != TaskListVbl; n++)
+        frame_both(0);
+    assert(n == 0x19 && rd16(FadeTint) == 0);
+}
+
+/* TaskFireworks ($9838) alone on the main list in master8's boss stage,
+   with TaskRender and TaskCopperSwap: six bursts ($9872) $28 ticks apart,
+   each 16 sparks ($9896) thrown up in bank $1A, falling until they end. */
+static void test_fireworks(void)
+{
+    assert(diff_load("work/ref/master8/chip_7BA2.bin", 0) == 0);
+    TaskListsInit();
+    spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+    spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+    spawn_both(TaskFireworks, 0x9838, 0, 0, 0);
+    diff_sync();
+    orig_entries();
+    int n = 0, sparks = 0;
+    for (; n < 600 && (rd32(TaskListMain) != TaskListMain || rd32(rd32(rd32(TaskListVbl))) != TaskListVbl); n++) {
+        frame_both(1);
+        uint32_t c = 0;
+        for (uint32_t b = rd32(TaskListVbl); b != TaskListVbl; b = rd32(b))
+            c++;
+        if ((int)c - 2 > sparks)
+            sparks = (int)c - 2;
+    }
+    assert(n < 600 && sparks >= 16); /* a burst's 16 at once, and all ended */
+}
+
+/* ObjectVanish ($5CB8) then ObjectReappear ($5CD8) on a boss frame in
+   master8's boss stage: drawn into the screen as well ($5542) and hidden,
+   then its entry copied onto the shown list and the screen ($558A); with
+   BossStageOn and without (the bottom at $D0, $551E), high and low enough
+   to be cut, and with ObjectsHidden held for its first two frames. */
+static void BodyVanish(void)
+{
+    ObjectVanish();
+    ObjectReappear();
+}
+
+static void test_object_vanish(void)
+{
+    for (int c = 0; c < 8; c++) {
+        assert(diff_load("work/ref/master8/chip_7081.bin", 0) == 0);
+        Body = BodyVanish, Done = 0;
+        uint32_t b = spawn_obj_both(TaskBody, 0);
+        /* Musashi's side: jsr ObjectVanish; jsr ObjectReappear; then jsr Yield; bra.s */
+        static const uint16_t stub[] = {0x4EB9, 0, 0x5CB8, 0x4EB9, 0, 0x5CD8, 0x4EB8, 0x5122, 0x60FA};
+        for (uint32_t i = 0; i < sizeof stub / sizeof *stub; i++)
+            both16(b + 0x178 + i * 2, stub[i]);
+        m68k_write_memory_32(b + TASK_PRIO - 8, b + 0x178);
+        both8(BossStageOn, c & 1 ? 0xFF : 0), both8(ObjectsHidden, c & 4 ? 0xFF : 0);
+        both8(b + OBJ_FRAME, 0x16), both8(b + OBJ_FRAME + 1, 0), both8(b + OBJ_FLAGS, 0);
+        both16(b + OBJ_X, 0x80), both16(b + OBJ_Y, c & 2 ? 0xD8 : 0x60);
+        both32(b + OBJ_WATCH, EnemyEpoch), both16(b + OBJ_WATCHED, rd16(EnemyEpoch));
+        both32(b + OBJ_ANIM, 0), both32(b + OBJ_ANIM_START, 0), both32(b + OBJ_PARENT, 0), both32(b + OBJ_CHILDREN, 0);
+        int n = 0;
+        for (; n < 12 && !Done; n++) {
+            if (n == 2)
+                both8(ObjectsHidden, 0);
+            frame_both(0);
+        }
+        assert(Done && !(rd8(b + OBJ_FLAGS) & 0x74));
+    }
+}
+
+/* BossStage ($46D2) from master8's $6F54, level 9 cleared, player 1 in (no
+   TaskPlayer: it would wait for fire to join), with TaskRender and
+   TaskCopperSwap: loaded (instant), the boss map drawn, six kind $16
+   bosses in for 400 frames, song 8; then the bosses ended, the stage over,
+   BossClear (fireworks, 10000 points) and the second screen freed. */
+static void test_boss_stage(const uint8_t *adf)
+{
+    assert(diff_load("work/ref/master8/chip_6F54.bin", 0) == 0);
+    disk_instant(adf);
+    both8(FrameSkip, 0);
+    TaskListsInit();
+    spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+    spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+    spawn_both(TaskBody, 0x46D2, 0, 0, 0);
+    Body = BossStage, Done = 0;
+    both8(Player1, 0xFF), both8(Player2, 0), both8(DemoMode, 0);
+    uint32_t score = rd32(Player1 + P_SCORE);
+    uint16_t count = rd16(LevelCount);
+    diff_sync();
+    orig_entries();
+    int i = 0, moved = 0, in_game = 0, bosses = 0;
+    for (; i < 400 && !Done; i++) {
+        /* as test_demo: TaskLoading first runs after BossStage moved LevelCount on */
+        if (!moved && !rd8(InGame) && rd16(FadeDark) == 0x100 && rd16(LevelCount) == count + 1) {
+            both16(LevelCount, (uint16_t)(rd16(LevelCount) + 1));
+            moved = 1;
+        }
+        frame_both(3);
+        in_game += rd8(InGame) && rd8(BossStageOn);
+        if (rd16(EnemiesLeft) > bosses)
+            bosses = rd16(EnemiesLeft);
+    }
+    both16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1)); /* the bosses end */
+    for (; i < 2000 && !Done; i++)
+        frame_both(3);
+    assert(Done && in_game > 100 && bosses == 6 && rd16(SongRequest) == 0);
+    assert(rd32(Player1 + P_SCORE) >= score + 10000 && rd32(Vars + 0x10BC) == Vars + 0x89C);
+    disk_off();
 }
 
 /* The EXTRA letter an enemy leaves while the hurry is paused ($A4AC, from
@@ -1607,6 +1794,7 @@ int main(void)
     test_enemy_go_along();
     test_enemy_think();
     test_enemy_let_out();
+    test_boss16();
     test_player_terrain();
     test_player_checks();
     test_object_on_lift();
@@ -1617,6 +1805,10 @@ int main(void)
     test_task_hurry();
     test_enemy_look();
     test_bonus_extra();
+    test_boss_clear();
+    test_task_flash();
+    test_fireworks();
+    test_object_vanish();
     test_bonus_paths();
     test_print_number();
     test_scroll_down_from();
@@ -1634,6 +1826,7 @@ int main(void)
     test_attract(adf);
     test_level_pictures(adf);
     test_extra_bonus(adf);
+    test_boss_stage(adf);
     test_game_flow(adf);
     if ((f = fopen("work/ref/demo1/chip_453.bin", "rb"))) {
         fclose(f);

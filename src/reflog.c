@@ -432,6 +432,16 @@ int trace_slide_in_late(const Trace *t, uint32_t frame)
     return (pc >= 0xBA94 && pc < 0xBCAE) || (pc >= 0xC04A && pc <= 0xC05E);
 }
 
+int trace_boss_setup_late(const Trace *t, uint32_t frame, int palette)
+{
+    if (frame >= t->nframes || t->settled[frame])
+        return 0;
+    uint32_t pc = t->pc[frame];
+    if (palette) /* PaletteSet, PaletteWriteList; ColorTint, ColorScale, ColorScaleNibble */
+        return (pc >= 0xBA94 && pc < 0xBACC) || (pc >= 0xBC7A && pc < 0xBCAE);
+    return pc >= 0xBE8E && pc < 0xBF24;
+}
+
 int trace_enemy_spawn_late(Trace *t, uint32_t frame, uint16_t spawned)
 {
     static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_hud_differs' */
@@ -463,21 +473,39 @@ static uint32_t draw_yield(uint32_t pc)
     return at;
 }
 
+/* TaskImageSum's loop, a word a pass: a VBL there finds the main list
+   cycling, as in Yield (master8's $7280 hadn't drawn the score that changed
+   in it). */
+static int cycling(const Trace *t, uint32_t f)
+{
+    return t->settled[f] || (t->pc[f] >= 0x52D0 && t->pc[f] < 0x52E2);
+}
+
+/* The next frame's site, or the yield before its draw when it's mid-draw. */
+static uint32_t next_site(const Trace *t, uint32_t f)
+{
+    if (f + 1 >= t->nframes)
+        return 0;
+    uint32_t n = t->pc[f + 1];
+    return t->settled[f + 1] ? hud_site(n) : draw_yield(n);
+}
+
 uint32_t trace_hud_site(const Trace *t, uint32_t frame)
 {
     if (frame >= t->nframes)
         return 0;
     uint32_t pc = t->pc[frame];
-    if (t->settled[frame]) {
-        /* in Yield or MainLoop after a settled frame: TaskHud is between the
-           last site and the next frame's, which bounds it from above (master8's
-           $55CE had drawn EXTRA on its way to $55CF's $AED6), else at the last
-           (master8's $8F8 hadn't drawn the lives that changed in it) */
-        uint32_t f = frame;
-        while (!hud_site(t->pc[f]) && f && t->settled[f - 1] && !trace_hud_past(t, f)) {
-            uint32_t n = f + 1 < t->nframes ? t->pc[f + 1] : 0;
-            n = f + 1 < t->nframes && t->settled[f + 1] ? hud_site(n) : draw_yield(n);
-            if (n)
+    if (cycling(t, frame)) {
+        /* in Yield or MainLoop after a cycling frame, or in TaskImageSum:
+           TaskHud is between the last site and the next frame's, which bounds
+           it from above (master8's $55CE had drawn EXTRA on its way to $55CF's
+           $AED6), else at the last (master8's $8F8 hadn't drawn the lives that
+           changed in it) */
+        uint32_t f = frame, n;
+        if (!t->settled[f] && (n = next_site(t, f)) != 0)
+            return n;
+        while (!hud_site(t->pc[f]) && f && cycling(t, f - 1) && !trace_hud_past(t, f)) {
+            if ((n = next_site(t, f)) != 0)
                 return n;
             f--;
         }

@@ -78,6 +78,7 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define CopperListB (Vars + 0x492u)
 #define COPPER_PLANES 0x7700u              /* each list's bitplanes: 4 planes, $1DC0 apart */
 #define Screen (Vars + 0x89Cu)            /* the screen's bitplanes, 4 planes $1DC0 apart, 34 bytes a row */
+#define BossScreen (Vars + 0xCA6u)        /* the boss stage's second screen, a copper list struct like Screen */
 #define BlitSource (Vars + 0x10B8u)        /* two copper list structs TaskRender restores from */
 #define BlitSource2 (Vars + 0x10BCu)
 #define ObjectEpoch (Vars + 0x140Cu)       /* bumped to end every object watching it (ObjectSpawn's default) */
@@ -114,6 +115,7 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define Beams (Vars + 0x1842u)            /* two bonus beams, $1A apart (bonus.c) */
 #define CellPairs (Vars + 0x1580u)        /* two, 8 bytes each (x, y of each end), from the record's +8 and +$C */
 #define Lifts (Vars + 0x1876u)            /* two, 6 apart: +0 in use, +2 x, +4 y */
+#define BossStageOn (Vars + 0x351Fu)       /* set through the boss stage: ObjectDraw clips at $D0 */
 #define LevelOver (Vars + 0x3521u)
 #define GameQuit (Vars + 0x3522u)          /* set by QuitGame */
 #define PrintFireCuts (Vars + 0x3523u)     /* PrintString stops on fire; cleared after */

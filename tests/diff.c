@@ -12,6 +12,7 @@ uint32_t orig_cop1lc;
 /* Ended tasks' stacks, as parity masks them (ADR 0011). */
 static Residue Res;
 static void TaskEnded(uint32_t blk) { residue_take_task(&Res, ram, blk); }
+static void ResidueCopied(uint32_t dst, uint32_t src, uint32_t len) { residue_copy(&Res, ram, dst, src, len); }
 
 #define MAX_STEPS 10000000L
 #define CUSTOM 0xDFF000u
@@ -86,6 +87,7 @@ int diff_load(const char *path, uint32_t addr)
     diff_sync();
     memset(&Res, 0, sizeof Res);
     TaskExitHook = TaskEnded;
+    ResidueCopyHook = ResidueCopied;
     paula_free(&paula);
     paula_free(&orig_paula);
     paula = orig_paula = (Paula){0};

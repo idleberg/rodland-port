@@ -45,6 +45,9 @@ typedef struct {
 void residue_take(Residue *r, const uint8_t *port, uint32_t addr, uint32_t len);
 /* Records an ended task's stack range in its block, +$E..+$111 (ADR 0011). */
 void residue_take_task(Residue *r, const uint8_t *port, uint32_t blk);
+/* After the port copied [src, src + len) to dst: each byte that is recorded
+   and still held is recorded at dst too. */
+void residue_copy(Residue *r, const uint8_t *port, uint32_t dst, uint32_t src, uint32_t len);
 /* Sets mask[a] for each recorded byte port still holds. */
 void residue_mask(const Residue *r, const uint8_t *port, uint8_t mask[CHIP_LEN]);
 

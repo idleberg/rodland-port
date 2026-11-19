@@ -670,7 +670,7 @@ void LevelPlay(void)
     wr8(LevelOver, 0);
     wr8(GameQuit, 0);
     MapDraw();
-    LevelSetup();
+    LevelSetup(1);
     wr16(HurryOn, 0); /* and HurryPaused */
     wr32(Vars + 0x189E, 0);
     SyncPoint(0x48E0); /* $48E0 is after the spawn: the reference can take a VBL in its allocation (master7's $4718) */
@@ -710,6 +710,140 @@ void LevelPlay(void)
     for (size_t i = 0; i < sizeof banks / sizeof *banks; i++)
         BankUnref(banks[i]);
     wr8(ScreenCleared, 0);
+}
+
+/* $9896: a spark of bank $1A, one of 8 anims (the second set when the tick
+   count's bit 4 is set), thrown up at random, falling $28..$37 frames. */
+static void TaskSpark(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(me + OBJ_FRAME, 0x1A);
+    uint32_t anim = rd8(TickCount + 3) & 0x10 ? 0x9923 : 0x9908;
+    ObjectAnim(anim + (RandomNext() & 7), 2);
+    uint32_t r = RandomNext();
+    wr32(me + OBJ_DY, (0xFFFF0000u | (r & 0xFFFF)) << 3);
+    wr16(me + OBJ_DY, (uint16_t)(rd16(me + OBJ_DY) + 1));
+    wr32(me + OBJ_DX, (uint32_t)(int32_t)(int16_t)(r >> 16) << 3);
+    for (uint16_t n = (uint16_t)((RandomNext() & 0xF) + 0x28); n; n--) {
+        wr32(me + OBJ_DY, rd32(me + OBJ_DY) + 0x2000);
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + OBJ_DX));
+        wr32(me + OBJ_Y, rd32(me + OBJ_Y) + rd32(me + OBJ_DY));
+        ObjectStep(); /* expiry ignored */
+    }
+    ObjectExit();
+}
+
+/* $9872: a burst, 8 sparks twice, 10 ticks apart. */
+static void TaskBurst(void)
+{
+    for (int i = 0; i < 2; i++) {
+        for (int n = 0; n < 8; n++)
+            ObjectAlloc(0, TaskSpark); /* $53EA */
+        WaitTicks(0xA);
+    }
+    ObjectExit();
+}
+
+/* $9838: six bursts at random, $28 ticks apart. */
+void TaskFireworks(void)
+{
+    for (int n = 0; n < 6; n++) {
+        uint32_t o = ObjectSpawn(TaskBurst), r = RandomNext();
+        wr16(o + OBJ_X, (uint16_t)((r & 0x7F) + 0x40));
+        wr16(o + OBJ_Y, (uint16_t)((r >> 16 & 0x7F) + 0x20));
+        WaitTicks(0x28);
+    }
+    TaskExit();
+}
+
+/* $4B3E: the boss beaten: the two lines of text drawn into both lists and
+   then the screen, fireworks, 10000 points each, $122 ticks. */
+void BossClear(void)
+{
+    wr16(SongRequest, 0);
+    TextToLists();
+    PaletteSet(0x4C1A);
+    ScreenClear();
+    wr16(PrintDelay, 0);
+    wr32(PrintColours, 0x4BDA);
+    PrintString(0x4C3A);
+    FadeIn();
+    wr16(PrintDelay, 3);
+    wr32(PrintColours, 0x4BFA);
+    PrintString(0x4C47);
+    TextToScreen();
+    wr16(PrintDelay, 0);
+    wr32(PrintColours, 0x4BDA);
+    PrintString(0x4C3A);
+    wr32(PrintColours, 0x4BFA);
+    PrintString(0x4C47);
+    SpawnTaskMain(0, 0x116, TaskFireworks);
+    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
+        if (rd8(p))
+            wr32(p + P_SCORE, rd32(p + P_SCORE) + 0x2710);
+    WaitTicks(0x122);
+}
+
+/* $46D2: the boss stage after every tenth level: its record and map pack
+   ($21 + the tens) and a second screen, song 8, no hurry, no slide-in;
+   BossClear if it was won. */
+void BossStage(void)
+{
+    FadeOut();
+    ScreenClear();
+    LoadingScreen();
+    LevelBanksRef(BossRecordSet());
+    uint16_t level = rd16(LevelIndex);
+    wr16(MapFirstLevel, (uint16_t)-level); /* $5F72's d1, unused here */
+    MapPackRequest((uint16_t)(level / 10u + 0x21));
+    BankFreeUnused();
+    MapPackFreeStale();
+    BankLoadPending();
+    MapPackLoadPending();
+    DiskMotorOff();
+    wr32(LevelMap, rd32(MapMaps));
+    BossScreenAlloc();
+    wr16(LevelCount, (uint16_t)(rd16(LevelCount) + 1));
+    WaitFrame();
+    WaitFrame();
+    FadeOut();
+    wr8(LevelOver, 0);
+    wr8(GameQuit, 0);
+    MapDraw();
+    BossSetupWait(0); /* no sync point here, as LevelPlay's $48BA */
+    LevelSetup(0);
+    wr16(HurryOn, 0); /* and HurryPaused */
+    wr8(RenderInGame, 0);
+    wr8(Vars + 0x188C, 0); /* meaning unknown */
+    SpawnTaskVbl(0, 0x116, TaskLevelEnd);
+    PaletteSet(rd32(MapPalette));
+    BossSetupWait(1);
+    QueueClearBoth();
+    FadeIn();
+    wr8(Vars + 0x1890, 0x77); /* bits TaskBoss16 takes and gives back */
+    wr16(Vars + 0x15D8, 0);   /* meaning unknown */
+    wr8(InGame, 0xFF);
+    wr8(BossStageOn, 0xFF);
+    wr16(SongRequest, 8);
+    do
+        Yield();
+    while (AnyPlayerActive() && !rd8(LevelOver));
+    WaitTicks(0x1E);
+    wr8(InGame, 0);
+    wr8(BossStageOn, 0);
+    wr16(ObjectEpoch, (uint16_t)(rd16(ObjectEpoch) + 1));
+    wr16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+    wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
+    wr8(RenderInGame, 0);
+    BlitQueueWait();
+    wr16(PlayerEpoch, (uint16_t)(rd16(PlayerEpoch) + 1));
+    MapPackUnref();
+    LevelBanksUnref(rd32(LevelRecord));
+    FadeOut();
+    ScreenClear();
+    if (rd8(LevelOver))
+        BossClear();
+    BossScreenFree();
 }
 
 /* The EXTRA bonus screen ($CF34). */
@@ -1001,7 +1135,7 @@ static void PlayGame(void)
         if (!rd8(DemoMode) && AnyPlayerActive()) { /* $46A2 */
             SpawnTaskMain(0, 0x116, TaskImageSum);
             if ((rd16(LevelIndex) + 1) % 10 == 0)
-                Untranslated("PlayGame every tenth level", 0x46D2);
+                BossStage();
         }
         if (rd8(DemoMode) || !AnyPlayerActive())
             break;

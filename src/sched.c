@@ -26,6 +26,7 @@
 uint32_t CurrentTask;
 uint64_t YieldSites;
 void (*TaskExitHook)(uint32_t blk);
+void (*ResidueCopyHook)(uint32_t dst, uint32_t src, uint32_t len);
 void (*CoreStopHook)(void);
 static char StopReason[160];
 

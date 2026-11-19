@@ -68,6 +68,26 @@ static void test_freed_track_buffer_residue_is_masked(void)
     assert(!mask[0x6FFFF] && mask[0x70000] && !mask[0x70001] && mask[0x70010] && mask[0x732FF] && !mask[0x73300]);
 }
 
+/* A copy of residue the port still holds is residue too (ObjectAlloc's
+   spawner fields past a short block, master8's fireworks at $7C07); a byte
+   the port has written since, or that never was residue, isn't. */
+static void test_copied_residue_is_masked(void)
+{
+    static Residue r;
+    memset(&r, 0, sizeof r);
+    memset(port, 0, sizeof port);
+    lists(port, TaskListMain, BLOCK0);
+    port[0x40000] = 0x6F, port[0x40001] = 0xD8, port[0x40002] = 0x9A;
+    residue_take(&r, port, 0x40000, 2);
+    port[0x40001] = 0x11; /* written since */
+    for (int i = 0; i < 3; i++)
+        port[0x41000 + i] = port[0x40000 + i];
+    residue_copy(&r, port, 0x41000, 0x40000, 3);
+    parity_mask(port, 0, 0, mask);
+    residue_mask(&r, port, mask);
+    assert(mask[0x41000] && !mask[0x41001] && !mask[0x41002] && !mask[0x41003]);
+}
+
 static void test_vbl_register_save_is_masked(void)
 {
     memset(port, 0, sizeof port);
@@ -279,6 +299,7 @@ int main(int argc, char **argv)
     test_live_block_stack_is_masked();
     test_supervisor_stack_and_track_buffer_are_masked();
     test_freed_track_buffer_residue_is_masked();
+    test_copied_residue_is_masked();
     test_vbl_register_save_is_masked();
     test_text_scratch_is_masked();
     test_adjacent_differences_merge_into_named_run();

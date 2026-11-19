@@ -190,8 +190,9 @@ static int after_split(int splits, int differ)
 
 static void test_step_after_a_split_laps_by_the_hud(void)
 {
-    /* one split: AEDE at 1 (the split's yield, not a move), 3; then 7 more */
-    assert(after_split(1, 0) == 3 && after_split(1, 1) == 11);
+    /* one split: TaskHud held at it (master8's $5007), so AEDE at 1 and
+       the pass agreeing; then 7 more and the pass agreeing */
+    assert(after_split(1, 0) == 2 && after_split(1, 1) == 10);
     /* two: the first pass can end it; then 7 more and the pass agreeing */
     assert(after_split(2, 0) == 1 && after_split(2, 1) == 9);
 }

@@ -128,9 +128,14 @@
 00006106 TaskBoss19 code
 0000633C Boss19Beaten code
 000070AC TaskBoss18 code
+000076AE BossHitFlash code
 000076CC TaskBoss17 code
 00007B3A TaskBoss16 code
+00007EBA TaskBossMinion code
 000082BE TaskEnemy code
+00009838 TaskFireworks code
+00009872 TaskBurst code
+00009896 TaskSpark code
 00009A82 TaskHurry code
 00009AC8 TaskLevelEnd code
 00009E9C TaskBonusBall code
@@ -181,7 +186,10 @@
 0000BAFE TextPlanesSet code
 0000BB26 CopperInit code
 0000BB64 CopperListInit code
+0000BBA0 BossScreenAlloc code
+0000BBB0 BossScreenFree code
 0000BBD6 ScreenClear code
+0000BC28 TaskFlash code
 0000BC44 FadeOut code
 0000BC5E PaletteRefresh code
 0000BC66 FadeIn code

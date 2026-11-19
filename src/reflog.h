@@ -193,6 +193,14 @@ int hud_split(uint32_t site);
    ($BA94..$BCAD) or $C04A..$C05E. The spawn then waits a frame (master7's
    $4C9F; no breakpoint slot left for a sync point). */
 int trace_slide_in_late(const Trace *t, uint32_t frame);
+/* The boss stage's setup, which has no sync point: nonzero when the VBL at
+   frame caught the main list in MapDraw, MapDrawList or TileCopy
+   ($BE8E..$BF23), or with palette in PaletteSet ($BA94..$BACB, $BC7A..$BCAD,
+   not the fades between): what comes after waits a frame (master8's $6FD4
+   and $6FD9; LevelPlay's $48BA point covers MapDraw in a level).
+   ponytail: BlitStart, which TileCopy calls, is left out, as the ladders
+   after it call it too; a VBL caught there shows up as a parity difference. */
+int trace_boss_setup_late(const Trace *t, uint32_t frame, int palette);
 /* EnemiesLeft ($15D4(a6)), counted up by EnemySpawn. Inside tier 1. */
 #define ENEMIES_LEFT 0x20A5Cu
 /* Nonzero when the VBL at frame caught the main list between two of

@@ -396,6 +396,17 @@ static void test_hud_site(void)
     assert(!hud_split(0xAEDE) && !hud_split(0xAF8C) && !hud_split(0));
     assert(trace_hud_site(&t, 5) == 0 && trace_hud_site(&t, 6) == 0 && trace_hud_site(&t, 9) == 0);
 
+    /* caught in TaskImageSum's loop ($52D0..$52E1), which yields every pass:
+       as in Yield, the next frame's site (the yield before its draw), else
+       the last site back; a frame in Yield after one the same */
+    static uint32_t pcs6[] = {0x52DC, 0xAEDE, 0x52D4, 0xAF90, 0xAEE6, 0x52D4, 0x512C, 0xAEF6, 0x52E2, 0x52DC};
+    static uint8_t settled6[] = {0, 1, 0, 0, 1, 0, 1, 1, 0, 0};
+    Trace t6 = {.pc = pcs6, .settled = settled6, .nframes = 10};
+    assert(trace_hud_site(&t6, 0) == 0xAEDE && trace_hud_site(&t6, 2) == 0xAEDE);
+    assert(trace_hud_site(&t6, 5) == 0xAEE6 && trace_hud_site(&t6, 6) == 0xAEF6); /* master8's $745B, $745C */
+    assert(trace_hud_site(&t6, 8) == 0);                                          /* past the loop */
+    assert(trace_hud_site(&t6, 9) == 0);                                          /* nothing either way */
+
     /* a settled frame with no site just after a split: in Yield, TaskHud
        past the draw at the yield after it; after a settled site, that site
        (test_hud_site_after_site) */
@@ -418,6 +429,21 @@ static void test_hud_site(void)
     assert(trace_slide_in_late(&t3, 0) && trace_slide_in_late(&t3, 1) && trace_slide_in_late(&t3, 2));
     for (uint32_t f = 3; f <= 7; f++)
         assert(!trace_slide_in_late(&t3, f));
+
+    /* the boss stage's setup: the VBL caught the main list in MapDraw,
+       MapDrawList or TileCopy ($BE8E..$BF23), or with palette in PaletteSet
+       and its ColorScale helpers, not the fades between; not settled */
+    static uint32_t pcs4[] = {0xBE8E, 0xBEBA, 0xBF22, 0xBF24, 0xBE8C, 0xC39E, 0xBEBA};
+    Trace t4 = {.pc = pcs4, .settled = settled3, .nframes = 7};
+    assert(trace_boss_setup_late(&t4, 0, 0) && trace_boss_setup_late(&t4, 1, 0) && trace_boss_setup_late(&t4, 2, 0));
+    for (uint32_t f = 3; f <= 7; f++)
+        assert(!trace_boss_setup_late(&t4, f, 0));
+    assert(!trace_boss_setup_late(&t4, 1, 1));
+    static uint32_t pcs5[] = {0xBA94, 0xBACA, 0xBC7A, 0xBCA6, 0xBACC, 0xBC46, 0xBC68, 0xBCAE, 0xBCA6};
+    static uint8_t settled5[] = {0, 0, 0, 0, 0, 0, 0, 0, 1};
+    Trace t5 = {.pc = pcs5, .settled = settled5, .nframes = 9};
+    for (uint32_t f = 0; f <= 9; f++)
+        assert(trace_boss_setup_late(&t5, f, 1) == (f < 4) && !trace_boss_setup_late(&t5, f, 0));
 
     /* a main list head at $100 -> $200 -> $300 -> back to the head; the
        block at $300 is TaskHud, its stale sp at $3F0 holding $AEE2 */

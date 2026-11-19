@@ -1067,13 +1067,382 @@ void EnemyThink(void)
     }
 }
 
+/* The first boss stage's bosses (kind $16, $7B3A) and the minions they let
+   out ($7EBA). A boss stands in one of six slots, three rows a side, and
+   moves a row up or down into a free one. */
+#define BossSlots (Vars + 0x1890)   /* a bit a free slot, $77 at the start */
+#define BossBusy (Vars + 0x188C)    /* one boss at a time moves or lets out */
+#define BossMinions (Vars + 0x15D8) /* minions out */
+#define B_COOL 0x16E                /* boss: frames a rod hit is ignored */
+#define M_DY 0x16C                  /* minion: long, 16.16 */
+#define M_DY_END 0x170
+
+/* +1 for the face, the sign of a step. */
+static int16_t Facing(int16_t v) { return rd8(CurrentTask + OBJ_FLAGS) & 1 ? v : (int16_t)-v; }
+
+static void ObjAddX(int16_t dx) { wr16(CurrentTask + OBJ_X, (uint16_t)(ObjX() + dx)); }
+static void ObjAddY(int16_t dy) { wr16(CurrentTask + OBJ_Y, (uint16_t)(ObjY() + dy)); }
+
+/* subq.w #1 on E_TIMER: nonzero while it hadn't run out (no borrow). */
+static int TimerTick(void)
+{
+    uint16_t t = rd16(CurrentTask + E_TIMER);
+    wr16(CurrentTask + E_TIMER, (uint16_t)(t - 1));
+    return t != 0;
+}
+
+static void FrameSet(uint8_t f)
+{
+    ObjectAnimStop();
+    wr8(CurrentTask + OBJ_FRAME + 1, f);
+}
+
+/* $7DEA: the boss's slot bit: its row ($30 pixels each) on its side. */
+static uint8_t BossSlot(void)
+{
+    int16_t n = Facing(2);
+    uint16_t y = (uint16_t)ObjY();
+    int borrow;
+    do {
+        n++;
+        borrow = y < 0x30;
+        y = (uint16_t)(y - 0x30);
+    } while (!borrow);
+    return (uint8_t)(n & 7);
+}
+
+/* $7DC8 (below) and $7DA6 (above): an in player whose y + 8 is past the
+   boss's; a4 left on the one checked last. */
+static int BossPlayerPast(int below)
+{
+    for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN) {
+        LeftA4 = p;
+        int16_t py = (int16_t)(rd16(p + P_Y) + 8);
+        if (rd8(p + P_HIT) && (below ? py > ObjY() : py < ObjY()))
+            return 1;
+    }
+    return 0;
+}
+
+/* $7D2A: now and then a row up or down towards a player, into a free slot:
+   state 1 (up) or 2 (down), $30 frames. */
+static int BossMove(void)
+{
+    if (rd8(BossBusy) || RandomNext() & 0x1F)
+        return 0;
+    int down = (int8_t)RandomNext() < 0;
+    if (!BossPlayerPast(down) || (down ? ObjY() >= 0xC8 : ObjY() <= 0x38))
+        return 0;
+    uint8_t from = BossSlot(), to = (uint8_t)((from + (down ? 1 : -1)) & 7);
+    uint8_t slots = rd8(BossSlots);
+    wr8(BossSlots, slots | 1 << to);
+    if (slots & 1 << to)
+        return 0;
+    wr8(BossSlots, rd8(BossSlots) & ~(1 << from));
+    wr8(BossBusy, 0xFF);
+    wr16(CurrentTask + E_TIMER, 0x30);
+    wr16(CurrentTask + E_STATE, down ? 2 : 1);
+    return 1;
+}
+
+/* $7E04: now and then, while fewer than $B enemies and minions are out,
+   state $D: it lets one out. */
+static int BossLetOutCheck(void)
+{
+    if (rd8(BossBusy) || (int16_t)(rd16(EnemiesLeft) + rd16(BossMinions)) >= 0xB || RandomNext() & 0x3F)
+        return 0;
+    wr8(BossBusy, 0xFF);
+    wr16(CurrentTask + E_TIMER, 0x20);
+    wr16(CurrentTask + E_STATE, 0xD);
+    return 1;
+}
+
+/* $BC28: the screen tinted white, fading back over $18 frames. */
+void TaskFlash(void)
+{
+    wr16(FadeTint, 0x30);
+    do {
+        PaletteRefresh(); /* $BC5E */
+        WaitFrame();
+        wr16(FadeTint, (uint16_t)(rd16(FadeTint) - 2));
+    } while ((int16_t)rd16(FadeTint) > 0);
+    wr16(FadeTint, 0);
+    PaletteRefresh();
+    TaskExit(); /* $512E */
+}
+
+/* $76AE: the screen flashes white ($BC1A spawns the flash) and effect $C
+   plays. */
+static void BossHitFlash(void)
+{
+    SpawnTaskVbl(0, 0x116, TaskFlash);
+    PlaySfx(0xC);
+}
+
+/* $7E38: a rod tip on it, unless one just was: knocked $10 back, 200
+   points and state 3; the ninth hit 1000 and state 9. */
+static int BossHit(void)
+{
+    uint32_t me = CurrentTask;
+    if (rd16(me + B_COOL)) {
+        wr16(me + B_COOL, (uint16_t)(rd16(me + B_COOL) - 1));
+        return 0;
+    }
+    uint32_t p = PlayerHolding(0x30, 0x10);
+    if (!p)
+        return 0;
+    wr32(me + OBJ_RECORD, p);
+    BossHitFlash();
+    wr16(me + B_COOL, 0xA);
+    ObjectReappear();
+    ObjAddX(Facing(-0x10));
+    wr16(me + E_HITS, (uint16_t)(rd16(me + E_HITS) - 1));
+    if (!rd16(me + E_HITS)) {
+        ScorePopup(0x3E8);
+        wr16(me + E_TIMER, 0x30);
+        wr16(me + E_STATE, 9);
+    } else {
+        ScorePopup(0xC8);
+        wr16(me + E_TIMER, 0x10);
+        wr16(me + E_STATE, 3);
+    }
+    return 1;
+}
+
+/* $7EA6, $821C: a player it touches dies. */
+static void BossTouch(uint16_t dx, uint16_t dy)
+{
+    uint32_t p = PlayerTouching(dx, dy);
+    if (p) {
+        wr32(CurrentTask + OBJ_RECORD, p);
+        wr8(p + P_DYING, 0xFF);
+    }
+}
+
+static void TaskBossMinion(void);
+
+/* $7B9E */
+static void BossThink(void)
+{
+    uint32_t me = CurrentTask;
+    switch (rd16(me + E_STATE)) {
+    case 0xB: /* $7BDC: still, then into the screen */
+        if (BossHit() || BossLetOutCheck() || BossMove())
+            return;
+        BossTouch(0x30, 0x18);
+        FrameSet(0);
+        ObjectVanish();
+        return;
+    case 3: /* $7C00: knocked back */
+        ObjectReappear();
+        FrameSet(2);
+        if (TimerTick())
+            ObjAddX(Facing(1));
+        else
+            wr16(me + E_STATE, 0xB);
+        return;
+    case 2: /* $7C2E, $7C52: a row down or up */
+    case 1: {
+        int16_t dy = rd16(me + E_STATE) == 2 ? 1 : -1;
+        ObjectReappear();
+        FrameSet(0);
+        if (TimerTick())
+            ObjAddY(dy);
+        else {
+            wr8(BossBusy, 0);
+            wr16(me + E_STATE, 0xB);
+        }
+        return;
+    }
+    case 9: /* $7C76: beaten, backing off a step every $10 frames */
+        ObjectReappear();
+        FrameSet(2);
+        if (!TimerTick()) {
+            wr8(BossSlots, rd8(BossSlots) & ~(1 << BossSlot()));
+            wr16(me + OBJ_WATCHED, (uint16_t)(rd16(me + OBJ_WATCHED) - 1)); /* $50E6 */
+        } else if (!(rd16(me + E_TIMER) & 0xF))
+            ObjAddX(Facing(-0x10));
+        return;
+    case 0xE: /* $7CB0: in from the side */
+        FrameSet(0);
+        if (TimerTick())
+            ObjAddX(Facing(1));
+        else
+            wr16(me + E_STATE, 0xB);
+        return;
+    case 0xD: /* $7CD8: lets out a minion at $1E, another at $C if few are left */
+        if (BossHit()) {
+            wr8(BossBusy, 0);
+            return;
+        }
+        if (!TimerTick()) {
+            wr16(me + E_STATE, 0xB);
+            wr8(BossBusy, 0);
+            return;
+        }
+        ObjectReappear();
+        FrameSet(1);
+        uint16_t t = rd16(me + E_TIMER);
+        if (t == 0x1E || (rd16(EnemiesLeft) <= 2 && t == 0xC)) {
+            uint32_t m = ObjectAlloc(0, TaskBossMinion); /* $53EA */
+            wr8(m + OBJ_FLAGS, rd8(me + OBJ_FLAGS));
+        }
+        return;
+    }
+}
+
+/* $7B3A: a boss: after a wait by its height, in from the side $40 pixels,
+   then nine rod hits. */
+static void TaskBoss16(void)
+{
+    uint32_t me = CurrentTask;
+    ObjectWatch(EnemyEpoch);
+    do
+        Yield();
+    while (!rd8(InGame));
+    wr8(me + OBJ_FLAGS, rd8(me + OBJ_FLAGS) | 2);
+    wr16(me + TASK_PRIO, 0);
+    WaitTicks((int16_t)rd16(me + OBJ_Y) >> 1);
+    ObjAddY(-8);
+    wr16(me + E_TIMER, 0x40);
+    ObjAddX(Facing(-0x40));
+    wr16(me + E_HITS, 9);
+    wr16(me + B_COOL, 0);
+    wr16(me + E_STATE, 0xE);
+    do
+        BossThink();
+    while (!ObjectStep());
+    wr8(BossBusy, 0);
+    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
+    ObjectExit();
+}
+
+/* $8230: a rod tip on it: 100 points, it turns from the player and is
+   knocked up (state 9). Only M_DY's top word is cleared. */
+static int MinionCaught(void)
+{
+    uint32_t me = CurrentTask, p = PlayerHolding(0x10, 0xC);
+    if (!p)
+        return 0;
+    wr32(me + OBJ_RECORD, p);
+    ScorePopup(0x64);
+    ObjFlags(0, 1);
+    if ((int16_t)rd16(p + P_X) > ObjX())
+        ObjFlags(1, 0);
+    ObjAddY(-8);
+    wr16(me + E_TIMER, 0x1E);
+    wr16(me + M_DY, 0);
+    wr16(me + E_STATE, 9);
+    return 1;
+}
+
+static void AddY32(int32_t dy) { wr32(CurrentTask + OBJ_Y, rd32(CurrentTask + OBJ_Y) + (uint32_t)dy); }
+
+/* $7F30 */
+static void MinionThink(void)
+{
+    uint32_t me = CurrentTask;
+    int32_t dy;
+    switch (rd16(me + E_STATE)) {
+    case 0: /* $7F56: walking, now and then a hop between $50 and $B0 */
+        if (MinionCaught())
+            return;
+        BossTouch(0xC, 0xC);
+        ObjAddY(-8); /* $82AC */
+        int falling = EnemyFall();
+        ObjAddY(8);
+        if (falling) {
+            FrameSet(6);
+            return;
+        }
+        if (ObjX() >= 0x50 && ObjX() < 0xB0 && !(RandomNext() & 0xFF)) { /* $8270 */
+            wr32(me + M_DY, 0xFFFCC000u);
+            wr16(me + E_TIMER, 0x10);
+            wr16(me + E_STATE, 1);
+            return;
+        }
+        if (rd16(me + OBJ_X) > 0x100) { /* off the side */
+            wr16(me + OBJ_WATCHED, (uint16_t)(rd16(me + OBJ_WATCHED) - 1));
+            return;
+        }
+        if (rd32(me + OBJ_ANIM_START) != 0x802D)
+            ObjectAnim(0x802D, 2);
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + (uint32_t)Facing(1) * ((uint32_t)rd16(me + E_SPEED) << 12));
+        return;
+    case 1: /* $8154: a hop */
+        if (MinionCaught())
+            return;
+        BossTouch(0xC, 0xC);
+        dy = (int32_t)rd32(me + M_DY) + 0x1800;
+        wr32(me + M_DY, (uint32_t)dy);
+        if (dy >= 0x10000) {
+            wr16(me + E_STATE, 0);
+            return;
+        }
+        AddY32(dy);
+        FrameSet(6);
+        return;
+    case 0xE: /* $803C: out of the boss in an arc */
+        if (MinionCaught())
+            return;
+        BossTouch(0xC, 0xC);
+        dy = (int32_t)rd32(me + M_DY) + 0x1800;
+        wr32(me + M_DY, (uint32_t)dy);
+        if (dy >= (int32_t)rd32(me + M_DY_END)) {
+            wr16(me + E_STATE, 0);
+            return;
+        }
+        AddY32(dy);
+        FrameSet(6);
+        ObjAddX(Facing(1));
+        return;
+    case 9: /* $81BC: knocked up and away */
+        if (!TimerTick()) {
+            wr16(me + OBJ_WATCHED, (uint16_t)(rd16(me + OBJ_WATCHED) - 1));
+            return;
+        }
+        FrameSet(7);
+        ObjAddX(Facing(-2));
+        AddY32((int32_t)rd32(me + M_DY));
+        ObjAddY(-1);
+        wr32(me + M_DY, rd32(me + M_DY) + 0x1800);
+        return;
+    }
+}
+
+/* $7EBA: a minion, out of the boss, until it's knocked away or walks off. */
+static void TaskBossMinion(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(BossMinions, (uint16_t)(rd16(BossMinions) + 1));
+    wr8(me + OBJ_FLAGS, rd8(me + OBJ_FLAGS) | 2);
+    wr16(me + TASK_PRIO, 0x101);
+    ObjectWatch(ShotEpoch);
+    wr16(me + E_SPEED, 0x10);
+    wr32(me + M_DY, 0xFFFE0000u);
+    if (Kind() != 0x16)
+        Untranslated("TaskBossMinion kind", 0x7EE0); /* the later bosses' */
+    wr32(me + M_DY_END, 0x20000);
+    wr16(me + E_STATE, 0xE);
+    wr16(me + E_TIMER, 0x10);
+    do
+        MinionThink();
+    while (!ObjectStep());
+    wr16(BossMinions, (uint16_t)(rd16(BossMinions) - 1));
+    ObjectExit();
+}
+
 /* $82BE: an enemy, by type; until InGame they all wait. */
 void TaskEnemy(void)
 {
     uint8_t type = Kind();
     wr8(CurrentTask + OBJ_KIND, type);
-    if (type >= 0x16 && type <= 0x19)
-        Untranslated("TaskEnemy type", 0x6106);
+    if (type == 0x16) {
+        TaskBoss16();
+        return;
+    }
+    if (type >= 0x17 && type <= 0x19)
+        Untranslated("TaskEnemy type", type == 0x17 ? 0x76CC : type == 0x18 ? 0x70AC : 0x6106);
     ObjectWatch(EnemyEpoch);
     do
         Yield();
