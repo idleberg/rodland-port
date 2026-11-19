@@ -21,8 +21,8 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - [x] `master9` is recorded and captured, and its anchors are recorded here.
 - [x] Its fixture log and `parity_master9` ctest are in, and parity passes the whole run.
 - [x] `$A20E`'s bonus is translated.
-- [ ] `session1` reaches level 14, and its replay ctest passes.
-- [ ] `mise run test` passes, every parity ctest included.
+- [x] `session1` reaches level 14, and its replay ctest passes.
+- [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
 
@@ -35,6 +35,8 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - `$72FB` (level 14's start, after picture 3): the runner compared a frame the port passed inside a step (`LoadingScreen`'s `$4E18` wait, then the level's loads) against the RAM after the step. It now compares before each waited frame's VBL too (`WaitingFrameHook`, `compare_pending`). Then CPU time: `ScreenClear`'s blits drained on the real blitter until after `$72FB`, settled before the "Loading" print; the port's blits are instant. No breakpoint slot left, so a trace rule: `trace_loading_late` (the reference's `PrintColours` not yet `$CEC2`, which `LoadingScreen` sets next, but within `$40` frames), waited after `LoadingScreen`'s `ScreenClear` (`LoadingWait`); the oracle the same at `$4DFC`. master1..8, 8-2, demo1 and boot still pass. Checked in `test_reflog`. Next: `EnemyAttack kind 8 swoop at $887A` (`$7537`, `LevelIndex` 14).
 - `EnemyAttack` kind 8's swoop (`$887A`, `enemy.c`, level 14 on): below `$52` left, pulled towards its player by `E_SWOOP` (`+$16C`, `$1000` up or down, from its look at `$904C`), turned back at `$10` left; `OBJ_DY` at most a pixel a frame either way, half a pixel a frame along the way it faces, anim `$89B9`. `parity_master9` passes the whole run (17223 settled frames).
 - Checked in `test_routines`: `test_bonus_paths` with path 5 (`$A20E`, taken or not, a spark's pair cleared by a hit) and `test_enemy_swoop` (up and down, both facings, `$64` frames to the walk).
+- 2026-11-19: `mise run test` passes, 27 of 27, at `01b6d0c`. Still to do: `session1` from a live play to level 14.
+- 2026-11-19 (live play, `last-session.log`, `$6AE5` frames, no stop): the first play ran on the Goonies trainer crack (the play binary takes the remembered ADF, not `$ADF`), so it was played again on CSL. `LevelIndex` turns 14 by `$6666`; `session1` is that log cut at `$67F6`, `$190` frames later: `session: 67F6 frames, replayed twice the same, audio too, ends on level 14`.
 
 ### Anchors
 
