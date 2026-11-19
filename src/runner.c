@@ -90,11 +90,35 @@ static uint32_t TraceHudSite(uint32_t frame)
 }
 static int TraceHudLap(uint32_t frame) { return trace_hud_differs(HudTrace, frame, ram); }
 static int TraceHudPast(uint32_t frame) { return trace_hud_past(HudTrace, frame); }
+static int TraceHudBound(uint32_t frame) { return trace_hud_bound(HudTrace, frame); }
 static int TraceSlideInLate(uint32_t frame, uint16_t tasks) { return trace_slide_in_late(HudTrace, frame, tasks); }
 static int TraceBossSetupLate(uint32_t frame, int palette) { return trace_boss_setup_late(HudTrace, frame, palette); }
+static int TracePrintLate(uint32_t frame, uint16_t col, uint16_t row)
+{
+    return trace_print_late(HudTrace, frame, col, row);
+}
+static int TraceLoadingLate(uint32_t frame) { return trace_loading_late(HudTrace, frame); }
 static int TraceEnemySpawnLate(uint32_t frame, uint16_t spawned)
 {
     return trace_enemy_spawn_late(HudTrace, frame, spawned);
+}
+
+/* The frames up to Frame not yet compared: after a step, and before each
+   VBL the main list waits through inside one (a sync point's or a load's),
+   so a frame the reference settled in is checked then, not after the step
+   (master9's $72FB, inside LoadingScreen's $4E18 wait). */
+static Parity *Run;
+static const InputLog *RunLog;
+static uint32_t RunNext;
+static int RunStatus;
+static void compare_pending(void)
+{
+    for (; RunStatus == PARITY_OK && RunNext <= Frame && RunNext < RunLog->nframes; RunNext++) {
+        if (rd32(DiskTrackBuf))
+            Track = rd32(DiskTrackBuf);
+        Run->track = Track, Run->track_len = Track ? TRACK_LEN : 0;
+        RunStatus = parity_frame(Run, ram, RunNext);
+    }
 }
 
 int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Symbols *syms, FILE *out)
@@ -128,9 +152,12 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     HudTargetHook = TraceHudSite;
     HudLapHook = TraceHudLap;
     HudPastHook = TraceHudPast;
+    HudBoundHook = TraceHudBound;
     SlideInLateHook = TraceSlideInLate;
     EnemySpawnLateHook = TraceEnemySpawnLate;
     BossSetupLateHook = TraceBossSetupLate;
+    PrintLateHook = TracePrintLate;
+    LoadingLateHook = TraceLoadingLate;
     CoreAttachInput(&src);
     Frame = from;
     Track = 0;
@@ -139,28 +166,28 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     TaskExitHook = TaskEnded;
     ResidueCopyHook = ResidueCopied;
 
-    int status = PARITY_OK;
-    for (uint32_t next = from;;) {
-        for (; status == PARITY_OK && next <= Frame && next < log->nframes; next++) {
-            if (rd32(DiskTrackBuf))
-                Track = rd32(DiskTrackBuf);
-            p.track = Track, p.track_len = Track ? TRACK_LEN : 0;
-            status = parity_frame(&p, ram, next);
-        }
-        if (status != PARITY_OK || next >= log->nframes)
+    Run = &p, RunLog = log, RunNext = from, RunStatus = PARITY_OK;
+    WaitingFrameHook = compare_pending;
+    for (;;) {
+        compare_pending();
+        if (RunStatus != PARITY_OK || RunNext >= log->nframes)
             break;
         uint32_t at = Frame;
         uint64_t t0 = host_ns();
         int step = CoreStep();
         if (step != STEP_STOPPED && RunnerStepHook)
             RunnerStepHook(at, host_ns() - t0);
+        if (RunStatus != PARITY_OK)
+            break;
         if (step == STEP_STOPPED) {
             fprintf(out, "frame %X: %s\n", at, CoreStopReason());
-            status = PARITY_DIFF;
+            RunStatus = PARITY_DIFF;
         } else if (step == STEP_CAPPED) {
             fprintf(out, "frame %X: the main list didn't settle in %d passes\n", at, STEP_MAX_PASSES);
         }
     }
+    WaitingFrameHook = NULL;
+    int status = RunStatus;
     AllocHook = NULL;
     DiskReadHook = NULL;
     TaskExitHook = NULL;
@@ -168,9 +195,12 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     HudTargetHook = NULL;
     HudLapHook = NULL;
     HudPastHook = NULL;
+    HudBoundHook = NULL;
     SlideInLateHook = NULL;
     EnemySpawnLateHook = NULL;
     BossSetupLateHook = NULL;
+    PrintLateHook = NULL;
+    LoadingLateHook = NULL;
     CoreAttachInput(NULL);
     status = parity_finish(&p, status);
     trace_close(&trace);

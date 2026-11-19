@@ -49,6 +49,7 @@ static uint8_t Adf[ADF_LEN];
 static Blitter Blit;
 static int Intena = 0xC020, Vertb;
 static const InputFrame *Cur;
+static int Overran; /* the VBL read the logged overrun at $BD44 */
 static InputSource Src;
 static uint32_t Frame;
 static uint64_t Sites;
@@ -83,7 +84,7 @@ static unsigned Read(unsigned a, unsigned n)
     if ((a & ~1u) == 0xDFF002) /* DMACONR: BBUSY clear, blits are instant */
         return 0;
     if ((a & ~1u) == 0xDFF01E) /* INTREQR at $BD44 */
-        return Cur && Cur->ovr ? 0x20 : 0;
+        return (Overran = Cur && Cur->ovr) ? 0x20 : 0;
     /* Kickstart ROM: ScorePopup adds to a stale record pointer there (re/notes.md).
        ponytail: no ROM image, so 0; load one if a read's value ever matters */
     if (a >= ROM_START)
@@ -289,6 +290,12 @@ static void sync(uint32_t pc)
     if (pc == 0x4732 || pc == 0x4770) /* flow.c's BossSetupWait, after the boss stage's MapDraw and PaletteSet */
         while (trace_boss_setup_late(&RefTrace, Frame, pc == 0x4770))
             vbl();
+    if (pc == 0x4DFC) /* level.c's LoadingWait, after ScreenClear */
+        while (trace_loading_late(&RefTrace, Frame))
+            vbl();
+    if (pc == 0xC61A) /* gfx.c's PrintLateWait, at BigGlyph's entry */
+        while (trace_print_late(&RefTrace, Frame, (uint16_t)Read(PRINT_COL, 2), (uint16_t)Read(PRINT_COL + 2, 2)))
+            vbl();
     if (pc == 0x48E0) /* waited for at the bsr before it, as flow.c does */
         return;
     if (pc == 0x48DC)
@@ -311,6 +318,9 @@ static void sync(uint32_t pc)
 static uint32_t Resumed; /* the split site TaskHud will return to from that Yield */
 static int SumGo, SumHeld; /* TaskImageSum's logged frame has come; its d0 is in SumD0 */
 static uint32_t SumD0;
+static uint32_t Stay, StayFrame; /* frame.c's HudStay */
+/* frame.c's HudTarget */
+static uint32_t hud_target(void) { return Stay && Frame == StayFrame ? Stay : trace_hud_site(&RefTrace, Frame); }
 static int Hold; /* frame.c's HudHold: TaskHud back to its bsr Yield (HudSite) each time it returns */
 static void pass(void)
 {
@@ -323,7 +333,7 @@ static void pass(void)
         }
         if (pc == Resumed && !(Hold && HudSite == pc)) { /* held at a split: yields there again */
             Resumed = 0;
-        } else if (hud_split(pc) && trace_hud_site(&RefTrace, Frame) == pc) {
+        } else if (hud_split(pc) && hud_target() == pc) {
             uint32_t sp = reg(M68K_REG_A7) - 4;
             Write(sp, pc, 4);
             m68k_set_reg(M68K_REG_A7, sp);
@@ -448,10 +458,18 @@ int main(int argc, char **argv)
     while (Frame <= last) {
         keys();
         differ += compare(argv[2], &syms) != 0;
+        Overran = 0;
         vbl();
+        if (Overran) { /* frame.c's: the next VBL at the rte, no passes */
+            Boundary = 1;
+            continue;
+        }
         /* frame.c's MainLoop, step for step */
+        Stay = 0; /* frame.c's: short of a bound, the HUD matching */
+        if (HudSite && trace_hud_bound(&RefTrace, Frame) && !trace_hud_differs(&RefTrace, Frame, Mem))
+            Stay = HudSite, StayFrame = Frame;
         int need = settled && known && splits < 2 ? 7 - splits : 0, moved = 0, first = (settled && !known) || splits >= 2, p;
-        int lap = need || splits >= 2, stay = lap && HudSite == trace_hud_site(&RefTrace, Frame); /* frame.c's */
+        int lap = need || splits >= 2, stay = lap && HudSite == hud_target(); /* frame.c's */
         if (lap)
             need = !stay;
         Hold = stay;
@@ -466,7 +484,7 @@ int main(int argc, char **argv)
             moved += HudSite != hud;
             if (Frame != frame)
                 need = 0, stay = 0;
-            at = trace_hud_site(&RefTrace, Frame);
+            at = hud_target();
             /* frame.c's: the short way to another site got there, held */
             if (lap && !stay && splits < 2 && Frame == frame && at && HudSite == at && moved >= need && !hud_split(at) &&
                 !trace_hud_past(&RefTrace, Frame))
@@ -504,7 +522,7 @@ int main(int argc, char **argv)
                 lap = 0, need = moved + 7;
             }
         }
-        Hold = 0;
+        Hold = 0, Stay = 0;
         settled = p <= MAX_PASSES, known = 1, splits = hud_split(at) && HudSite == at ? splits + 1 : 0;
         Boundary = 1;
     }

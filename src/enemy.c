@@ -14,6 +14,7 @@
 #define E_BLOCKED 0x13D /* a direction not to take, $FF none */
 #define E_TARGET 0x160  /* the player record it goes for */
 #define E_FALLING 0x168
+#define E_SWOOP 0x16C   /* kind 8: long, 16.16, its attack's pull up or down */
 #define E_HITS 0x140    /* smashes left, 3 at the start */
 #define E_BONUS OBJ_PATH /* +$158: the code of the bonus it leaves */
 
@@ -350,7 +351,7 @@ static int EnemyWaitTick(void)
         int16_t py = (int16_t)rd16(p + P_Y);
         if (py == ObjY())
             return 0;
-        wr32(CurrentTask + 0x16C, py > ObjY() ? 0x1000 : (uint32_t)-0x1000);
+        wr32(CurrentTask + E_SWOOP, py > ObjY() ? 0x1000 : (uint32_t)-0x1000);
         return EnemyState(7, 0x64);
     }
     default: return 0;
@@ -930,13 +931,24 @@ static void EnemyAttack(void)
             EnemyReach(TaskReach7);
         EnemyAnimOnce(0x89A1, 8);
         return;
-    case 8:
+    case 8: { /* $887A: a swoop, pulled towards its player and back from $10 left */
         if (t >= 0x52) {
             EnemyAnimOnce(0x89BC, 2);
             return;
         }
-        Untranslated("EnemyAttack kind 8 swoop", 0x887A);
+        if (t == 0x10)
+            wr32(me + E_SWOOP, (uint32_t)-(int32_t)rd32(me + E_SWOOP));
+        int32_t dy = (int32_t)(rd32(me + E_SWOOP) + rd32(me + OBJ_DY));
+        if (dy > 0x10000)
+            dy = 0x10000;
+        else if (dy < -0x10000)
+            dy = -0x10000;
+        wr32(me + OBJ_DY, (uint32_t)dy);
+        wr32(me + OBJ_Y, rd32(me + OBJ_Y) + (uint32_t)dy);
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + (rd8(me + OBJ_FLAGS) & 1 ? 0x8000u : 0xFFFF8000u));
+        EnemyAnimOnce(0x89B9, 2);
         return;
+    }
     case 0xD:
         if (t == 0x66)
             Untranslated("EnemyAttack kind $D shot", 0x88CE);

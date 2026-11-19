@@ -767,6 +767,7 @@ void PrintChar(uint8_t c)
             wr16(PrintCol, c);
         return;
     }
+    PrintLateWait();
     BigGlyph(c, rd16(PrintCol), rd16(PrintRow));
     wr16(PrintCol, (uint16_t)(rd16(PrintCol) + 1));
     if (rd16(PrintDelay))

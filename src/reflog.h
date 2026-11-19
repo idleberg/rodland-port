@@ -185,6 +185,12 @@ uint32_t trace_hud_site(const Trace *t, uint32_t frame);
 /* Nonzero for that last case: the site is the least TaskHud got to, the
    pc (in Yield or MainLoop) doesn't say which yield it's at. */
 int trace_hud_past(const Trace *t, uint32_t frame);
+/* Nonzero when trace_hud_site's site at frame is only a bound from above:
+   settled in Yield or MainLoop after a cycling frame, and the next frame
+   caught mid-draw, so the main list got busy and TaskHud there late (master9's
+   $50CE hadn't drawn the score $50CF shows). Not when the next frame settled
+   at a site: the main list idle, TaskHud got there first (master8's $55CE). */
+int trace_hud_bound(const Trace *t, uint32_t frame);
 /* Nonzero for a split site: TaskHud stops there only when it's the step's
    target (HudSplit), and the step after it is busy time. */
 int hud_split(uint32_t site);
@@ -204,6 +210,21 @@ int trace_slide_in_late(Trace *t, uint32_t frame, uint16_t tasks);
    ponytail: BlitStart, which TileCopy calls, is left out, as the ladders
    after it call it too; a VBL caught there shows up as a parity difference. */
 int trace_boss_setup_late(const Trace *t, uint32_t frame, int palette);
+/* PrintCol and PrintRow ($18A4(a6), $18A6(a6)). Inside tier 1. */
+#define PRINT_COL 0x20D2Cu
+/* Nonzero when the VBL at frame caught BigGlyph ($C61A..$C6BD) drawing the
+   glyph at col, row: the slow draw, with no yield between characters once
+   PrintDelay is 0, ran into the next frame (master9's $13BA, ExtraBonus cut
+   short by fire). The glyph waits a frame. */
+int trace_print_late(Trace *t, uint32_t frame, uint16_t col, uint16_t row);
+/* PrintColours ($18B8(a6)). Inside tier 1. */
+#define PRINT_COLOURS 0x20D40u
+/* LoadingScreen, after its ScreenClear: nonzero when the reference at frame
+   doesn't hold PrintColours $CEC2, which it sets next, yet but does within
+   $40 frames. ScreenClear's blits drained late on the real blitter, the
+   port's being instant (master9's $72FB, settled before the print; no
+   breakpoint slot left for a sync point). */
+int trace_loading_late(Trace *t, uint32_t frame);
 /* EnemiesLeft ($15D4(a6)), counted up by EnemySpawn. Inside tier 1. */
 #define ENEMIES_LEFT 0x20A5Cu
 /* Nonzero when the VBL at frame caught the main list between two of

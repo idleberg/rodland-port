@@ -295,6 +295,83 @@ static void TaskBonus4(void)
     ObjectExit();
 }
 
+#define SPARK_TICKS 0x136 /* $1E, counted down a frame; the 10 frames end it first */
+
+/* $A2BA: a spark of path 5's bonus, thrown at its dx, dy (16.16) and falling
+   ($6000 more a frame), its place the Beams pair at B_SLOT, for 10 frames
+   or until it leaves the screen or a hit clears the pair. */
+static void TaskBonusSpark(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_FRAME, 0x1316);
+    wr16(me + SPARK_TICKS, 0x1E);
+    for (int n = 0xA; n; n--) {
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + OBJ_DX));
+        wr32(me + OBJ_DY, rd32(me + OBJ_DY) + 0x6000);
+        wr32(me + OBJ_Y, rd32(me + OBJ_Y) + rd32(me + OBJ_DY));
+        uint32_t at = rd32(me + B_SLOT);
+        wr16(me + SPARK_TICKS, (uint16_t)(rd16(me + SPARK_TICKS) - 1));
+        if (!rd16(me + SPARK_TICKS) || rd16(me + OBJ_X) >= 0x100 || rd16(me + OBJ_Y) >= 0xE0 || !rd32(at))
+            break;
+        wr16(at, rd16(me + OBJ_X));
+        wr16(at + 2, rd16(me + OBJ_Y));
+        if (ObjectStep())
+            break;
+    }
+    wr32(rd32(me + B_SLOT), 0);
+    ObjectExit();
+}
+
+/* A random speed: its low 4 bits less sub pixels, and (swap d0) the
+   random's high word as the fraction. */
+static uint32_t SparkSpeed(uint16_t sub)
+{
+    uint32_t r = RandomNext();
+    return (uint32_t)(uint16_t)((r & 0xF) - sub) << 16 | r >> 16;
+}
+
+/* $A27E: a spark into the Beams pair at at, if it's free: dx -8..7 and dy
+   -10..5 pixels, and a random fraction. */
+static void BonusSpark(uint32_t at)
+{
+    if (rd32(at))
+        return;
+    uint32_t s = ObjectSpawnChild(TaskBonusSpark);
+    wr32(s + OBJ_DX, SparkSpeed(8));
+    wr32(s + OBJ_DY, SparkSpeed(0xA));
+    wr32(s + B_SLOT, at);
+    wr16(at, (uint16_t)(rd16(at) - 1));
+}
+
+/* $A20E: path 5's bonus. Taken, a $18 by $18 fountain: each frame for $FA
+   frames a spark into each free one of its four Beams pairs; it waits
+   until all four are clear. */
+static void TaskBonus5(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_FRAME, 0x1316);
+    BonusOut();
+    if (ObjectExpired())
+        ObjectExit();
+    uint32_t b = rd32(me + B_SLOT);
+    wr16(b + BEAM_W, 0x18);
+    wr16(b + BEAM_H, 0x18);
+    ObjectAnim(0xA27A, 5);
+    for (int n = 0xFA; n; ) {
+        b = rd32(me + B_SLOT);
+        for (uint32_t at = b + BEAM_AT; at < b + BEAM_AT + 0x10; at += 4)
+            BonusSpark(at);
+        if (!--n || ObjectStep())
+            break;
+    }
+    do {
+        Yield();
+        b = rd32(me + B_SLOT);
+    } while (rd32(b + BEAM_AT) | rd32(b + BEAM_AT + 4) | rd32(b + BEAM_AT + 8) | rd32(b + BEAM_AT + 0xC));
+    wr8(b, 0);
+    ObjectExit();
+}
+
 /* $9DDC: its place into its Beams entry, and a frame. */
 static void BlastStep(void)
 {
@@ -450,6 +527,7 @@ TaskFn BonusTask(uint32_t addr)
     case 0xA31E: return TaskBonusSpread;
     case 0xA0B6: return TaskBonus4;
     case 0xA4AC: return TaskBonusExtra;
+    case 0xA20E: return TaskBonus5;
     }
     Untranslated("bonus", addr);
     return 0;

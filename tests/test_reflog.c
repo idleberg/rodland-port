@@ -517,6 +517,69 @@ static void test_enemy_spawn_late(void)
     fclose(vars);
 }
 
+/* The VBL caught BigGlyph ($C61A..$C6BD) drawing at col, row: the port's
+   glyph there waits; not another glyph, settled, or outside BigGlyph
+   (master9's $13BA, col $12 row $16). */
+static void test_print_late(void)
+{
+    static uint32_t pcs[] = {0xC64C, 0xC61A, 0xC6BE, 0xC619, 0xC64C};
+    static uint8_t settled[] = {0, 0, 0, 0, 1};
+    static uint8_t slice[TIER1_LEN];
+    FILE *vars = tmpfile();
+    assert(vars);
+    slice[PRINT_COL - TIER1_START + 1] = 0x12; /* PrintCol, PrintRow, big-endian */
+    slice[PRINT_COL - TIER1_START + 3] = 0x16;
+    for (int f = 0; f < 5; f++)
+        assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 5, .vars = vars};
+    assert(trace_print_late(&t, 0, 0x12, 0x16) && trace_print_late(&t, 1, 0x12, 0x16));
+    assert(!trace_print_late(&t, 0, 0x13, 0x16) && !trace_print_late(&t, 0, 0x12, 0xC));
+    for (uint32_t f = 2; f <= 5; f++)
+        assert(!trace_print_late(&t, f, 0x12, 0x16));
+    fclose(vars);
+}
+
+/* LoadingScreen after its ScreenClear: waits while the reference doesn't
+   hold PrintColours $CEC2 yet but does within $40 frames (master9's $72FB);
+   not once it does, nor when it never does in reach. */
+static void test_loading_late(void)
+{
+    static uint8_t slice[TIER1_LEN];
+    FILE *vars = tmpfile();
+    assert(vars);
+    for (int f = 0; f < 0x50; f++) {
+        uint32_t c = f >= 3 && f < 6 ? 0xCEC2 : 0xD59E;
+        for (int i = 0; i < 4; i++)
+            slice[PRINT_COLOURS - TIER1_START + i] = (uint8_t)(c >> (24 - 8 * i));
+        assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
+    }
+    static uint32_t pcs[0x50];
+    static uint8_t settled[0x50];
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 0x50, .vars = vars};
+    assert(trace_loading_late(&t, 0) && trace_loading_late(&t, 2));
+    assert(!trace_loading_late(&t, 3) && !trace_loading_late(&t, 5));
+    assert(!trace_loading_late(&t, 6)); /* not again in reach */
+    assert(!trace_loading_late(&t, 0x50));
+    fclose(vars);
+}
+
+/* A site that only bounds TaskHud from above: in Yield or MainLoop after a
+   cycling frame, or unsettled in TaskImageSum's loop, with the next frame
+   mid-draw (master9's $50CE and $5469); not with the next frame settled at
+   a site (master8's $55CE), at a site itself, or just after a split. */
+static void test_hud_bound(void)
+{
+    static uint32_t pcs[] = {0xAEFE, 0x5126, 0xB076, 0xAEFE, 0x5126, 0xAED6, 0x52DC, 0xB076, 0xAFFE, 0x4410, 0xAFFE};
+    static uint8_t settled[] = {1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0};
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 11};
+    assert(trace_hud_bound(&t, 1) && trace_hud_site(&t, 1) == 0xAEE6);
+    assert(!trace_hud_bound(&t, 4) && trace_hud_site(&t, 4) == 0xAED6);
+    assert(trace_hud_bound(&t, 6) && trace_hud_site(&t, 6) == 0xAEE6);
+    assert(!trace_hud_bound(&t, 0) && !trace_hud_bound(&t, 3) && !trace_hud_bound(&t, 5));
+    assert(!trace_hud_bound(&t, 9) && trace_hud_past(&t, 9)); /* past the split, not a bound */
+    assert(!trace_hud_bound(&t, 10) && !trace_hud_bound(&t, 11));
+}
+
 /* Settled in Yield or MainLoop after a settled frame: the next frame's site
    (master8's $55CE), the yield before its draw when it's mid-draw, else the
    last site back (master8's $8F8); after an unsettled frame, none. */
@@ -584,6 +647,9 @@ int main(int argc, char **argv)
     test_hud_site();
     test_hud_site_after_site();
     test_enemy_spawn_late();
+    test_print_late();
+    test_hud_bound();
+    test_loading_late();
     test_slide_in_after_a_spawn();
     test_log_round_trip();
     test_sync_lines();

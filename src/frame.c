@@ -131,6 +131,11 @@ static void VblKeyCommands(void)
     }
 }
 
+/* The VBL that just ran found the next one already pending: the original
+   took it at the rte, and the main list got no time in the frame (master9's
+   $4AD7 and $4AD8: the reference's pc stays put after every overrun). */
+static int Overran;
+
 /* $BD08. The INTREQ ack and INTENA writes are no-op seams; the register
    save at $1458(a6) has nothing to save in the port, and a5 is the only
    register the port keeps outside RAM. */
@@ -143,10 +148,11 @@ static void VblHandler(void)
         VblTick();
         RunTaskListVbl();
     }
+    Overran = 0;
     if (!rd8(InGame))
         wr8(FrameSkip, 0);
     else if (FrameInput()->ovr) /* $BD44: INTREQR VERTB pending again */
-        wr8(FrameSkip, 0xFF);
+        wr8(FrameSkip, 0xFF), Overran = 1;
     else if (rd8(Vars + 0x188D))
         wr8(FrameSkip, (uint8_t)~rd8(FrameSkip));
     else
@@ -175,10 +181,13 @@ static void VblFrame(void)
 }
 
 void (*WaitedFrameHook)(void);
+void (*WaitingFrameHook)(void);
 
 /* A frame the main list waits through: VBL tasks and music keep running. */
 static void WaitedFrame(void)
 {
+    if (WaitingFrameHook)
+        WaitingFrameHook();
     VblFrame();
     if (WaitedFrameHook)
         WaitedFrameHook();
@@ -190,11 +199,21 @@ int (*HudPastHook)(uint32_t frame);
 int (*SlideInLateHook)(uint32_t frame, uint16_t tasks);
 int (*EnemySpawnLateHook)(uint32_t frame, uint16_t spawned);
 int (*BossSetupLateHook)(uint32_t frame, int palette);
+int (*PrintLateHook)(uint32_t frame, uint16_t col, uint16_t row);
+int (*LoadingLateHook)(uint32_t frame);
 int StepSettled;
 static int LastKnown; /* a step has run since the seed */
 static int Splits; /* steps in a row that ended at a split site (hud_split) */
 
-static uint32_t HudTarget(void) { return HudTargetHook ? HudTargetHook(Frame) : 0; }
+int (*HudBoundHook)(uint32_t frame);
+static uint32_t HudStay, HudStayFrame; /* TaskHud's site for the step, short of a bound */
+
+static uint32_t HudTarget(void)
+{
+    if (HudStay && Frame == HudStayFrame)
+        return HudStay;
+    return HudTargetHook ? HudTargetHook(Frame) : 0;
+}
 
 void HudSplit(uint32_t site)
 {
@@ -230,6 +249,11 @@ void HudSplit(uint32_t site)
 static int MainLoop(void)
 {
     int past = 0; /* yields TaskHud may still go past such a site */
+    /* a site that only bounds TaskHud from above, and the HUD already
+       matches the reference's: it stays where it is (master9's $50CE) */
+    HudStay = 0;
+    if (HudBoundHook && HudLapHook && HudSite && HudBoundHook(Frame) && !HudLapHook(Frame))
+        HudStay = HudSite, HudStayFrame = Frame;
     int need = StepSettled && LastKnown && Splits < 2 ? HUD_YIELDS - Splits : 0, moved = 0;
     int first = (StepSettled && !LastKnown) || Splits >= 2; /* a first pass can end the step */
     /* after a settled step or a split: the short way (a yield to another
@@ -302,6 +326,7 @@ static int MainLoop(void)
         }
     }
     HudHold = 0;
+    HudStay = 0;
     LastKnown = 1;
     Splits = hud_split(at) && HudSite == at ? Splits + 1 : 0;
     if (MainPasses <= STEP_MAX_PASSES)
@@ -318,7 +343,11 @@ int CoreStep(void)
     VblFrame();
     if (CoreStopReason())
         return STEP_STOPPED;
-    int step = MainLoop(); /* then present: nothing yet */
+    static int last = STEP_SETTLED;
+    if (Overran) /* no passes: TaskHud and the step's state stay put */
+        MainPasses = 0;
+    int step = Overran ? last : MainLoop(); /* then present: nothing yet */
+    last = step;
     StepSettled = step == STEP_SETTLED;
     /* The original's dump at frame N is taken at VblHandler N's entry, after
        the keyboard interrupt: N's keys are in before parity compares it. The
@@ -391,6 +420,18 @@ void SlideInWait(void)
 void BossSetupWait(int palette)
 {
     while (BossSetupLateHook && BossSetupLateHook(Frame, palette))
+        WaitedFrame();
+}
+
+void LoadingWait(void)
+{
+    while (LoadingLateHook && LoadingLateHook(Frame))
+        WaitedFrame();
+}
+
+void PrintLateWait(void)
+{
+    while (PrintLateHook && PrintLateHook(Frame, rd16(PrintCol), rd16(PrintRow)))
         WaitedFrame();
 }
 

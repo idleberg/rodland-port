@@ -420,19 +420,26 @@ static void test_sync_point_waits_for_the_logged_frame(void)
     assert(CoreStep() == STEP_SETTLED && Frame == 1);
 }
 
+/* The original takes the pending VBL at the rte: no main-list passes in an
+   overrun frame (master9's $4AD7), the step's result kept. */
 static void test_overrun_sets_frame_skip(void)
 {
     reset();
     wr8(InGame, 0xFF);
+    HudRuns = 0;
+    SpawnTaskMain(0, 0x116, TaskHudLike);
     Frames[0].ovr = 1;
-    CoreStep();
-    assert(rd8(FrameSkip) == 0xFF);
-    CoreStep();
+    assert(CoreStep() == STEP_SETTLED); /* the result before any step */
+    assert(rd8(FrameSkip) == 0xFF && MainPasses == 0 && HudRuns == 0);
+    assert(CoreStep() == STEP_CAPPED && HudRuns > 0);
     assert(rd8(FrameSkip) == 0);
     Frames[2].ovr = 1;
+    int runs = HudRuns;
+    assert(CoreStep() == STEP_CAPPED && MainPasses == 0 && HudRuns == runs);
+    Frames[3].ovr = 1;
     wr8(InGame, 0); /* not in game: the bit is ignored */
     CoreStep();
-    assert(rd8(FrameSkip) == 0);
+    assert(rd8(FrameSkip) == 0 && MainPasses > 0);
 }
 
 static uint8_t *read_file(const char *path, size_t *len)

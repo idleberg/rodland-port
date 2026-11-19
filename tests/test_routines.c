@@ -682,6 +682,32 @@ static void test_enemy_let_out(void)
     }
 }
 
+/* A kind 8 attacking ($887A, level 14 on): from its timer at $64, flapping
+   on the spot, then swooping, pulled up or down ($16C) and back from $10
+   left, at most a pixel a frame, half a pixel a frame the way it faces;
+   then it walks. Up and down, each side mirrored. */
+static void test_enemy_swoop(void)
+{
+    const uint32_t o = 0x70000;
+    for (uint32_t m = 0; m < 4; m++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        both32(o + 0x16C, m & 2 ? 0xFFFFF000u : 0x1000), both32(o + OBJ_DY, 0);
+        enemy_case(o, 8, 0x80, 0x60, 7, m & 1, 0x10, 0x10, 0x64);
+        int n = 0, moved = 0;
+        for (; n < 0x70 && rd16(o + 0x134) == 7; n++) {
+            uint32_t y = rd32(o + OBJ_Y);
+            m68k_set_reg(M68K_REG_A5, o);
+            orig_call(0x8398);
+            CurrentTask = o;
+            EnemyThink();
+            assert(!CoreStopReason());
+            assert(diff_compare(stderr) == 0);
+            moved += rd32(o + OBJ_Y) != y;
+        }
+        assert(n == 0x64 && moved > 0x40);
+    }
+}
+
 /* PlayerTerrain ($ACB0) on an object at $70000 in master1's level: each
    direction byte, along five rows, at heights through a cell. */
 static void test_player_terrain(void)
@@ -1255,13 +1281,14 @@ static void test_bonus_extra(void)
 
 /* The bonuses of enemy paths 1 ($9E9C, a ball bouncing along the floor away
    from the player, sound 7 a bounce), 3 ($A31E, two halves shooting
-   out either way, faster each frame) and 4 ($A0B6, four balls bouncing off
-   the walls, sound $B, for $FA ticks), from BonusTask, with sounds: each
+   out either way, faster each frame), 4 ($A0B6, four balls bouncing off
+   the walls, sound $B, for $FA ticks) and 5 ($A20E, a fountain of sparks
+   for $FA frames, thrown at random and falling), from BonusTask, with sounds: each
    rises and settles, then player 1 takes it at frame 300, or the shot
    epoch moves on, and all of it (sounds too) runs to its end. */
 static void test_bonus_paths(void)
 {
-    static const uint32_t paths[] = {0x9E9C, 0xA31E, 0xA0B6};
+    static const uint32_t paths[] = {0x9E9C, 0xA31E, 0xA0B6, 0xA20E};
     for (size_t i = 0; i < sizeof paths / sizeof *paths; i++)
     for (int taken = 0; taken < 2; taken++) {
         assert(diff_load(CHIP524, 0) == 0);
@@ -1279,12 +1306,12 @@ static void test_bonus_paths(void)
                 both16(Player1 + P_X, (uint16_t)(rd16(b + OBJ_X) - 4)), both16(Player1 + P_Y, rd16(b + OBJ_Y));
             if (n == 300 && !taken)
                 both16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
-            if (n == 330 && taken && paths[i] == 0xA0B6) /* a hit clears a ball's Beams pair ($A1BC) */
+            if (n == 330 && taken && paths[i] >= 0xA0B6) /* a hit clears a ball's (spark's) Beams pair ($A1BC) */
                 for (uint32_t e = Beams; e <= Beams + 0x1A; e += 0x1A)
                     if (rd32(e + 0xA))
                         both32(e + 0xA, 0), e = Beams + 0x1A;
             uint32_t dy = rd32(b + OBJ_DY);
-            if (paths[i] == 0xA0B6) { /* TaskRender's reset, as path 4's five sprites would */
+            if (paths[i] >= 0xA0B6) { /* TaskRender's reset, as paths 4's and 5's five sprites would */
                 uint32_t list = rd32(CopperListOther); /* run the restore records over code */
                 both32(list + 4, list + 0x1B0);
             }
@@ -1817,6 +1844,7 @@ int main(void)
     test_fireworks();
     test_object_vanish();
     test_bonus_paths();
+    test_enemy_swoop();
     test_print_number();
     test_scroll_down_from();
 

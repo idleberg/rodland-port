@@ -312,6 +312,10 @@ enum { STEP_SETTLED, STEP_CAPPED, STEP_STOPPED };
 int CoreStep(void);
 /* NULL, or the reference's TaskHud site at frame (0: none). */
 extern uint32_t (*HudTargetHook)(uint32_t frame);
+/* NULL, or nonzero when HudTargetHook's site is only a bound from above
+   (trace_hud_bound): with HudLapHook saying the HUD matches at the step's
+   start, TaskHud stays at its site for the step. */
+extern int (*HudBoundHook)(uint32_t frame);
 /* NULL, or nonzero when the HUD drawn so far differs from the reference's
    at frame. With it, a settled step to another site takes TaskHud the short
    way there, and a round more only when this says so (ADR 0012). */
@@ -332,6 +336,17 @@ extern int (*BossSetupLateHook)(uint32_t frame, int palette);
 /* After the boss stage's MapDraw and its PaletteSet: the main list waits out
    the frames BossSetupLateHook gives. */
 void BossSetupWait(int palette);
+/* NULL, or nonzero when the reference's VBL at frame caught BigGlyph
+   drawing at col, row (trace_print_late). */
+extern int (*PrintLateHook)(uint32_t frame, uint16_t col, uint16_t row);
+/* Before PrintChar's BigGlyph: the main list waits out the frames
+   PrintLateHook gives. */
+void PrintLateWait(void);
+/* NULL, or nonzero while the reference hadn't reached LoadingScreen's print
+   by frame (trace_loading_late). */
+extern int (*LoadingLateHook)(uint32_t frame);
+/* LoadingScreen's main list waits out the frames LoadingLateHook gives. */
+void LoadingWait(void);
 /* NULL, or nonzero when the reference's VBL at frame came between two of
    EnemiesSpawn's spawns with no more than spawned enemies out
    (trace_enemy_spawn_late). */
@@ -343,6 +358,8 @@ void EnemySpawnWait(void);
    sync point, the waits above), from inside CoreStep: the original's display
    kept going there, so a player shows it. */
 extern void (*WaitedFrameHook)(void);
+/* NULL, or called before such a frame's VBL (the runner's compares). */
+extern void (*WaitingFrameHook)(void);
 /* Between a two-player HUD draw's halves: TaskHud yields at site (a
    hud_split one) only when the step's target is that site. */
 void HudSplit(uint32_t site);

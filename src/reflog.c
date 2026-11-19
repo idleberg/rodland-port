@@ -449,6 +449,29 @@ int trace_boss_setup_late(const Trace *t, uint32_t frame, int palette)
     return pc >= 0xBE8E && pc < 0xBF24;
 }
 
+int trace_print_late(Trace *t, uint32_t frame, uint16_t col, uint16_t row)
+{
+    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_enemy_spawn_late's */
+    if (frame >= t->nframes || t->settled[frame] || t->pc[frame] < 0xC61A || t->pc[frame] >= 0xC6BE ||
+        trace_tier1(t, frame, slice))
+        return 0;
+    uint32_t at = PRINT_COL - TIER1_START;
+    return (uint16_t)(slice[at] << 8 | slice[at + 1]) == col && (uint16_t)(slice[at + 2] << 8 | slice[at + 3]) == row;
+}
+
+int trace_loading_late(Trace *t, uint32_t frame)
+{
+    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_print_late's */
+    uint32_t at = PRINT_COLOURS - TIER1_START;
+    for (uint32_t f = frame; f < frame + 0x40; f++) {
+        if (trace_tier1(t, f, slice))
+            return 0;
+        if (be32_at(slice, TIER1_LEN, at) == 0xCEC2)
+            return f > frame;
+    }
+    return 0;
+}
+
 int trace_enemy_spawn_late(Trace *t, uint32_t frame, uint16_t spawned)
 {
     static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_hud_differs' */
@@ -530,6 +553,13 @@ uint32_t trace_hud_site(const Trace *t, uint32_t frame)
     if (hud_split(pc))
         return pc;
     return draw_yield(pc);
+}
+
+int trace_hud_bound(const Trace *t, uint32_t frame)
+{
+    if (!frame || frame + 1 >= t->nframes || t->settled[frame + 1] || !cycling(t, frame) || !next_site(t, frame))
+        return 0;
+    return !t->settled[frame] || (!hud_site(t->pc[frame]) && cycling(t, frame - 1) && !trace_hud_past(t, frame));
 }
 
 static int is_settled_routine(const char *name)
