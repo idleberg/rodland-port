@@ -281,7 +281,7 @@ static void sync(uint32_t pc)
     if (pc == SYNC_BACKGROUND) /* held in pass() instead */
         return;
     if (pc == 0xC05E) /* gfx.c's SlideInWait */
-        while (trace_slide_in_late(&RefTrace, Frame))
+        while (trace_slide_in_late(&RefTrace, Frame, (uint16_t)Read(TASK_COUNT, 2)))
             vbl();
     if (pc == 0x5E2E) /* level.c's EnemySpawnWait, at the bsr EnemySpawn */
         while (trace_enemy_spawn_late(&RefTrace, Frame, (uint16_t)Read(ENEMIES_LEFT, 2)))

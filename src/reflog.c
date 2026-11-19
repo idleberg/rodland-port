@@ -368,7 +368,7 @@ int trace_settled(const Trace *t, uint32_t frame)
 
 int trace_tier1(Trace *t, uint32_t frame, uint8_t out[TIER1_LEN])
 {
-    if (frame >= t->nframes || fseek(t->vars, (long)frame * (long)TIER1_LEN, SEEK_SET))
+    if (frame >= t->nframes || !t->vars || fseek(t->vars, (long)frame * (long)TIER1_LEN, SEEK_SET))
         return -1;
     return fread(out, 1, TIER1_LEN, t->vars) == TIER1_LEN ? 0 : -1;
 }
@@ -424,11 +424,18 @@ uint32_t hud_site_parked(const uint8_t *ram, uint32_t len, uint32_t head)
 
 int hud_split(uint32_t site) { return site == 0xAF88 || site == 0xAFFE || site == 0xB076; }
 
-int trace_slide_in_late(const Trace *t, uint32_t frame)
+int trace_slide_in_late(Trace *t, uint32_t frame, uint16_t tasks)
 {
+    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_enemy_spawn_late's */
     if (frame >= t->nframes || t->settled[frame])
         return 0;
     uint32_t pc = t->pc[frame];
+    if (pc >= 0x520A && pc < 0x527E) { /* SpawnTask: an earlier spawn's, unless it linked one more */
+        if (trace_tier1(t, frame, slice))
+            return 0;
+        uint32_t at = TASK_COUNT - TIER1_START;
+        return (uint16_t)(slice[at] << 8 | slice[at + 1]) <= tasks;
+    }
     return (pc >= 0xBA94 && pc < 0xBCAE) || (pc >= 0xC04A && pc <= 0xC05E);
 }
 
@@ -473,12 +480,15 @@ static uint32_t draw_yield(uint32_t pc)
     return at;
 }
 
-/* TaskImageSum's loop, a word a pass: a VBL there finds the main list
-   cycling, as in Yield (master8's $7280 hadn't drawn the score that changed
-   in it). */
+/* TaskImageSum's loop, a word a pass, and the level's and boss stage's
+   waits for its end with AnyPlayerActive, a test a pass: a VBL there finds
+   the main list cycling, as in Yield (master8's $7280 hadn't drawn the score
+   that changed in it, master8-2's $6A2C the same). */
 static int cycling(const Trace *t, uint32_t f)
 {
-    return t->settled[f] || (t->pc[f] >= 0x52D0 && t->pc[f] < 0x52E2);
+    uint32_t pc = t->pc[f];
+    return t->settled[f] || (pc >= 0x52D0 && pc < 0x52E2) || (pc >= 0x4940 && pc < 0x4950) ||
+           (pc >= 0x4790 && pc < 0x47A0) || (pc >= 0x463A && pc < 0x464A);
 }
 
 /* The next frame's site, or the yield before its draw when it's mid-draw. */

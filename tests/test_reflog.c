@@ -407,6 +407,15 @@ static void test_hud_site(void)
     assert(trace_hud_site(&t6, 8) == 0);                                          /* past the loop */
     assert(trace_hud_site(&t6, 9) == 0);                                          /* nothing either way */
 
+    /* the same in LevelPlay's and BossStage's waits for the level's end
+       ($4940..$494F, $4790..$479F) and AnyPlayerActive ($463A..$4649) they
+       call: master8-2's $6A2C, the next frame mid-lives */
+    static uint32_t pcs7[] = {0xAED6, 0x479E, 0xAFFE, 0x494A, 0xAEDE, 0x463C, 0xAEEE, 0x47A0};
+    static uint8_t settled7[] = {1, 0, 0, 0, 1, 0, 1, 0};
+    Trace t7 = {.pc = pcs7, .settled = settled7, .nframes = 8};
+    assert(trace_hud_site(&t7, 1) == 0xAED6 && trace_hud_site(&t7, 3) == 0xAEDE && trace_hud_site(&t7, 5) == 0xAEEE);
+    assert(trace_hud_site(&t7, 7) == 0); /* past the loop */
+
     /* a settled frame with no site just after a split: in Yield, TaskHud
        past the draw at the yield after it; after a settled site, that site
        (test_hud_site_after_site) */
@@ -426,9 +435,9 @@ static void test_hud_site(void)
     static uint32_t pcs3[] = {0xBC9C, 0xBA94, 0xC05E, 0xBCAE, 0xC062, 0x5216, 0xBC9C};
     static uint8_t settled3[] = {0, 0, 0, 0, 0, 0, 1};
     Trace t3 = {.pc = pcs3, .settled = settled3, .nframes = 7};
-    assert(trace_slide_in_late(&t3, 0) && trace_slide_in_late(&t3, 1) && trace_slide_in_late(&t3, 2));
+    assert(trace_slide_in_late(&t3, 0, 0) && trace_slide_in_late(&t3, 1, 0) && trace_slide_in_late(&t3, 2, 0));
     for (uint32_t f = 3; f <= 7; f++)
-        assert(!trace_slide_in_late(&t3, f));
+        assert(!trace_slide_in_late(&t3, f, 0));
 
     /* the boss stage's setup: the VBL caught the main list in MapDraw,
        MapDrawList or TileCopy ($BE8E..$BF23), or with palette in PaletteSet
@@ -460,6 +469,30 @@ static void test_hud_site(void)
     assert(hud_site_parked(m, sizeof m, 0x100) == 0);
     put32(m, 0x300, 0x300); /* a loop that misses the head ends too */
     assert(hud_site_parked(m, sizeof m, 0x100) == 0);
+}
+
+/* The VBL caught the main list in SpawnTask ($520A..$527D) before the
+   slide-in's spawn: the slide-in waits while the reference had no more tasks
+   than the port has before its own spawn (master8-2's $569D, just after
+   TaskHurry's); not once it had more (its own spawn, linked), outside
+   SpawnTask, or settled. */
+static void test_slide_in_after_a_spawn(void)
+{
+    static uint32_t pcs[] = {0x5272, 0x5272, 0x520A, 0x527E, 0x5272};
+    static uint8_t settled[] = {0, 0, 0, 0, 1};
+    static uint8_t slice[TIER1_LEN];
+    FILE *vars = tmpfile();
+    assert(vars);
+    for (int f = 0; f < 5; f++) {
+        slice[TASK_COUNT - TIER1_START + 1] = f == 1 ? 0x10 : 0xF; /* TaskCount, big-endian */
+        assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
+    }
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 5, .vars = vars};
+    assert(trace_slide_in_late(&t, 0, 0xF) && trace_slide_in_late(&t, 0, 0x10) && !trace_slide_in_late(&t, 0, 0xE));
+    assert(!trace_slide_in_late(&t, 1, 0xF) && trace_slide_in_late(&t, 2, 0xF));
+    for (uint32_t f = 3; f <= 5; f++)
+        assert(!trace_slide_in_late(&t, f, 0xF));
+    fclose(vars);
 }
 
 /* The VBL caught EnemiesSpawn between spawns: the port's next spawn waits
@@ -551,6 +584,7 @@ int main(int argc, char **argv)
     test_hud_site();
     test_hud_site_after_site();
     test_enemy_spawn_late();
+    test_slide_in_after_a_spawn();
     test_log_round_trip();
     test_sync_lines();
     test_seek_skips_earlier_loads_and_syncs();

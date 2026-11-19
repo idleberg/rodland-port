@@ -69,3 +69,28 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 | `LevelIndex` 10 / set / clear (game over) | `$7D20` / `$7EFA` / `$832D` |
 | Last frame | `$83B8` (33721 frames) |
 | Settled frames / tier 2 dumps / loads | 18758 / 626 / 75 |
+
+### `master8-2`
+
+A second run from boot (the user's, 2026-11-19, last vsync 32742), past the boss stage into most of level 11. Before level 7 (`LevelIndex` 6) the loading figure walks off: the tick count's low 13 bits were 0 at `$4000`, in the loads (`TaskLoading`'s `$4E98`, already translated). Its freed block at `$401B8` in the `$409A` dump still holds the walk anim (`$4EDF`), x `$FFE6` and dx −1, and parity compares it. Fixture `tests/fixtures/master8-2.log`, ctest `parity_master8-2` (`--from 3`), which passes the whole run.
+
+- `$56B8` (level 10's start): CPU time. The VBL at `$569D` caught the original at the end of `SpawnTask` (`$5272`), `TaskCount` up by 4: two enemies, `TaskLevelEnd` and `TaskHurry`, not yet the scroll-in, which came a frame later. `trace_slide_in_late` now also waits for a VBL in `SpawnTask` (`$520A..$527D`) while the reference has no more tasks than the port before its spawn (`TaskCount`, `$1402(a6)`, in tier 1); the oracle the same. `trace_tier1` gives -1 for a trace without `vars.bin`. Checked in `test_reflog`.
+- `$6A2E` (the boss stage): HUD timing, as master8's `$7281`. The VBL at `$6A2C` caught `BossStage`'s wait for its end (`$479E`); `cycling` now takes that loop (`$4790..$479F`), `LevelPlay`'s (`$4940..$494F`) and `AnyPlayerActive` (`$463A..$4649`) as it takes `TaskImageSum`'s. master1..8, demo1 and boot still pass. Checked in `test_reflog`.
+
+| What | Frame |
+|---|---|
+| Game start (`S 2 BC68`) / first settled dump (`--from`) | `2` / `3` |
+| Level 0 `InGame` set / clear | `$610` / `$C62` |
+| `LevelIndex` 1 / set / clear | `$C71` / `$CBC` / `$10A7` |
+| `LevelIndex` 2 / set / clear | `$152B` / `$16E0` / `$1D82` |
+| `LevelIndex` 3 / set / clear | `$1D91` / `$1DD4` / `$2594` |
+| `LevelIndex` 4 / set / clear | `$2928` / `$2AAE` / `$3486` |
+| `LevelIndex` 5 / set / clear | `$3495` / `$34D8` / `$3BB8` |
+| `LevelIndex` 6 (the walk-off at `$4000`) / set / clear | `$3F4D` / `$40B5` / `$44FC` |
+| `LevelIndex` 7 / set / clear | `$450A` / `$4570` / `$4F43` |
+| `LevelIndex` 8 / set / clear | `$4F52` / `$4F95` / `$565C` |
+| `LevelIndex` 9 / set / clear | `$566B` / `$56DC` / `$5CB0` |
+| Boss stage (`InGame` `$FFFF`) / clear | `$60D6` / `$7080` |
+| `LevelIndex` 10 / set | `$7202` / `$73DC` |
+| Last frame | `$7B07` (31496 frames) |
+| Settled frames / tier 2 dumps / loads | 17605 / 590 / 69 |

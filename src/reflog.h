@@ -190,9 +190,12 @@ int trace_hud_past(const Trace *t, uint32_t frame);
 int hud_split(uint32_t site);
 /* Nonzero when the VBL at frame caught the main list short of the
    slide-in's spawn ($C05E): in PaletteSet and its ColorScale helpers
-   ($BA94..$BCAD) or $C04A..$C05E. The spawn then waits a frame (master7's
-   $4C9F; no breakpoint slot left for a sync point). */
-int trace_slide_in_late(const Trace *t, uint32_t frame);
+   ($BA94..$BCAD) or $C04A..$C05E; or in SpawnTask ($520A..$527D) with no
+   more tasks (TaskCount) than tasks, the port's before its spawn: an
+   earlier spawn's tail (master8-2's $569D, TaskHurry's). The spawn then
+   waits a frame (master7's $4C9F; no breakpoint slot left for a sync point). */
+#define TASK_COUNT 0x2088Au /* TaskCount ($1402(a6)), up a spawn, down an exit. Inside tier 1. */
+int trace_slide_in_late(Trace *t, uint32_t frame, uint16_t tasks);
 /* The boss stage's setup, which has no sync point: nonzero when the VBL at
    frame caught the main list in MapDraw, MapDrawList or TileCopy
    ($BE8E..$BF23), or with palette in PaletteSet ($BA94..$BACB, $BC7A..$BCAD,

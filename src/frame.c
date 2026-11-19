@@ -187,7 +187,7 @@ static void WaitedFrame(void)
 uint32_t (*HudTargetHook)(uint32_t frame);
 int (*HudLapHook)(uint32_t frame);
 int (*HudPastHook)(uint32_t frame);
-int (*SlideInLateHook)(uint32_t frame);
+int (*SlideInLateHook)(uint32_t frame, uint16_t tasks);
 int (*EnemySpawnLateHook)(uint32_t frame, uint16_t spawned);
 int (*BossSetupLateHook)(uint32_t frame, int palette);
 int StepSettled;
@@ -384,7 +384,7 @@ void SyncPoint(uint32_t addr)
 
 void SlideInWait(void)
 {
-    while (SlideInLateHook && SlideInLateHook(Frame))
+    while (SlideInLateHook && SlideInLateHook(Frame, rd16(TaskCount)))
         WaitedFrame();
 }
 

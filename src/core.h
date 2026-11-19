@@ -321,8 +321,8 @@ extern int (*HudLapHook)(uint32_t frame);
    goes on a yield at a time, short of a round (ADR 0012). */
 extern int (*HudPastHook)(uint32_t frame);
 /* NULL, or nonzero when the reference was still short of the slide-in's
-   spawn at frame's VBL (trace_slide_in_late). */
-extern int (*SlideInLateHook)(uint32_t frame);
+   spawn at frame's VBL, the port having tasks (trace_slide_in_late). */
+extern int (*SlideInLateHook)(uint32_t frame, uint16_t tasks);
 /* The main list waits out the frames SlideInLateHook gives, as at a sync
    point. */
 void SlideInWait(void);

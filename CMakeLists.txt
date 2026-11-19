@@ -195,6 +195,11 @@ set_tests_properties(parity_master7 PROPERTIES SKIP_REGULAR_EXPRESSION "can't op
 add_test(NAME parity_master8 COMMAND parity --from 3 tests/fixtures/master8.log work/ref/master8
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master8 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# A second run from boot into level 11, with the loading figure walking off
+# before level 7 (ticket 05), skipped without its data.
+add_test(NAME parity_master8-2 COMMAND parity --from 3 tests/fixtures/master8-2.log work/ref/master8-2
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(parity_master8-2 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path, from the bootblock to master1's frame 0 (widen-parity
 # ticket 05), skipped without its data.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

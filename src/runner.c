@@ -90,7 +90,7 @@ static uint32_t TraceHudSite(uint32_t frame)
 }
 static int TraceHudLap(uint32_t frame) { return trace_hud_differs(HudTrace, frame, ram); }
 static int TraceHudPast(uint32_t frame) { return trace_hud_past(HudTrace, frame); }
-static int TraceSlideInLate(uint32_t frame) { return trace_slide_in_late(HudTrace, frame); }
+static int TraceSlideInLate(uint32_t frame, uint16_t tasks) { return trace_slide_in_late(HudTrace, frame, tasks); }
 static int TraceBossSetupLate(uint32_t frame, int palette) { return trace_boss_setup_late(HudTrace, frame, palette); }
 static int TraceEnemySpawnLate(uint32_t frame, uint16_t spawned)
 {
