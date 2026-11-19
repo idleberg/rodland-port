@@ -34,13 +34,4 @@ long disk_unpack(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_cap)
    The first is the main image. Returns the number found (at most max). */
 int disk_scan(const uint8_t *adf, size_t len, DiskPack *packs, int max);
 
-/* The cracktro's code, crunched in its hunk file at DISK_CRACKTRO_OFFSET,
-   as its own decruncher leaves it at $68000. DISK_CRACK_STUB is where the
-   stub it copies to $C0 starts. */
-#define DISK_CRACK_SIZE 0x3EB4
-#define DISK_CRACK_STUB 0x3D0E
-/* Returns 0, or DISK_ERR_DATA if the stream doesn't decode to exactly
-   DISK_CRACK_SIZE bytes with its checksum 0. */
-int disk_crack_unpack(const uint8_t *adf, size_t len, uint8_t out[DISK_CRACK_SIZE]);
-
 #endif

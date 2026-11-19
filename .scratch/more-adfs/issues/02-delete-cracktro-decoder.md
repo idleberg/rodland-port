@@ -6,6 +6,6 @@
 
 **Status:** ready-for-agent
 
-- [ ] The cracktro decruncher, its constants and its test are gone
-- [ ] The pack scan's cracktro bound is unchanged
-- [ ] The build and every test pass
+- [x] The cracktro decruncher, its constants and its test are gone
+- [x] The pack scan's cracktro bound is unchanged
+- [x] The build and every test pass

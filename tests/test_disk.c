@@ -35,10 +35,6 @@ static uint64_t fnv1a(const uint8_t *p, size_t n)
     return h;
 }
 
-/* From a separate decrunch, checked against master1's frame-0 dump at
-   $68000: all but the cracktro's own variables matched. */
-#define CRACK_FNV 0x7D2D4139B1849BDFu
-
 static uint8_t *read_file(const char *path, size_t *len)
 {
     FILE *f = fopen(path, "rb");
@@ -83,13 +79,6 @@ static void test_fixture_disk(const char *path)
         free(out);
     }
 
-    /* the cracktro: its stub for $C0 starts move.l #$4EB800CC,$43AA.w */
-    static uint8_t crack[DISK_CRACK_SIZE];
-    assert(disk_crack_unpack(adf, len, crack) == 0);
-    assert(crack[DISK_CRACK_STUB] == 0x21 && crack[DISK_CRACK_STUB + 1] == 0xFC);
-    assert(fnv1a(crack, sizeof crack) == CRACK_FNV);
-    adf[DISK_CRACKTRO_OFFSET + 0x200] ^= 1; /* its eor.l sum catches a flipped bit */
-    assert(disk_crack_unpack(adf, len, crack) == DISK_ERR_DATA);
     free(adf);
 }
 
