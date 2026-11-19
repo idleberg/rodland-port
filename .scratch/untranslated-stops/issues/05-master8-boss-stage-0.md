@@ -21,7 +21,7 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - [x] `master8` is recorded and captured, and its anchors are recorded here.
 - [x] Its fixture log and `parity_master8` ctest are in, and parity passes the whole run.
 - [x] `PlayGame every tenth level` (`$46D2`), `TaskBoss16` and `BossClear` are translated.
-- [ ] `session1` reaches past the boss stage, and its replay ctest passes.
+- [x] `session1` reaches past the boss stage, and its replay ctest passes.
 - [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
@@ -94,3 +94,6 @@ A second run from boot (the user's, 2026-11-19, last vsync 32742), past the boss
 | `LevelIndex` 10 / set | `$7202` / `$73DC` |
 | Last frame | `$7B07` (31496 frames) |
 | Settled frames / tier 2 dumps / loads | 17605 / 590 / 69 |
+
+- 2026-11-19 (live play, `stop-20261119-205628.log`): stopped at `$2C84` in level 5 (`LevelIndex` 4), `untranslated: EnemyAppear held at $A7B8`. An enemy caught (state 4) while it puffs (`EnemyLook`'s puff) is put where its player carries it each frame (`P_CARRY`, x and y), unless that's 0. Checked in `test_routines` (`test_enemy_look`, carried and let go). The log now replays to its end. The play for `session1` starts again.
+- 2026-11-19 (live play, `last-session.log`, `$6FB6` frames, no stop): `LevelIndex` turns 10 at `$69D3`, after the boss stage. `session1` is that log cut at `$6B64`, `$190` frames later: `session: 6B64 frames, replayed twice the same, audio too, ends on level 10`. `mise run test` passes, 26 of 26.

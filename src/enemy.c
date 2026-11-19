@@ -55,15 +55,21 @@ static void EnemyWaitTimer(void)
     wr16(CurrentTask + E_WAIT, t);
 }
 
-/* $A798: the puff it appears in, $18 frames in bank $12, then up a pixel. */
+/* $A798: the puff it appears in, $18 frames in bank $12, then up a pixel;
+   while caught (state 4, EnemyLook's puff), where the player carries it. */
 static void EnemyAppear(void)
 {
     uint8_t bank = Kind();
     wr8(CurrentTask + OBJ_FRAME, 0x12);
     ObjectAnim(0xA7E4, 8);
     for (int n = 0x18; n; n--) {
-        if (rd16(CurrentTask + E_STATE) == 4)
-            Untranslated("EnemyAppear held", 0xA7B8);
+        if (rd16(CurrentTask + E_STATE) == 4) { /* $A7B8 */
+            uint32_t p = LeftA4 = rd32(CurrentTask + OBJ_RECORD);
+            if (rd32(p + P_CARRY)) {
+                wr16(CurrentTask + OBJ_Y, rd16(p + P_CARRY + 2));
+                wr16(CurrentTask + OBJ_X, rd16(p + P_CARRY));
+            }
+        }
         if (ObjectStep())
             break;
     }

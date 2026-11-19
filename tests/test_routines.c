@@ -1305,11 +1305,13 @@ static void test_bonus_paths(void)
 /* EnemyLook ($8D22) as an enemy's task in master1's level: kind $10 shown
    as bank $11, with the hurry paused (bank $14), frozen ($F and speed $12),
    neither (back to its kind), and already right (nothing). The puff
-   ($A798) steps it $18 frames. */
+   ($A798) steps it $18 frames. Caught (state 4) through the puff, it is
+   where player 1 carries it ($A7B8), unless that's let go. */
 static void test_enemy_look(void)
 {
-    static const struct { uint16_t freeze; uint8_t bank; int frames; } cases[] = {
-        {0x00FF, 0x11, 0x19}, {0xFF00, 0x11, 0x19}, {0, 0x11, 0x19}, {0, 0x10, 1}};
+    static const struct { uint16_t freeze; uint8_t bank; int frames, held; } cases[] = {
+        {0x00FF, 0x11, 0x19, 0}, {0xFF00, 0x11, 0x19, 0}, {0, 0x11, 0x19, 0}, {0, 0x10, 1, 0},
+        {0x00FF, 0x11, 0x19, 1}, {0x00FF, 0x11, 0x19, 2}}; /* held: caught (state 4), carried or let go */
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         assert(diff_load(CHIP524, 0) == 0);
         Body = EnemyLook, Done = 0;
@@ -1317,12 +1319,17 @@ static void test_enemy_look(void)
         both16(HurryOn, cases[i].freeze);
         both8(Blk + OBJ_KIND, 0x10), both8(Blk + OBJ_FRAME, cases[i].bank), both8(Blk + OBJ_FRAME + 1, 0);
         both32(Blk + OBJ_WATCH, ObjectEpoch), both16(Blk + OBJ_WATCHED, rd16(ObjectEpoch));
-        both16(Blk + OBJ_X, 0x60), both16(Blk + OBJ_Y, 0x60), both16(Blk + 0x134, 0), both16(Blk + 0x132, 0xA);
+        both16(Blk + OBJ_X, 0x60), both16(Blk + OBJ_Y, 0x60), both16(Blk + 0x134, cases[i].held ? 4 : 0), both16(Blk + 0x132, 0xA);
+        both32(Blk + OBJ_RECORD, Player1), both32(Player1 + P_CARRY, 0);
         both8(Blk + OBJ_FLAGS, 0), both32(Blk + OBJ_ANIM, 0), both32(Blk + OBJ_ANIM_START, 0);
         int n = 0;
-        for (; n < 0x20 && !Done; n++)
+        for (; n < 0x20 && !Done; n++) {
+            if (cases[i].held == 1) /* the carry point moving */
+                both32(Player1 + P_CARRY, (uint32_t)(0x40 + n) << 16 | (uint16_t)(0x50 + 2 * n));
             turn();
+        }
         assert(Done && orig_reg(M68K_REG_PC) == ORIG_SENTINEL && n == cases[i].frames);
+        assert(cases[i].held != 1 || rd16(Blk + OBJ_X) != 0x60);
     }
 }
 
