@@ -452,14 +452,22 @@ static const char SupportedMain[] = "225a222d1c0c9ffd08c6c6e830b2799e9479c74a124
 static const char SupportedPacks[] = "04ce3cefae4d075d4d694a9c6ba3906763cf9ea7721eef051b7a832065996658";
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
-static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 
 /* The crack's stub at $CC, called from inside Copylock by the jsr $CC.w
    it patches into $43AA: it writes these bytes back into the ciphertext,
-   at StubAt, relative to the jsr's return address. */
+   at StubAt, relative to the jsr's return address. The stub is
+   41e8fabe 20fc ec9cc785 20fc 989c2115 30fc 7a0e: lea -$542(a0),a0, then
+   move.l #,(a0)+ twice and move.w #,(a0)+. Those bytes are Copylock's
+   plaintext, so every crack carries the same ones: CSL's unpacked cracktro
+   (at $3D0E + $1C) and Storm's sector 11 both hold them. ADR 0002's one
+   exception: the 10 bytes and the offset are committed (ADR 0013).
+   ponytail: assumes every supported release shares this Copylock; a release
+   whose main image hashes the same but whose Copylock differs would fail
+   TaskCodeSum at runtime, not at load. */
 #define STUB_RETURN 0x43AEu
-static uint8_t StubBytes[10];
-static uint32_t StubAt;
+#define STUB_LEA 0x542u /* lea -$542(a0),a0 */
+static const uint8_t StubBytes[10] = {0xEC, 0x9C, 0xC7, 0x85, 0x98, 0x9C, 0x21, 0x15, 0x7A, 0x0E};
+static const uint32_t StubAt = STUB_RETURN - STUB_LEA;
 
 static void sha256_hex(const uint8_t *data, size_t len, char hex[65])
 {
@@ -516,19 +524,6 @@ int CoreLoadAdf(const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN])
     }
     /* $4F10 checks SavedVec60 against eori.l #$51C4631C */
     CopylockKey = ~be32(img + 0x4F1A - MAIN_BASE);
-    /* The crack's stub: lea -$542(a0),a0 at +$1C, then move.l #,(a0)+ twice
-       and move.w #,(a0)+ (opcodes $20FC, $30FC) */
-    static uint8_t crack[DISK_CRACK_SIZE];
-    const uint8_t *stub = crack + DISK_CRACK_STUB;
-    if (disk_crack_unpack(adf, len, crack) || be16(stub + 0x1C) != 0x41E8 || be16(stub + 0x20) != 0x20FC ||
-        be16(stub + 0x26) != 0x20FC || be16(stub + 0x2C) != 0x30FC) {
-        snprintf(err, REFLOG_ERR_LEN, "the cracktro doesn't unpack to its stub");
-        goto done;
-    }
-    StubAt = STUB_RETURN + sext16(be16(stub + 0x1E));
-    memcpy(StubBytes, stub + 0x22, 4);
-    memcpy(StubBytes + 4, stub + 0x28, 4);
-    memcpy(StubBytes + 8, stub + 0x2E, 2);
     Adf = adf;
     rc = 0;
 done:

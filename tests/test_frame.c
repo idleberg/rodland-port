@@ -1,5 +1,6 @@
 #undef NDEBUG /* the checks must run in every build type */
 #include "core.h"
+#include "disk.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -471,6 +472,11 @@ static void test_fixture_disk(const char *path)
     bad[0x70800 + 0x1000] ^= 0x01; /* inside a runtime pack's packed data */
     assert(CoreLoadAdf(bad, len, err) == -1);
     printf("flipped pack byte: %s\n", err);
+    memcpy(bad, adf, len);
+    /* the cracktro's hunk file, where other cracks differ: CSL's packed
+       stream starts at +$10C and runs $1E68 + 12 bytes, ending before +$2000 */
+    memset(bad + DISK_CRACKTRO_OFFSET, 0, 0x2000);
+    assert(CoreLoadAdf(bad, len, err) == 0);
 
     int rc = CoreLoadAdf(adf, len, err);
     if (rc)

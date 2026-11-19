@@ -279,8 +279,8 @@ extern uint32_t PcmFrames;
 extern int MainPasses;  /* main-list passes in the last step */
 
 /* Checks the disk is a supported release and every runtime pack unpacks to
-   its PackTable size (or 2 more), and takes the crack stub's bytes from the
-   cracktro (CoreBoot). Keeps a pointer to adf. Returns 0, or -1
+   its PackTable size (or 2 more). The cracktro isn't read, so any crack
+   of the release loads. Keeps a pointer to adf. Returns 0, or -1
    with the reason in err. */
 int CoreLoadAdf(const uint8_t *adf, size_t len, char err[REFLOG_ERR_LEN]);
 /* Copies a chip dump into RAM and restarts its tasks (TasksResume), if
