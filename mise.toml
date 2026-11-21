@@ -9,10 +9,35 @@ run = "cmake -B build -G Ninja && cmake --build build"
 depends = ["build"]
 run = "ctest --test-dir build --output-on-failure"
 
+[tasks.bundle]
+description = "Wrap build/rodland in build/Rodland.app (macOS only), so its window opens in front with focus"
+depends = ["build"]
+run = """
+[ "$(uname)" = Darwin ] || exit 0
+app=build/Rodland.app/Contents
+mkdir -p "$app/MacOS"
+cp build/rodland "$app/MacOS/rodland"
+cat > "$app/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>rodland</string>
+  <key>CFBundleIdentifier</key><string>rodland.rodland</string>
+  <key>CFBundleName</key><string>Rodland</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+EOF
+"""
+
 [tasks.play]
 description = "Play: play [--log <input log>] [<adf>]; the ADF is remembered after the first"
-depends = ["build"]
-run = "build/rodland"
+depends = ["bundle"]
+# the bundle's binary, run directly (not through open) so arguments, relative paths and stderr work
+run = 'case "$(uname)" in Darwin) bin=build/Rodland.app/Contents/MacOS/rodland ;; *) bin=build/rodland ;; esac; "$bin"'
 
 [tasks.extract]
 description = "Unpack every pack on the ADF into out/"
