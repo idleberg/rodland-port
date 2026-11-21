@@ -20,7 +20,7 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - [x] `master11` is recorded and captured, and its anchors are recorded here.
 - [x] Its fixture log and `parity_master11` ctest are in, and parity passes the whole run.
 - [x] `LevelCellPair` and `TaskBoss17` are translated.
-- [ ] `session1` reaches level 20, and its replay ctest passes.
+- [x] `session1` reaches level 20, and its replay ctest passes.
 - [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
@@ -41,6 +41,7 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
   - The boss's spawns are `BossPartsOut`/`BossSpoutOut` (`$78F4`/`$79FE`).
   - The three late-spawn rules share `ref_word_at_most`, and `gfx.c` uses `reflog.h`'s `COPPER_QUEUE`.
   - `mise run test` still passes, 29 of 29.
+- 2026-11-21 (live play, `last-session.log`, CSL): no stop through `LevelIndex` 17 to 19, the second boss stage and into `LevelIndex` 20 (the log ends at `$935A`). The level's last load is at `$8F48`, so `session1` is that log cut `$190` frames later, at `$90D8`: `session: 90D9 frames, replayed twice the same, audio too, ends on level 20`. `mise run test` passes, 29 of 29.
 
 ### Anchors
 
