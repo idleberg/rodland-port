@@ -189,8 +189,10 @@ int trace_hud_past(const Trace *t, uint32_t frame);
    settled in Yield or MainLoop after a cycling frame, and the next frame
    caught mid-draw, so the main list got busy and TaskHud there late (master9's
    $50CE hadn't drawn the score $50CF shows). Not when the next frame settled
-   at a site: the main list idle, TaskHud got there first (master8's $55CE). */
-int trace_hud_bound(const Trace *t, uint32_t frame);
+   at a site: the main list idle, TaskHud got there first (master8's $55CE),
+   unless the next frame's HUD shows a draw this one's doesn't: TaskHud was
+   short of it (master12's $294C, the score drawn only in $294D). */
+int trace_hud_bound(Trace *t, uint32_t frame);
 /* Nonzero for a split site: TaskHud stops there only when it's the step's
    target (HudSplit), and the step after it is busy time. */
 int hud_split(uint32_t site);
@@ -220,15 +222,21 @@ int trace_boss_setup_late(Trace *t, uint32_t frame, int palette);
 /* Nonzero when the VBL at frame caught BigGlyph ($C61A..$C6BD) drawing the
    glyph at col, row: the slow draw, with no yield between characters once
    PrintDelay is 0, ran into the next frame (master9's $13BA, ExtraBonus cut
-   short by fire). The glyph waits a frame. */
+   short by fire). Or caught PrintString's FireEdge ($4AE2..$4B05) before
+   that glyph: a picture page's CopperWrite and cursor moves ran past the
+   frame its PictureShow sync point came in (master12's $1FA). The glyph
+   waits a frame. */
 int trace_print_late(Trace *t, uint32_t frame, uint16_t col, uint16_t row);
-/* PrintColours ($18B8(a6)). Inside tier 1. */
+/* PrintColours ($18B8(a6)) and FadeDark ($3508(a6)). Inside tier 1. */
 #define PRINT_COLOURS 0x20D40u
+#define FADE_DARK 0x22990u
 /* LoadingScreen, after its ScreenClear: nonzero when the reference at frame
-   doesn't hold PrintColours $CEC2, which it sets next, yet but does within
-   $40 frames. ScreenClear's blits drained late on the real blitter, the
-   port's being instant (master9's $72FB, settled before the print; no
-   breakpoint slot left for a sync point). */
+   doesn't hold FadeDark 0 and PrintColours $CEC2, which it sets next, yet
+   but does within $40 frames. ScreenClear's blits drained late on the real
+   blitter, the port's being instant (master9's $72FB, settled before the
+   print; no breakpoint slot left for a sync point). FadeDark, $100 after
+   the FadeOut before it, tells when PrintColours is still $CEC2 from the
+   last loading screen (master12's $C5E, levels skipped). */
 int trace_loading_late(Trace *t, uint32_t frame);
 /* EnemiesLeft ($15D4(a6)), counted up by EnemySpawn. Inside tier 1. */
 #define ENEMIES_LEFT 0x20A5Cu

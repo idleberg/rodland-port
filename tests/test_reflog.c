@@ -429,6 +429,25 @@ static void test_hud_site(void)
     assert(!trace_hud_past(&t2, 0) && !trace_hud_past(&t2, 6) && !trace_hud_past(&t2, 7) && !trace_hud_past(&t2, 8));
     assert(!trace_hud_past(&t, 0) && !trace_hud_past(&t, 6));
 
+    /* the same with TaskImageSum's loop between the split and Yield: past
+       the draw from the loop on (master12's $2061, $2062: TaskHud at $AEDE,
+       the score that changed in $2062 drawn only by $2064) */
+    static uint32_t pcs8[] = {0xAFFE, 0x52DC, 0x512C, 0x52DC, 0xAEE6};
+    static uint8_t settled8[] = {0, 0, 1, 0, 1};
+    Trace t8 = {.pc = pcs8, .settled = settled8, .nframes = 5};
+    assert(trace_hud_site(&t8, 1) == 0xAEDE && trace_hud_site(&t8, 2) == 0xAEDE);
+    assert(trace_hud_site(&t8, 3) == 0xAEE6);
+
+    /* in Yield just after a split, the next frame settled at a site further
+       on in the round: TaskHud already there (master12's $28FA, past the
+       score that changed in its VBL; $28FB doesn't draw it), not one a
+       round on */
+    static uint32_t pcs9[] = {0xAFFE, 0x512C, 0xAEF6, 0xAFFE, 0x512C, 0xAED6};
+    static uint8_t settled9[] = {0, 1, 1, 0, 1, 1};
+    Trace t9 = {.pc = pcs9, .settled = settled9, .nframes = 6};
+    assert(trace_hud_site(&t9, 1) == 0xAEF6 && trace_hud_past(&t9, 1));
+    assert(trace_hud_site(&t9, 4) == 0xAEDE);
+
     /* the VBL caught the main list short of the slide-in's spawn: in
        PaletteSet, its ColorScale helpers or $C04A..$C05E; not past them,
        elsewhere or settled */
@@ -560,7 +579,7 @@ static void test_enemy_spawn_late(void)
 
 /* The VBL caught BigGlyph ($C61A..$C6BD) drawing at col, row: the port's
    glyph there waits; not another glyph, settled, or outside BigGlyph
-   (master9's $13BA, col $12 row $16). */
+   (master9's $13BA, col $12 row $16). FireEdge the same. */
 static void test_print_late(void)
 {
     static uint32_t pcs[] = {0xC64C, 0xC61A, 0xC6BE, 0xC619, 0xC64C};
@@ -576,6 +595,15 @@ static void test_print_late(void)
     assert(trace_print_late(&t, 0, 0x12, 0x16) && trace_print_late(&t, 1, 0x12, 0x16));
     assert(!trace_print_late(&t, 0, 0x13, 0x16) && !trace_print_late(&t, 0, 0x12, 0xC));
     for (uint32_t f = 2; f <= 5; f++)
+        assert(!trace_print_late(&t, f, 0x12, 0x16));
+
+    /* or PrintString's FireEdge ($4AE2..$4B05) before that glyph (master12's
+       $1FA, a picture page's first); not past it, not settled */
+    static uint32_t pcs2[] = {0x4AF0, 0x4AE2, 0x4B06, 0x4AE1, 0x4AF0};
+    t.pc = pcs2;
+    assert(trace_print_late(&t, 0, 0x12, 0x16) && trace_print_late(&t, 1, 0x12, 0x16));
+    assert(!trace_print_late(&t, 0, 0x13, 0x16));
+    for (uint32_t f = 2; f <= 4; f++)
         assert(!trace_print_late(&t, f, 0x12, 0x16));
     fclose(vars);
 }
@@ -602,6 +630,21 @@ static void test_loading_late(void)
     assert(!trace_loading_late(&t, 6)); /* not again in reach */
     assert(!trace_loading_late(&t, 0x50));
     fclose(vars);
+
+    /* PrintColours already $CEC2 from the last loading screen, nothing
+       printed since (master12's $C5E, levels skipped): FadeDark, $100
+       after the FadeOut, cleared just before it, tells. */
+    assert((vars = tmpfile()));
+    for (int f = 0; f < 0x50; f++) {
+        for (int i = 0; i < 4; i++)
+            slice[PRINT_COLOURS - TIER1_START + i] = (uint8_t)(0xCEC2u >> (24 - 8 * i));
+        slice[FADE_DARK - TIER1_START] = f < 3;
+        assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
+    }
+    t.vars = vars;
+    assert(trace_loading_late(&t, 0) && trace_loading_late(&t, 2));
+    assert(!trace_loading_late(&t, 3));
+    fclose(vars);
 }
 
 /* A site that only bounds TaskHud from above: in Yield or MainLoop after a
@@ -619,6 +662,24 @@ static void test_hud_bound(void)
     assert(!trace_hud_bound(&t, 0) && !trace_hud_bound(&t, 3) && !trace_hud_bound(&t, 5));
     assert(!trace_hud_bound(&t, 9) && trace_hud_past(&t, 9)); /* past the split, not a bound */
     assert(!trace_hud_bound(&t, 10) && !trace_hud_bound(&t, 11));
+
+    /* the next frame settled at a site, but its HUD shows a draw the frame's
+       doesn't: the main list busy, TaskHud short of it (master12's $294C,
+       the score drawn only in $294D) */
+    static uint8_t slice[TIER1_LEN];
+    static uint32_t pcs2[] = {0xAEEE, 0x5126, 0xAEE6};
+    static uint8_t settled2[] = {1, 1, 1};
+    for (int drawn = 0; drawn < 2; drawn++) {
+        FILE *vars = tmpfile();
+        assert(vars);
+        for (int f = 0; f < 3; f++) {
+            slice[HUD_BITMAP - TIER1_START + 0xF00] = (uint8_t)(drawn && f == 2);
+            assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
+        }
+        Trace t2 = {.pc = pcs2, .settled = settled2, .nframes = 3, .vars = vars};
+        assert(trace_hud_bound(&t2, 1) == drawn && trace_hud_site(&t2, 1) == 0xAEE6);
+        fclose(vars);
+    }
 }
 
 /* Settled in Yield or MainLoop after a settled frame: the next frame's site

@@ -465,8 +465,12 @@ int trace_boss_setup_late(Trace *t, uint32_t frame, int palette)
 int trace_print_late(Trace *t, uint32_t frame, uint16_t col, uint16_t row)
 {
     static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like ref_word_at_most's */
-    if (frame >= t->nframes || t->settled[frame] || t->pc[frame] < 0xC61A || t->pc[frame] >= 0xC6BE ||
-        trace_tier1(t, frame, slice))
+    if (frame >= t->nframes || t->settled[frame])
+        return 0;
+    uint32_t pc = t->pc[frame]; /* BigGlyph, or FireEdge */
+    if (!(pc >= 0xC61A && pc < 0xC6BE) && !(pc >= 0x4AE2 && pc < 0x4B06))
+        return 0;
+    if (trace_tier1(t, frame, slice))
         return 0;
     uint32_t at = PRINT_COL - TIER1_START;
     return (uint16_t)(slice[at] << 8 | slice[at + 1]) == col && (uint16_t)(slice[at + 2] << 8 | slice[at + 3]) == row;
@@ -479,7 +483,8 @@ int trace_loading_late(Trace *t, uint32_t frame)
     for (uint32_t f = frame; f < frame + 0x40; f++) {
         if (trace_tier1(t, f, slice))
             return 0;
-        if (be32_at(slice, TIER1_LEN, at) == 0xCEC2)
+        if (be32_at(slice, TIER1_LEN, at) == 0xCEC2 && !slice[FADE_DARK - TIER1_START] &&
+            !slice[FADE_DARK + 1 - TIER1_START])
             return f > frame;
     }
     return 0;
@@ -562,22 +567,36 @@ uint32_t trace_hud_site(const Trace *t, uint32_t frame)
                 return n;
             f--;
         }
-        if (!trace_hud_past(t, f))
+        /* in Yield or MainLoop just after a split, or in a cycling frame
+           just after one (master12's $2061, TaskImageSum's loop): TaskHud
+           past the draw */
+        if (!f || hud_site(t->pc[f]) || t->settled[f - 1] || !hud_split(t->pc[f - 1]))
             return hud_site(t->pc[f]);
-        switch (t->pc[f - 1]) { /* in Yield or MainLoop just after a split: TaskHud past the draw */
-        case 0xAF88: return 0xAEE6;
-        case 0xAFFE: return 0xAEDE;
-        default: return 0xAEEE;
-        }
+        uint32_t least = t->pc[f - 1] == 0xAF88 ? 0xAEE6 : t->pc[f - 1] == 0xAFFE ? 0xAEDE : 0xAEEE;
+        /* the next frame settled at a site further on in the round (the
+           sites ascend in round order): TaskHud already there (master12's
+           $28FA, past the score that changed in its VBL) */
+        n = f == frame && frame + 1 < t->nframes && t->settled[frame + 1] ? hud_site(t->pc[frame + 1]) : 0;
+        return n > least ? n : least;
     }
     if (hud_split(pc))
         return pc;
     return draw_yield(pc);
 }
 
-int trace_hud_bound(const Trace *t, uint32_t frame)
+/* The reference's HUD bitmap changed from frame to the next. */
+static int hud_drawn_next(Trace *t, uint32_t frame)
 {
-    if (!frame || frame + 1 >= t->nframes || t->settled[frame + 1] || !cycling(t, frame) || !next_site(t, frame))
+    static uint8_t a[TIER1_LEN], b[TIER1_LEN]; /* ponytail: not reentrant, like trace_hud_differs' */
+    if (trace_tier1(t, frame, a) || trace_tier1(t, frame + 1, b))
+        return 0;
+    return memcmp(a + (HUD_BITMAP - TIER1_START), b + (HUD_BITMAP - TIER1_START), HUD_BITMAP_LEN) != 0;
+}
+
+int trace_hud_bound(Trace *t, uint32_t frame)
+{
+    if (!frame || frame + 1 >= t->nframes || !cycling(t, frame) || !next_site(t, frame) ||
+        (t->settled[frame + 1] && !hud_drawn_next(t, frame)))
         return 0;
     return !t->settled[frame] || (!hud_site(t->pc[frame]) && cycling(t, frame - 1) && !trace_hud_past(t, frame));
 }
