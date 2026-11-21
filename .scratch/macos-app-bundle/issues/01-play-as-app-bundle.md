@@ -6,11 +6,11 @@ No icon yet. Once there's artwork, add an `.icns` to the bundle's Resources and 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The macOS build produces a Rodland app bundle containing the game binary and an Info.plist
-- [ ] `mise run play` from a terminal opens the window in front with focus
-- [ ] `mise run play --log <log> <adf>` still accepts its arguments and relative paths
-- [ ] Opening the bundle from Finder or with `open` launches the game using the remembered ADF
-- [ ] Non-macOS builds are unchanged
-- [ ] `mise run test` still passes
+- [x] The macOS build produces a Rodland app bundle containing the game binary and an Info.plist
+- [x] `mise run play` from a terminal opens the window in front with focus
+- [x] `mise run play --log <log> <adf>` still accepts its arguments and relative paths
+- [x] Opening the bundle from Finder or with `open` launches the game using the remembered ADF
+- [x] Non-macOS builds are unchanged
+- [x] `mise run test` still passes

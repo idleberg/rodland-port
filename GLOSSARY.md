@@ -27,7 +27,7 @@ Any pack other than the main image, loaded by the game itself while running.
 _Avoid_: runtime blob, level file
 
 **Supported release**:
-A disk whose unpacked main image matches a known hash. Currently only the CSL crack.
+A disk whose unpacked main image matches a known hash. Currently CSL, Storm v1.3, Goonies and Carlos Ace, which unpack to the same data.
 _Avoid_: version, compatible disk
 
 ### Verification
