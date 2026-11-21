@@ -424,34 +424,47 @@ uint32_t hud_site_parked(const uint8_t *ram, uint32_t len, uint32_t head)
 
 int hud_split(uint32_t site) { return site == 0xAF88 || site == 0xAFFE || site == 0xB076; }
 
+/* The reference's tier 1 word at addr, at frame, is no more than n (the
+   port's count before its own spawn); 0 without the frame's tier 1. */
+static int ref_word_at_most(Trace *t, uint32_t frame, uint32_t addr, uint16_t n)
+{
+    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, nor are the rules below */
+    if (trace_tier1(t, frame, slice))
+        return 0;
+    uint32_t at = addr - TIER1_START;
+    return (uint16_t)(slice[at] << 8 | slice[at + 1]) <= n;
+}
+
 int trace_slide_in_late(Trace *t, uint32_t frame, uint16_t tasks)
 {
-    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_enemy_spawn_late's */
     if (frame >= t->nframes || t->settled[frame])
         return 0;
     uint32_t pc = t->pc[frame];
-    if (pc >= 0x520A && pc < 0x527E) { /* SpawnTask: an earlier spawn's, unless it linked one more */
-        if (trace_tier1(t, frame, slice))
-            return 0;
-        uint32_t at = TASK_COUNT - TIER1_START;
-        return (uint16_t)(slice[at] << 8 | slice[at + 1]) <= tasks;
-    }
+    /* SpawnTask, or AllocMemWait and AllocMem under it: an earlier spawn's, unless it linked one more */
+    if ((pc >= 0x520A && pc < 0x527E) || (pc >= 0x4F8C && pc < 0x4FF6))
+        return ref_word_at_most(t, frame, TASK_COUNT, tasks);
     return (pc >= 0xBA94 && pc < 0xBCAE) || (pc >= 0xC04A && pc <= 0xC05E);
 }
 
-int trace_boss_setup_late(const Trace *t, uint32_t frame, int palette)
+int trace_boss_setup_late(Trace *t, uint32_t frame, int palette)
 {
+    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like ref_word_at_most's */
     if (frame >= t->nframes || t->settled[frame])
         return 0;
     uint32_t pc = t->pc[frame];
-    if (palette) /* PaletteSet, PaletteWriteList; ColorTint, ColorScale, ColorScaleNibble */
-        return (pc >= 0xBA94 && pc < 0xBACC) || (pc >= 0xBC7A && pc < 0xBCAE);
-    return pc >= 0xBE8E && pc < 0xBF24;
+    if (!palette)
+        return pc >= 0xBE8E && pc < 0xBF24;
+    /* PaletteSet, PaletteWriteList; ColorTint, ColorScale, ColorScaleNibble */
+    if (!(pc >= 0xBA94 && pc < 0xBACC) && !(pc >= 0xBC7A && pc < 0xBCAE))
+        return 0;
+    /* FadeIn's steps call ColorScale too: past QueueClearBoth, CopperListA's queue holds its clear */
+    return trace_tier1(t, frame, slice) ||
+           be32_at(slice, TIER1_LEN, COPPER_LIST_A + 4 - TIER1_START) == COPPER_LIST_A + COPPER_QUEUE;
 }
 
 int trace_print_late(Trace *t, uint32_t frame, uint16_t col, uint16_t row)
 {
-    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_enemy_spawn_late's */
+    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like ref_word_at_most's */
     if (frame >= t->nframes || t->settled[frame] || t->pc[frame] < 0xC61A || t->pc[frame] >= 0xC6BE ||
         trace_tier1(t, frame, slice))
         return 0;
@@ -474,12 +487,19 @@ int trace_loading_late(Trace *t, uint32_t frame)
 
 int trace_enemy_spawn_late(Trace *t, uint32_t frame, uint16_t spawned)
 {
-    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_hud_differs' */
-    if (frame >= t->nframes || t->settled[frame] || t->pc[frame] < 0x5E1A || t->pc[frame] >= 0x5E3C ||
-        trace_tier1(t, frame, slice))
+    if (frame >= t->nframes || t->settled[frame] || t->pc[frame] < 0x5E1A || t->pc[frame] >= 0x5E3C)
         return 0;
-    uint32_t at = ENEMIES_LEFT - TIER1_START;
-    return (uint16_t)(slice[at] << 8 | slice[at + 1]) <= spawned;
+    return ref_word_at_most(t, frame, ENEMIES_LEFT, spawned);
+}
+
+int trace_setup_spawn_late(Trace *t, uint32_t frame, uint16_t tasks)
+{
+    if (frame >= t->nframes || t->settled[frame])
+        return 0;
+    uint32_t pc = t->pc[frame];
+    if (!(pc >= 0x53A0 && pc < 0x53AC) && !(pc >= 0x5D34 && pc < 0x5E1A))
+        return 0;
+    return ref_word_at_most(t, frame, TASK_COUNT, tasks);
 }
 
 int trace_hud_past(const Trace *t, uint32_t frame)

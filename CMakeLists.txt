@@ -211,6 +211,11 @@ set_tests_properties(parity_master9 PROPERTIES SKIP_REGULAR_EXPRESSION "can't op
 add_test(NAME parity_master10 COMMAND parity tests/fixtures/master10.log work/ref/master10
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master10 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# Levels 0..16, levels 17..19 (the first cell pairs), the second boss stage
+# and into level 20 (untranslated-stops ticket 08), skipped without its data.
+add_test(NAME parity_master11 COMMAND parity tests/fixtures/master11.log work/ref/master11
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(parity_master11 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path, from the bootblock to master1's frame 0 (widen-parity
 # ticket 05), skipped without its data.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

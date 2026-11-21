@@ -176,6 +176,7 @@ void MapPackUnref(void); /* $5FB8 */
 void MapPackLoadPending(void);
 void MapDraw(void);
 void LevelSetup(int sync); /* sync: LevelPlay's $48BA point, which the boss stage doesn't pass */
+void LevelCellPairs(uint32_t rec); /* $5D6C: CellPairs from the record, their tiles drawn */
 uint32_t BossRecordSet(void);
 void FlowersAnimate(void); /* $BF24 */
 void TileDraw(uint16_t col, uint16_t row, uint16_t tile, int queue); /* $BF5E */
@@ -354,6 +355,13 @@ extern int (*EnemySpawnLateHook)(uint32_t frame, uint16_t spawned);
 /* Before each of EnemiesSpawn's spawns: the main list waits out the frames
    EnemySpawnLateHook gives. */
 void EnemySpawnWait(void);
+/* NULL, or nonzero when the reference's VBL at frame came in LevelSetup's
+   spawns before the enemies with no more than tasks tasks
+   (trace_setup_spawn_late). */
+extern int (*SetupSpawnLateHook)(uint32_t frame, uint16_t tasks);
+/* Before each lift's and bobber's spawn and EnemiesSpawn: the main list
+   waits out the frames SetupSpawnLateHook gives. */
+void SetupSpawnWait(void);
 /* NULL, or called after each frame the main list waits through (a load, a
    sync point, the waits above), from inside CoreStep: the original's display
    kept going there, so a player shows it. */

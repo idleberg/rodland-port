@@ -453,6 +453,21 @@ static void test_hud_site(void)
     Trace t5 = {.pc = pcs5, .settled = settled5, .nframes = 9};
     for (uint32_t f = 0; f <= 9; f++)
         assert(trace_boss_setup_late(&t5, f, 1) == (f < 4) && !trace_boss_setup_late(&t5, f, 0));
+    /* with tier 1: in ColorScale with CopperListA's queue empty (PaletteSet),
+       not with QueueClearBoth's clear in it (FadeIn's first step) */
+    static uint8_t slice5[TIER1_LEN];
+    FILE *vars5 = tmpfile();
+    assert(vars5);
+    for (int f = 0; f < 2; f++) {
+        uint32_t end = COPPER_LIST_A + COPPER_QUEUE + (f ? 6 : 0), at = COPPER_LIST_A + 4 - TIER1_START;
+        slice5[at] = (uint8_t)(end >> 24), slice5[at + 1] = (uint8_t)(end >> 16);
+        slice5[at + 2] = (uint8_t)(end >> 8), slice5[at + 3] = (uint8_t)end;
+        assert(fwrite(slice5, 1, TIER1_LEN, vars5) == TIER1_LEN);
+    }
+    static uint32_t pcs5b[] = {0xBC92, 0xBC92};
+    Trace t5b = {.pc = pcs5b, .settled = settled5, .nframes = 2, .vars = vars5};
+    assert(trace_boss_setup_late(&t5b, 0, 1) && !trace_boss_setup_late(&t5b, 1, 1));
+    fclose(vars5);
 
     /* a main list head at $100 -> $200 -> $300 -> back to the head; the
        block at $300 is TaskHud, its stale sp at $3F0 holding $AEE2 */
@@ -471,27 +486,53 @@ static void test_hud_site(void)
     assert(hud_site_parked(m, sizeof m, 0x100) == 0);
 }
 
-/* The VBL caught the main list in SpawnTask ($520A..$527D) before the
-   slide-in's spawn: the slide-in waits while the reference had no more tasks
-   than the port has before its own spawn (master8-2's $569D, just after
-   TaskHurry's); not once it had more (its own spawn, linked), outside
-   SpawnTask, or settled. */
+/* The VBL caught the main list in SpawnTask ($520A..$527D), or the
+   AllocMem under it ($4F8C..$4FF5), before the slide-in's spawn: the
+   slide-in waits while the reference had no more tasks than the port has
+   before its own spawn (master8-2's $569D, just after TaskHurry's;
+   master11's $2C83); not once it had more (its own spawn, linked), outside
+   them (FreeMem), or settled. */
 static void test_slide_in_after_a_spawn(void)
 {
-    static uint32_t pcs[] = {0x5272, 0x5272, 0x520A, 0x527E, 0x5272};
-    static uint8_t settled[] = {0, 0, 0, 0, 1};
+    static uint32_t pcs[] = {0x5272, 0x5272, 0x520A, 0x4FF4, 0x527E, 0x4FF6, 0x5272};
+    static uint8_t settled[] = {0, 0, 0, 0, 0, 0, 1};
     static uint8_t slice[TIER1_LEN];
     FILE *vars = tmpfile();
     assert(vars);
-    for (int f = 0; f < 5; f++) {
+    for (int f = 0; f < 7; f++) {
         slice[TASK_COUNT - TIER1_START + 1] = f == 1 ? 0x10 : 0xF; /* TaskCount, big-endian */
         assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
     }
-    Trace t = {.pc = pcs, .settled = settled, .nframes = 5, .vars = vars};
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 7, .vars = vars};
     assert(trace_slide_in_late(&t, 0, 0xF) && trace_slide_in_late(&t, 0, 0x10) && !trace_slide_in_late(&t, 0, 0xE));
-    assert(!trace_slide_in_late(&t, 1, 0xF) && trace_slide_in_late(&t, 2, 0xF));
-    for (uint32_t f = 3; f <= 5; f++)
+    assert(!trace_slide_in_late(&t, 1, 0xF) && trace_slide_in_late(&t, 2, 0xF) && trace_slide_in_late(&t, 3, 0xF));
+    for (uint32_t f = 4; f <= 7; f++)
         assert(!trace_slide_in_late(&t, f, 0xF));
+    fclose(vars);
+}
+
+/* The VBL caught LevelSetup's spawns before the enemies: past ObjectSpawn's
+   IntsOn ($53A0..$53AB) or in LevelLifts..LevelBobbers ($5D34..$5E19). The
+   next spawn waits while the reference had no more tasks than the port
+   (master11's $214B, after level 7's first lift); not once it had more,
+   before the IntsOn, in EnemiesSpawn (trace_enemy_spawn_late's), or
+   settled. */
+static void test_setup_spawn_late(void)
+{
+    static uint32_t pcs[] = {0x53AA, 0x53AA, 0x5D42, 0x5E19, 0x539E, 0x5E1A, 0x53AA};
+    static uint8_t settled[] = {0, 0, 0, 0, 0, 0, 1};
+    static uint8_t slice[TIER1_LEN];
+    FILE *vars = tmpfile();
+    assert(vars);
+    for (int f = 0; f < 7; f++) {
+        slice[TASK_COUNT - TIER1_START + 1] = f == 1 ? 0x10 : 0xF; /* TaskCount, big-endian */
+        assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
+    }
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 7, .vars = vars};
+    assert(trace_setup_spawn_late(&t, 0, 0xF) && trace_setup_spawn_late(&t, 0, 0x10) && !trace_setup_spawn_late(&t, 0, 0xE));
+    assert(!trace_setup_spawn_late(&t, 1, 0xF) && trace_setup_spawn_late(&t, 2, 0xF) && trace_setup_spawn_late(&t, 3, 0xF));
+    for (uint32_t f = 4; f <= 7; f++)
+        assert(!trace_setup_spawn_late(&t, f, 0xF));
     fclose(vars);
 }
 
@@ -647,6 +688,7 @@ int main(int argc, char **argv)
     test_hud_site();
     test_hud_site_after_site();
     test_enemy_spawn_late();
+    test_setup_spawn_late();
     test_print_late();
     test_hud_bound();
     test_loading_late();

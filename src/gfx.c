@@ -3,9 +3,8 @@
 /* Display-side routines: the blit queue, copper list swap, palette fades and
    the text routines. Each copper list struct (CopperList, CopperListOther)
    starts with its bitplane base, then the queue's write pointer at +4; the
-   queue itself is at +$1B0, entries of size, modulo, offset, ended by 0. */
-
-#define QUEUE 0x1B0u
+   queue itself is at +$1B0 (COPPER_QUEUE), entries of size, modulo,
+   offset, ended by 0. */
 
 #define SpriteSkipL (Vars + 0x155E) /* SpriteDraw's bytes cut off at the left */
 #define SpriteSkipR (Vars + 0x1560)
@@ -44,7 +43,7 @@ void BlitStart(uint32_t con, uint32_t masks, uint32_t c, uint32_t b, uint32_t a,
 static void BlitQueueRun(uint32_t src, uint32_t dst)
 {
     LeftD2Hi = 0xFFFF; /* $C3D6: moveq #-1,d2 */
-    uint32_t from = rd32(src), to = rd32(dst), q = dst + QUEUE;
+    uint32_t from = rd32(src), to = rd32(dst), q = dst + COPPER_QUEUE;
     uint16_t size;
     while ((size = rd16(q)) != 0) {
         uint16_t mod = rd16(q + 2);
@@ -54,8 +53,8 @@ static void BlitQueueRun(uint32_t src, uint32_t dst)
         for (int plane = 0; plane < 4; plane++, a += 0x1DC0, d += 0x1DC0)
             BlitStart(0x09F00000u, 0xFFFFFFFFu, to, from, a, d, 0x1DC0, 0, mod, mod, size);
     }
-    wr16(dst + QUEUE, 0);
-    wr32(dst + 4, dst + QUEUE);
+    wr16(dst + COPPER_QUEUE, 0);
+    wr32(dst + 4, dst + COPPER_QUEUE);
 }
 
 /* $BCD6 */
@@ -81,7 +80,7 @@ void BlitQueueAdd(uint16_t size, uint16_t mod, uint16_t off)
 /* $BCE8: yields until TaskRender has run both queues. */
 void BlitQueueWait(void)
 {
-    while (rd32(CopperListA + 4) != CopperListA + QUEUE || rd32(CopperListB + 4) != CopperListB + QUEUE)
+    while (rd32(CopperListA + 4) != CopperListA + COPPER_QUEUE || rd32(CopperListB + 4) != CopperListB + COPPER_QUEUE)
         Yield();
 }
 
@@ -156,11 +155,14 @@ uint32_t LeftA3, LeftA4;
    FlowersAnimate, PlaySfx, PlayerTerrain); another writer reached first in
    a later run shows up as a parity difference, so add it then. */
 uint16_t LeftD2Hi;
-/* d3 as the last TextGlyph left it: its colour pattern's last long. The
-   VBL mostly catches the main list in TaskHud, after a text draw, so VBL
-   tasks see this (PlayerTerrain's $AD36, master8's $5FCD). ponytail: only
-   TextGlyph's is kept; a VBL that catches another task's d3 (TaskImageSum
-   keeps its own) shows up as a parity difference, so add it then. */
+/* d3 as the last TextGlyph left it (its colour pattern's last long) or the
+   last SpriteDraw that blitted (its D modulo, the upper half clear). The
+   VBL mostly catches the main list in TaskHud, after a text draw, and an
+   object drawn earlier in the VBL list clears the upper half before
+   PlayerTerrain's $AD36 reads it (master8's $5FCD; master11's $8101, the
+   boss before player 1). ponytail: only these two are kept; a VBL that
+   catches another task's d3 (TaskImageSum keeps its own) shows up as a
+   parity difference, so add it then. */
 uint32_t LeftD3;
 
 void SpriteDraw(uint32_t f, int16_t x, int16_t y, int16_t bottom, uint32_t list)
@@ -208,6 +210,7 @@ void SpriteDraw(uint32_t f, int16_t x, int16_t y, int16_t bottom, uint32_t list)
     shift = (uint16_t)(shift << 12);
     uint32_t con = (uint32_t)(shift | 0xFCA) << 16 | shift;
     uint16_t dmod = (uint16_t)(0x22 - words * 2);
+    LeftD3 = dmod; /* $C352: moveq #$22,d3, then word subtractions */
     uint16_t size = (uint16_t)(((uint16_t)rows << 6) + words);
     uint16_t plane = rd16(f + 0x12);
     uint32_t q = rd32(list + 4);
@@ -506,8 +509,8 @@ void PaletteSet(uint32_t pal)
 /* $C40E: an empty queue */
 static void QueueInit(uint32_t list)
 {
-    wr16(list + QUEUE, 0);
-    wr32(list + 4, list + QUEUE);
+    wr16(list + COPPER_QUEUE, 0);
+    wr32(list + 4, list + COPPER_QUEUE);
 }
 
 /* $BB64: the copper list template from $24C4 at +8, then size + 2 bytes of

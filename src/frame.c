@@ -136,12 +136,12 @@ static void VblKeyCommands(void)
    $4AD7 and $4AD8: the reference's pc stays put after every overrun). */
 static int Overran;
 
-/* $BD08. The INTREQ ack and INTENA writes are no-op seams; the register
-   save at $1458(a6) has nothing to save in the port, and a5 is the only
-   register the port keeps outside RAM. */
+/* $BD08. The INTREQ ack and INTENA writes are no-op seams. The register
+   save at $1458(a6) keeps a5 and the leftover d3 the port models: VBL tasks
+   start from the main list's, and the main list gets it back ($BD6A). */
 static void VblHandler(void)
 {
-    uint32_t a5 = CurrentTask;
+    uint32_t a5 = CurrentTask, d3 = LeftD3;
     IntsOff();
     VblKeyCommands();
     if (!rd8(Paused)) {
@@ -158,6 +158,7 @@ static void VblHandler(void)
     else
         wr8(FrameSkip, 0);
     CurrentTask = a5;
+    LeftD3 = d3;
     IntsOn();
 }
 
@@ -198,6 +199,7 @@ int (*HudLapHook)(uint32_t frame);
 int (*HudPastHook)(uint32_t frame);
 int (*SlideInLateHook)(uint32_t frame, uint16_t tasks);
 int (*EnemySpawnLateHook)(uint32_t frame, uint16_t spawned);
+int (*SetupSpawnLateHook)(uint32_t frame, uint16_t tasks);
 int (*BossSetupLateHook)(uint32_t frame, int palette);
 int (*PrintLateHook)(uint32_t frame, uint16_t col, uint16_t row);
 int (*LoadingLateHook)(uint32_t frame);
@@ -438,6 +440,12 @@ void PrintLateWait(void)
 void EnemySpawnWait(void)
 {
     while (EnemySpawnLateHook && EnemySpawnLateHook(Frame, rd16(EnemiesLeft)))
+        WaitedFrame();
+}
+
+void SetupSpawnWait(void)
+{
+    while (SetupSpawnLateHook && SetupSpawnLateHook(Frame, rd16(TaskCount)))
         WaitedFrame();
 }
 

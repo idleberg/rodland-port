@@ -111,6 +111,8 @@
 00005CD8 ObjectReappear code
 00005D06 BossRecordSet code
 00005D20 LevelRecordSet code
+00005D6C LevelCellPairs code
+00005D90 CellPairEnd code
 00005E1A EnemiesSpawn code
 00005E3C EnemySpawn code
 00005EBC TileMasksBuild code
@@ -130,8 +132,18 @@
 000070AC TaskBoss18 code
 000076AE BossHitFlash code
 000076CC TaskBoss17 code
+00007742 Boss17Think code
+00007852 Boss17Move code
+000078F4 BossPartsOut code
+0000792A TaskBossPart code
+000079C0 BossPartStep code
+000079FE BossSpoutOut code
+00007A28 TaskBossSpout code
+00007AA8 Boss17Hit code
+00007B12 BossPartCheck code
 00007B3A TaskBoss16 code
 00007EBA TaskBossMinion code
+000080AC MinionDrop code
 000082BE TaskEnemy code
 00009838 TaskFireworks code
 00009872 TaskBurst code

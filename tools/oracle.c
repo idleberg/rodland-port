@@ -287,6 +287,9 @@ static void sync(uint32_t pc)
     if (pc == 0x5E2E) /* level.c's EnemySpawnWait, at the bsr EnemySpawn */
         while (trace_enemy_spawn_late(&RefTrace, Frame, (uint16_t)Read(ENEMIES_LEFT, 2)))
             vbl();
+    if (pc == 0x5D56 || pc == 0x5DF8 || pc == 0x5E1A) /* level.c's SetupSpawnWait: LiftSpawn's and BobberSpawn's bsr ObjectSpawn, EnemiesSpawn */
+        while (trace_setup_spawn_late(&RefTrace, Frame, (uint16_t)Read(TASK_COUNT, 2)))
+            vbl();
     if (pc == 0x4732 || pc == 0x4770) /* flow.c's BossSetupWait, after the boss stage's MapDraw and PaletteSet */
         while (trace_boss_setup_late(&RefTrace, Frame, pc == 0x4770))
             vbl();

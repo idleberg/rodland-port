@@ -102,6 +102,7 @@ static int TraceEnemySpawnLate(uint32_t frame, uint16_t spawned)
 {
     return trace_enemy_spawn_late(HudTrace, frame, spawned);
 }
+static int TraceSetupSpawnLate(uint32_t frame, uint16_t tasks) { return trace_setup_spawn_late(HudTrace, frame, tasks); }
 
 /* The frames up to Frame not yet compared: after a step, and before each
    VBL the main list waits through inside one (a sync point's or a load's),
@@ -155,6 +156,7 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     HudBoundHook = TraceHudBound;
     SlideInLateHook = TraceSlideInLate;
     EnemySpawnLateHook = TraceEnemySpawnLate;
+    SetupSpawnLateHook = TraceSetupSpawnLate;
     BossSetupLateHook = TraceBossSetupLate;
     PrintLateHook = TracePrintLate;
     LoadingLateHook = TraceLoadingLate;
@@ -198,6 +200,7 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     HudBoundHook = NULL;
     SlideInLateHook = NULL;
     EnemySpawnLateHook = NULL;
+    SetupSpawnLateHook = NULL;
     BossSetupLateHook = NULL;
     PrintLateHook = NULL;
     LoadingLateHook = NULL;

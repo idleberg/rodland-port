@@ -254,17 +254,34 @@ static void LevelLadders(uint32_t rec)
     wr16(to + 4, 0);
 }
 
-/* $5D82: a pair of cells, or none when negative (master1's level 0). */
+/* $5D90: an end from w's bytes (column, row): its x and y, the middle of
+   the 2x2 cells' bottom, into to; then tiles $15..$18 drawn there ($5DB4). */
+static void CellPairEnd(uint16_t w, uint32_t to)
+{
+    uint16_t col = (uint16_t)(int8_t)(w >> 8), row = (uint16_t)(int8_t)w;
+    wr16(to, (uint16_t)((col + 1) << 4));
+    wr16(to + 2, (uint16_t)((row + 1) << 4));
+    TileDraw(col, row, 0x15, 0);
+    TileDraw(col, (uint16_t)(row + 1), 0x17, 0);
+    TileDraw((uint16_t)(col + 1), row, 0x16, 0);
+    TileDraw((uint16_t)(col + 1), (uint16_t)(row + 1), 0x18, 0);
+}
+
+/* $5D82: a pair of cells, the low word's end first, or none when negative. */
 static void LevelCellPair(uint32_t from, uint32_t to)
 {
-    if (!(rd32(from) & 0x80000000u))
-        Untranslated("LevelCellPair", 0x5D84);
-    wr32(to, 0);
-    wr32(to + 4, 0);
+    uint32_t d = rd32(from);
+    if (d & 0x80000000u) {
+        wr32(to, 0);
+        wr32(to + 4, 0);
+        return;
+    }
+    CellPairEnd((uint16_t)d, to);
+    CellPairEnd((uint16_t)(d >> 16), to + 4);
 }
 
 /* $5D6C */
-static void LevelCellPairs(uint32_t rec)
+void LevelCellPairs(uint32_t rec)
 {
     LevelCellPair(rec + 8, CellPairs);
     LevelCellPair(rec + 0xC, CellPairs + 8);
@@ -375,6 +392,7 @@ static void LiftSpawn(uint8_t d, uint32_t slot)
 {
     if (d & 0x80)
         return;
+    SetupSpawnWait(); /* the reference's VBL can come between spawns */
     uint32_t o = ObjectSpawn(TaskLift);
     wr32(o + LIFT_SLOT, slot);
     wr16(o + OBJ_X, (uint16_t)((int16_t)(int8_t)d << 4));
@@ -386,6 +404,7 @@ static void BobberSpawn(uint16_t w)
 {
     if (w & 0x8000)
         return;
+    SetupSpawnWait();
     uint32_t o = ObjectSpawn(TaskBobber);
     wr16(o + OBJ_X, (uint16_t)((int16_t)(int8_t)(w >> 8) << 4));
     wr16(o + OBJ_Y, (uint16_t)(((int16_t)(int8_t)w << 4) + 8));
@@ -429,6 +448,7 @@ static void EnemySpawn(uint32_t e)
 /* $5E1A */
 static void EnemiesSpawn(uint32_t rec)
 {
+    SetupSpawnWait();
     wr16(EnemiesLeft, 0);
     wr16(Vars + 0x15D6, 0); /* meaning unknown */
     for (uint32_t e = rec + 0x12, n = 0; n < 6; n++, e += 4) {

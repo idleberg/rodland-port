@@ -1005,12 +1005,14 @@ static void test_sprite_draw(void)
         diff_sync();
         m68k_set_reg(M68K_REG_A0, f), m68k_set_reg(M68K_REG_A1, list);
         m68k_set_reg(M68K_REG_D0, (uint16_t)at[i][0]), m68k_set_reg(M68K_REG_D1, (uint16_t)at[i][1]);
-        m68k_set_reg(M68K_REG_D2, 0), m68k_set_reg(M68K_REG_D3, (uint16_t)bottom);
+        m68k_set_reg(M68K_REG_D2, 0), m68k_set_reg(M68K_REG_D3, 0xFFFF0000u | (uint16_t)bottom);
         m68k_set_reg(M68K_REG_D4, 0), m68k_set_reg(M68K_REG_D5, 0x100);
         orig_call(0xC292);
+        LeftD3 = 0xFFFF0000u;
         SpriteDraw(f, at[i][0], at[i][1], bottom, list);
         assert(!CoreStopReason());
         assert(diff_compare(stderr) == 0);
+        assert(LeftD3 >> 16 == orig_reg(M68K_REG_D3) >> 16); /* cleared only by a blit, as PlayerTerrain reads it */
     }
 }
 
@@ -1152,6 +1154,81 @@ static void test_boss16(void)
         assert(n < 3000 && hits == 9 && moved == 3 && minions);
         for (int i = 0; i < 600; i++) /* the minions, popups and sounds run out */
             frame_both(0);
+    }
+}
+
+/* A boss of kind $17 ($76CC, from TaskEnemy) alone on the VBL list in
+   master11's boss stage at $78E6 (its bank, map and second screen in),
+   player 1 on the floor: up from below at one of four columns, its part
+   beside it or one each side in the middle ($792A), the spout over it
+   ($7A28) letting out kind $17 minions that fall, hop, walk and are knocked
+   away; down again and up elsewhere. A rod tip on a part two frames in
+   every 16 (the flash, sound $C, the part's anim) until the twentieth hit,
+   then it shakes, sinks and ends. Each seed gives other columns; across
+   them it rises in the middle and sinks early at least once. */
+static void test_boss17(void)
+{
+    int middle = 0, states = 0;
+    if (diff_load("work/ref/master11/chip_78E6.bin", 0)) {
+        puts("skip: boss17, no work/ref/master11");
+        return;
+    }
+    for (uint32_t seed = 0; seed < 4; seed++) {
+        assert(diff_load("work/ref/master11/chip_78E6.bin", 0) == 0);
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        uint32_t b = SpawnTaskVbl(0, 0x18C, TaskEnemy);
+        diff_sync();
+        orig_entries();
+        m68k_write_memory_32(b + TASK_SP, b + TASK_PRIO - 8); /* as spawn_obj_both */
+        m68k_write_memory_32(b + TASK_PRIO - 8, 0x82BE);
+        both8(InGame, 0xFF), both8(BossStageOn, 0xFF), both8(DemoMode, 0);
+        both16(EnemiesLeft, 1), both16(Vars + 0x15D8, 0), both8(Vars + 0x188C, 0);
+        both32(RandomSeed, 0x12345678u * (seed + 1));
+        both8(b + OBJ_FRAME, 0x17), both8(b + OBJ_FRAME + 1, 0), both8(b + OBJ_FLAGS, 0);
+        both16(b + OBJ_X, 0xA0), both16(b + OBJ_Y, 0xA0);
+        both32(b + OBJ_ANIM, 0), both32(b + OBJ_ANIM_START, 0), both32(b + OBJ_PARENT, 0), both32(b + OBJ_CHILDREN, 0);
+        for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
+            both8(p, p == Player1 ? 0xFF : 0), both8(p + P_HIT, 0xFF), both8(p + P_DYING, 0), both32(p + P_HOLD, 0),
+                both32(p + P_CARRY, 0), both16(p + P_X, 0x80), both16(p + P_Y, 0xC8);
+        int n = 0, hits = 0, minions = 0;
+        for (; n < 8000 && rd16(EnemiesLeft); n++) {
+            uint16_t s = rd16(b + 0x134);
+            states |= s == 1 ? 1 : s == 2 ? 2 : s == 9 ? 4 : 0;
+            middle |= rd8(Vars + 0x1891) != 0;
+            minions |= rd16(Vars + 0x15D8) != 0;
+            int16_t off = rd8(Vars + 0x1891) ? 0x29 : rd8(b + OBJ_FLAGS) & 1 ? 0x30 : -0x30;
+            int hold = s == 0xB && n % 16 < 2;
+            both32(Player1 + P_HOLD, hold ? (uint32_t)(uint16_t)(rd16(b + OBJ_X) + off) << 16 | rd16(b + OBJ_Y) : 0);
+            both8(Player1 + P_DYING, 0);
+            uint16_t e = rd16(b + 0x140);
+            frame_both(0);
+            if (e <= 0x14 && rd16(b + 0x140) < e) /* $14 once set; both parts can be hit in one frame */
+                hits += e - rd16(b + 0x140);
+        }
+        assert(n < 8000 && hits == 20 && (states & 5) == 5 && minions);
+        for (int i = 0; i < 600; i++) /* the minions, flashes and sounds run out */
+            frame_both(0);
+    }
+    assert(middle && states == 7);
+}
+
+/* LevelCellPairs ($5D6C) in master1's level 0, with the records of
+   LevelIndex 17, 19, 22 and 30 (each two pairs: their ends into CellPairs,
+   tiles $15..$18 drawn into the screen), and level 0's own (none: cleared). */
+static void test_level_cell_pairs(void)
+{
+    static const uint16_t levels[] = {17, 19, 22, 30, 0};
+    for (size_t i = 0; i < sizeof levels / sizeof *levels; i++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        both32(CellPairs, 0x11111111), both32(CellPairs + 12, 0x11111111);
+        both32(LevelRecord, 0x267Au + levels[i] * 0x74u);
+        orig_call(0x5D6C);
+        LevelCellPairs(rd32(LevelRecord));
+        assert(!CoreStopReason());
+        assert(diff_compare(stderr) == 0);
+        assert(!levels[i] == !rd32(CellPairs));
     }
 }
 
@@ -1882,6 +1959,8 @@ int main(void)
     test_enemy_think();
     test_enemy_let_out();
     test_boss16();
+    test_boss17();
+    test_level_cell_pairs();
     test_player_terrain();
     test_player_checks();
     test_object_on_lift();
