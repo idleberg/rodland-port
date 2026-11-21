@@ -780,6 +780,47 @@ static void TaskShotUp(void)
     ObjectExit();
 }
 
+#define BOOM_DDX 0x16C /* long, 16.16: kind $D's shot's dx step */
+#define BOOM_DDY 0x170 /* long, 16.16: its dy step, turned at frame $32 */
+
+/* $9622: kind $D's shot, a boomerang: out at 4 pixels a frame, slowed and
+   turned back by BOOM_DDX; up at 1, pulled down, then up again from $32
+   frames left. A player it touches dies. Shot holds its x, y and dx's top
+   word for the kind's look. $64 frames. */
+static void TaskBoomerang(void)
+{
+    uint32_t me = CurrentTask;
+    ObjectWatch(ShotEpoch);
+    ObjFlags(2, 0);
+    wr16(me + TASK_PRIO, 0xFF);
+    ObjectAnim(0x96D4, 2);
+    int right = rd8(me + OBJ_FLAGS) & 1;
+    wr32(me + OBJ_DX, right ? 0x40000u : 0xFFFC0000u);
+    wr32(me + BOOM_DDX, right ? 0xFFFFEC4Fu : 0x13B1u);
+    wr32(me + OBJ_DY, 0xFFFF0000u);
+    wr32(me + BOOM_DDY, 0xA3D);
+    wr16(me + E_TIMER, 0x64);
+    do {
+        wr32(me + OBJ_DX, rd32(me + OBJ_DX) + rd32(me + BOOM_DDX));
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + OBJ_DX));
+        wr32(me + OBJ_DY, rd32(me + OBJ_DY) + rd32(me + BOOM_DDY));
+        wr32(me + OBJ_Y, rd32(me + OBJ_Y) + rd32(me + OBJ_DY));
+        if (rd16(me + E_TIMER) == 0x32)
+            wr32(me + BOOM_DDY, (uint32_t)-(int32_t)rd32(me + BOOM_DDY));
+        uint32_t p = PlayerTouching(0xC, 0xC);
+        if (p)
+            wr8(p + P_DYING, 0xFF);
+        wr16(Shot, rd16(me + OBJ_X));
+        wr16(Shot + 2, rd16(me + OBJ_Y));
+        wr16(Shot + 4, rd16(me + OBJ_DX));
+        if (ObjectStep())
+            break;
+        wr16(me + E_TIMER, (uint16_t)(rd16(me + E_TIMER) - 1));
+    } while (rd16(me + E_TIMER));
+    wr32(Shot, 0);
+    ObjectExit();
+}
+
 #define SHOT_OWNER 0x16C /* long: the enemy a reach comes from */
 #define SHOT_TIP 0x170   /* long: the reach's tip, for its middle */
 #define SHOT_LEFT 0x136  /* frames left */
@@ -973,7 +1014,7 @@ static void EnemyAttack(void)
     }
     case 0xD:
         if (t == 0x66)
-            Untranslated("EnemyAttack kind $D shot", 0x88CE);
+            EnemyShoot(TaskBoomerang);
         EnemyAnimOnce(0x89B2, 8);
         return;
     }
@@ -1118,13 +1159,13 @@ void EnemyThink(void)
 #define M_DY_END 0x170              /* kind $16: long, 16.16, where its arc out ends */
 #define M_DX 0x170                  /* kind $17: long, 16.16, its dx */
 
-/* Kind $16's and kind $17's minions' frames: falling, hopping, knocked
+/* Kind $16's, $17's and $18's minions' frames: falling, hopping, knocked
    away; and their walk, ticks a frame ($7F78, $7FE0, $8176, $81C6). */
 static const struct {
     uint8_t fall, hop, knocked;
     uint16_t ticks;
     uint32_t walk;
-} MinionLooks[2] = {{6, 6, 7, 2, 0x802D}, {0x14, 0x14, 0x15, 4, 0x8032}};
+} MinionLooks[3] = {{6, 6, 7, 2, 0x802D}, {0x14, 0x14, 0x15, 4, 0x8032}, {0x13, 0x13, 0x14, 3, 0x8037}};
 
 /* +1 for the face, the sign of a step. */
 static int16_t Facing(int16_t v) { return rd8(CurrentTask + OBJ_FLAGS) & 1 ? v : (int16_t)-v; }
@@ -1407,11 +1448,26 @@ static void MinionDrop(void)
     wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + M_DX));
 }
 
-/* $7F30. Kinds other than $16 and $17 stop in TaskBossMinion first. */
+/* $8128: kind $18's drop from the boss, as kind $17's but straight down. */
+static void Minion18Drop(void)
+{
+    uint32_t me = CurrentTask;
+    if (ObjY() >= 0xC8) {
+        wr32(me + M_DY, 0xFFFEE000u);
+        wr16(me + E_STATE, 1);
+        return;
+    }
+    int32_t dy = (int32_t)rd32(me + M_DY) + 0xC00;
+    wr32(me + M_DY, (uint32_t)dy);
+    AddY32(dy > 0x20000 ? 0x20000 : dy);
+    wr8(me + OBJ_FRAME + 1, 0x13); /* no ObjectAnimStop here */
+}
+
+/* $7F30. Kinds other than $16 to $18 stop in TaskBossMinion first. */
 static void MinionThink(void)
 {
     uint32_t me = CurrentTask;
-    int k17 = Kind() == 0x17;
+    int k = Kind() - 0x16;
     int32_t dy;
     switch (rd16(me + E_STATE)) {
     case 0: /* $7F56: walking; kind $16 now and then hops between $50 and $B0 */
@@ -1422,10 +1478,10 @@ static void MinionThink(void)
         int falling = EnemyFall();
         ObjAddY(8);
         if (falling) {
-            FrameSet(MinionLooks[k17].fall);
+            FrameSet(MinionLooks[k].fall);
             return;
         }
-        if (!k17 && ObjX() >= 0x50 && ObjX() < 0xB0 && !(RandomNext() & 0xFF)) { /* $8270 */
+        if (!k && ObjX() >= 0x50 && ObjX() < 0xB0 && !(RandomNext() & 0xFF)) { /* $8270 */
             wr32(me + M_DY, 0xFFFCC000u);
             wr16(me + E_TIMER, 0x10);
             wr16(me + E_STATE, 1);
@@ -1435,11 +1491,11 @@ static void MinionThink(void)
             wr16(me + OBJ_WATCHED, (uint16_t)(rd16(me + OBJ_WATCHED) - 1));
             return;
         }
-        if (rd32(me + OBJ_ANIM_START) != MinionLooks[k17].walk)
-            ObjectAnim(MinionLooks[k17].walk, MinionLooks[k17].ticks);
+        if (rd32(me + OBJ_ANIM_START) != MinionLooks[k].walk)
+            ObjectAnim(MinionLooks[k].walk, MinionLooks[k].ticks);
         wr32(me + OBJ_X, rd32(me + OBJ_X) + (uint32_t)Facing(1) * ((uint32_t)rd16(me + E_SPEED) << 12));
         return;
-    case 1: /* $8154: a hop, kind $17's with a pixel along a frame */
+    case 1: /* $8154: a hop, kind $17's and $18's with a pixel along a frame */
         if (MinionCaught())
             return;
         BossTouch(0xC, 0xC);
@@ -1450,16 +1506,20 @@ static void MinionThink(void)
             return;
         }
         AddY32(dy);
-        FrameSet(MinionLooks[k17].hop);
-        if (k17)
+        FrameSet(MinionLooks[k].hop);
+        if (k)
             ObjAddX(Facing(1));
         return;
-    case 0xE: /* $803C: out of the boss in an arc, kind $17's a drop */
+    case 0xE: /* $803C: out of the boss in an arc, kind $17's and $18's a drop */
         if (MinionCaught())
             return;
         BossTouch(0xC, 0xC);
-        if (k17) {
+        if (k == 1) {
             MinionDrop();
+            return;
+        }
+        if (k == 2) {
+            Minion18Drop();
             return;
         }
         dy = (int32_t)rd32(me + M_DY) + 0x1800;
@@ -1477,7 +1537,7 @@ static void MinionThink(void)
             wr16(me + OBJ_WATCHED, (uint16_t)(rd16(me + OBJ_WATCHED) - 1));
             return;
         }
-        FrameSet(MinionLooks[k17].knocked);
+        FrameSet(MinionLooks[k].knocked);
         ObjAddX(Facing(-2));
         AddY32((int32_t)rd32(me + M_DY));
         ObjAddY(-1);
@@ -1500,6 +1560,8 @@ static void TaskBossMinion(void)
         wr32(me + M_DX, (uint32_t)((int32_t)(int16_t)RandomNext() * 2));
     else if (Kind() == 0x16)
         wr32(me + M_DY_END, 0x20000);
+    else if (Kind() == 0x18)
+        wr32(me + M_DY, 0);
     else
         Untranslated("TaskBossMinion kind", 0x7EE0); /* the later bosses' */
     wr16(me + E_STATE, 0xE);
@@ -1758,6 +1820,365 @@ static void TaskBoss17(void)
     ObjectExit();
 }
 
+/* The third boss stage's boss (kind $18, $70AC): a head that drifts about
+   the top of the screen, swinging side to side; now and then it hovers
+   ($B), then drops to the floor (7), shaking the screen. Its mouth lets out
+   minions; two arms and two eye parts follow it. $1E rod hits beat it. */
+#define BossHalfRate (Vars + 0x188D) /* set: the VBL halves the frame rate (FrameSkip) */
+#define BossFalling (Vars + 0x188E)  /* beaten and falling off the bottom */
+#define BossHover (Vars + 0x188F)    /* hovering (state $B): the mouth stays shut */
+#define QuakeY (Vars + 0x189A)       /* word: the screen's shake, off the boss's drawn y */
+#define B_PULL 0x170                 /* long, 16.16: dx's pull back from a side */
+#define ARM_DX 0x16C                 /* word: an arm's x off the boss's */
+
+/* $B9EC: the list being drawn's display window and its HUD split waits,
+   dy lines lower. */
+static void QuakeCopper(int16_t dy)
+{
+    uint32_t list = rd32(CopperListOther);
+    uint8_t top = (uint8_t)(0x36 + dy), bottom = (uint8_t)(0x36 + dy + 0xE0);
+    wr8(list + 0x1E, top);
+    wr8(list + 0x22, bottom);
+    for (uint32_t i = 0; i < 8 * 8; i += 8) {
+        wr8(list + 0x92 + i, top);
+        wr8(list + 0x96 + i, bottom);
+    }
+}
+
+/* $B99E: once FrameSkip is clear, the screen shaken a line offset a frame
+   from the table at $B9C8 (ended by $80). */
+static void TaskQuake(void)
+{
+    static const int8_t shake[] = {6, 7,  6,  5, 4, 2, 0, -2, -4, -5, -4, -2, 0, 1, 2, 3, 2,
+                                   1, 0,  -1, -2, -1, 0, 1, 0, -1, 0, 1,  0, 0, 0, 0, 0, 0};
+    do
+        Yield();
+    while (rd8(FrameSkip));
+    for (int i = 0; i < (int)sizeof shake; i++) {
+        wr16(QuakeY, (uint16_t)shake[i]);
+        QuakeCopper(shake[i]);
+        WaitFrame();
+    }
+    TaskExit();
+}
+
+/* $B990 */
+static void Quake(void) { SpawnTaskVbl(0, 0x116, TaskQuake); }
+
+/* $7686: a rod tip within $30 either way: the flash and sound $C, a hit
+   off, BossPartHit, $A frames' cool-down. */
+static void Boss18RodCheck(void)
+{
+    uint32_t me = CurrentTask, p = PlayerHolding(0x30, 0x30);
+    if (!p)
+        return;
+    wr32(me + OBJ_RECORD, p);
+    BossHitFlash();
+    if (rd16(me + E_HITS))
+        wr16(me + E_HITS, (uint16_t)(rd16(me + E_HITS) - 1));
+    wr8(BossPartHit, 0xFF);
+    wr16(me + B_COOL, 0xA);
+}
+
+/* $7656: a hit, unless one just was; no hits left: beaten, state 9 for
+   $64 frames. */
+static int Boss18Hit(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(BossPartHit, 0);
+    if (rd16(me + B_COOL)) {
+        wr16(me + B_COOL, (uint16_t)(rd16(me + B_COOL) - 1));
+        return 0;
+    }
+    Boss18RodCheck();
+    if (rd16(me + E_HITS))
+        return 0;
+    wr8(BossPartHit, 0);
+    wr8(BossBeaten, 0xFF);
+    wr16(me + E_STATE, 9);
+    wr16(me + E_TIMER, 0x64);
+    return 1;
+}
+
+/* $73C6: past $40 from a side, pulled back by $800; dx kept within a pixel
+   a frame either way. */
+static void Boss18Swing(void)
+{
+    uint32_t me = CurrentTask;
+    if (ObjX() < 0x40)
+        wr32(me + B_PULL, 0x800);
+    if (ObjX() > 0xC0)
+        wr32(me + B_PULL, 0xFFFFF800u);
+    int32_t dx = (int32_t)(rd32(me + B_PULL) + rd32(me + OBJ_DX));
+    if (dx > 0x10000)
+        dx = 0x10000;
+    if (dx < -0x10000)
+        dx = -0x10000;
+    wr32(me + OBJ_DX, (uint32_t)dx);
+    wr32(me + OBJ_X, rd32(me + OBJ_X) + (uint32_t)dx);
+}
+
+/* $740A: E_TIMER frames, then while rising slower than a pixel a frame
+   between $30 and $60: hovers (state $B) for $64 frames. */
+static int Boss18HoverCheck(void)
+{
+    uint32_t me = CurrentTask;
+    if (rd16(me + E_TIMER)) {
+        wr16(me + E_TIMER, (uint16_t)(rd16(me + E_TIMER) - 1));
+        return 0;
+    }
+    if (rd16(me + OBJ_DY) != 0xFFFF || ObjY() <= 0x30 || ObjY() >= 0x60)
+        return 0;
+    wr16(me + E_TIMER, 0x64);
+    wr16(me + E_STATE, 0xB);
+    return 1;
+}
+
+static void Boss18Blink(int shift) { FrameSet((uint8_t)(rd16(TickCount + 2) >> shift & 1)); }
+
+static void AddDY(void) { AddY32((int32_t)rd32(CurrentTask + OBJ_DY)); }
+
+/* $7178 */
+static void Boss18Think(void)
+{
+    uint32_t me = CurrentTask;
+    switch (rd16(me + E_STATE)) {
+    case 0xE: /* $71AE: down in from the top, half a pixel a frame, to $70 */
+        AddY32(0x8000);
+        if (ObjY() >= 0x70) {
+            wr16(me + E_STATE, 1);
+            wr16(me + E_TIMER, 0x12C);
+        } else
+            Boss18Blink(3);
+        return;
+    case 2: /* $71E2: falling back, from $50 (or now and then from $20) up again */
+        BossTouch(0x30, 0x30); /* $76B8 */
+        if (Boss18Hit())
+            return;
+        Boss18Swing();
+        wr32(me + OBJ_DY, rd32(me + OBJ_DY) + 0x1000);
+        AddDY();
+        if (ObjY() < 0x50 && (ObjY() <= 0x20 || RandomNext() & 0x1F)) {
+            Boss18Blink(3);
+            return;
+        }
+        if (!rd32(me + OBJ_DX)) /* $722E: its top word only */
+            wr16(me + OBJ_DX, (uint16_t)((RandomNext() & 2) - 1));
+        wr32(me + OBJ_DY, (uint32_t)((int32_t)rd32(me + OBJ_DY) >> 1));
+        wr16(me + E_STATE, 1);
+        return;
+    case 0xB: /* $7254: hovering, slowing by a sixteenth a frame */
+        BossTouch(0x30, 0x30);
+        if (Boss18Hit())
+            return;
+        wr8(BossHover, 0xFF);
+        if (!TimerTick()) {
+            wr16(me + E_STATE, 7);
+            wr16(me + E_TIMER, 0x64);
+            return;
+        }
+        wr32(me + OBJ_DX, rd32(me + OBJ_DX) - (uint32_t)((int32_t)rd32(me + OBJ_DX) >> 4));
+        wr32(me + OBJ_X, rd32(me + OBJ_X) + rd32(me + OBJ_DX));
+        wr32(me + OBJ_DY, rd32(me + OBJ_DY) - (uint32_t)((int32_t)rd32(me + OBJ_DY) >> 4));
+        AddDY();
+        Boss18Blink(2);
+        return;
+    case 7: /* $72AE: dropping to the floor at $99, a quake as it lands; E_TIMER frames there */
+        BossTouch(0x30, 0x30);
+        if (Boss18Hit())
+            return;
+        FrameSet(1);
+        wr32(me + OBJ_DY, rd32(me + OBJ_DY) + 0x2000);
+        AddDY();
+        if (ObjY() < 0x99)
+            return;
+        wr16(me + OBJ_Y, 0x99);
+        if (rd16(me + OBJ_DY))
+            Quake();
+        wr32(me + OBJ_DY, 0);
+        wr8(me + OBJ_FRAME + 1, 0);
+        if (!TimerTick()) {
+            wr32(me + OBJ_DX, 0);
+            wr32(me + OBJ_DY, 0);
+            wr32(me + B_PULL, 0);
+            wr16(me + E_STATE, 1);
+            wr16(me + E_TIMER, 0x12C);
+        }
+        return;
+    case 1: /* $7314: rising, to $18; then falls (state 2), its pull maybe turned */
+        BossTouch(0x30, 0x30);
+        if (Boss18Hit())
+            return;
+        wr8(BossHover, 0);
+        Boss18Swing();
+        if (Boss18HoverCheck())
+            return;
+        wr32(me + OBJ_DY, rd32(me + OBJ_DY) - 0x800);
+        AddDY();
+        if (ObjY() > 0x18) {
+            Boss18Blink(2);
+            return;
+        }
+        if ((int8_t)RandomNext() < 0)
+            wr32(me + B_PULL, (uint32_t)-(int32_t)rd32(me + B_PULL));
+        wr32(me + OBJ_DY, (uint32_t)((int32_t)rd32(me + OBJ_DY) >> 1));
+        wr16(me + E_STATE, 2);
+        return;
+    case 9: /* $7378: beaten, up a pixel a frame for E_TIMER frames, then down off the bottom */
+        if (rd16(me + E_TIMER)) {
+            wr16(me + E_TIMER, (uint16_t)(rd16(me + E_TIMER) - 1));
+            wr32(me + OBJ_DY, 0);
+            ObjAddY(-1);
+            if (ObjY() >= 0) {
+                wr8(me + OBJ_FRAME + 1, 0);
+                return;
+            }
+        }
+        wr8(BossFalling, 0xFF); /* $7396 */
+        wr32(me + OBJ_DY, rd32(me + OBJ_DY) + 0x5000);
+        AddDY();
+        if (ObjY() < 0x1F4) {
+            wr8(me + OBJ_FRAME + 1, 1);
+            return;
+        }
+        Quake();
+        wr16(me + OBJ_WATCHED, (uint16_t)(rd16(me + OBJ_WATCHED) - 1)); /* $50E6 */
+        return;
+    }
+}
+
+/* $745E: an arm, ARM_DX beside the boss and $75 above it; frame $F once
+   it's falling. */
+static void TaskBoss18Arm(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(me + OBJ_FRAME + 1, 0xE);
+    wr8(me + OBJ_FLAGS, rd8(me + OBJ_FLAGS) | 2);
+    wr16(me + TASK_PRIO, 0x100);
+    do {
+        wr16(me + OBJ_X, (uint16_t)(rd16(BossAt) + rd16(me + ARM_DX)));
+        wr16(me + OBJ_Y, (uint16_t)(rd16(BossAt + 2) - 0x75));
+        if (rd8(BossFalling))
+            wr8(me + OBJ_FRAME + 1, 0xF);
+    } while (!ObjectStep());
+    ObjectExit();
+}
+
+/* $74A6: the mouth, on the boss. Unless it hovers or is beaten, it opens
+   every $1E..$5D frames (first after $1F4): BossBusy and shown for $13
+   frames, a minion out at $F (facing left) and 5 (right), $20 lower. */
+static void TaskBoss18Mouth(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(me + OBJ_FRAME + 1, 2);
+    wr8(me + OBJ_FLAGS, rd8(me + OBJ_FLAGS) | 2);
+    wr16(me + TASK_PRIO, 0x100);
+    wr16(me + E_TIMER, 0x1F4);
+    do {
+        wr16(me + OBJ_X, rd16(BossAt));
+        wr16(me + OBJ_Y, rd16(BossAt + 2));
+        uint16_t t = 0x14;
+        if (!rd8(BossHover) && !rd8(BossBeaten)) {
+            t = (uint16_t)(rd16(me + E_TIMER) - 1);
+            wr16(me + E_TIMER, t);
+            if (!t)
+                wr16(me + E_TIMER, t = (uint16_t)((RandomNext() & 0x3F) + 0x1E));
+        }
+        if ((int16_t)t < 0x14) {
+            wr8(BossBusy, 0xFF);
+            wr8(me + OBJ_FLAGS, rd8(me + OBJ_FLAGS) & ~4);
+            if (t == 5 || t == 0xF) {
+                uint32_t m = ObjectAlloc(0, TaskBossMinion); /* $53EA */
+                wr16(m + OBJ_Y, (uint16_t)(rd16(m + OBJ_Y) + 0x20));
+                wr8(m + OBJ_FLAGS, t == 5);
+            }
+        } else {
+            wr8(BossBusy, 0);
+            wr8(me + OBJ_FLAGS, rd8(me + OBJ_FLAGS) | 4);
+        }
+    } while (!ObjectStep());
+    ObjectExit();
+}
+
+/* $754A, $75D0: the boss's two eye parts, $11 and $20 above it: hit, the
+   hit anim; beaten, still; else now and then (one in $80) an idle anim.
+   The upper one also has an anim while the mouth is open. */
+static void TaskBoss18Eye(int upper)
+{
+    uint32_t me = CurrentTask;
+    wr8(me + OBJ_FLAGS, rd8(me + OBJ_FLAGS) | 2);
+    wr16(me + TASK_PRIO, 0x100);
+    wr8(me + OBJ_FRAME + 1, upper ? 3 : 8);
+    do {
+        wr16(me + OBJ_X, rd16(BossAt));
+        wr16(me + OBJ_Y, (uint16_t)(rd16(BossAt + 2) - (upper ? 0x20 : 0x11)));
+        if (rd8(BossPartHit))
+            upper ? ObjectAnim(0x7650, 0x14) : ObjectAnim(0x75B2, 6);
+        else if (upper && rd8(BossBusy))
+            ObjectAnim(0x7646, 6);
+        else if (rd8(BossBeaten))
+            FrameSet(upper ? 6 : 9);
+        else if (!rd16(me + OBJ_ANIM_TICKS) && !(RandomNext() & 0x7F))
+            upper ? ObjectAnim(0x7653, 0xA) : ObjectAnim(0x75C0, 6);
+    } while (!ObjectStep());
+    ObjectExit();
+}
+
+static void TaskBoss18EyeLow(void) { TaskBoss18Eye(0); }
+static void TaskBoss18EyeHigh(void) { TaskBoss18Eye(1); }
+
+/* $70AC: after $96 ticks, in from above the top in the middle; its arms
+   ($7440), eye parts and mouth out. Drawn QuakeY higher. Once it ends, the
+   last enemy: the shots and minions end ($1410), $64 ticks, and the level's
+   over. */
+static void TaskBoss18(void)
+{
+    uint32_t me = CurrentTask;
+    wr8(BossHalfRate, 0xFF);
+    wr8(BossFalling, 0);
+    wr8(BossHover, 0);
+    ObjectWatch(EnemyEpoch);
+    do
+        Yield();
+    while (!rd8(InGame));
+    ObjFlags(2, 1);
+    wr16(me + TASK_PRIO, 0xFF);
+    WaitTicks(0x96);
+    wr16(me + OBJ_X, 0x80);
+    wr16(me + B_COOL, 0);
+    wr32(me + B_PULL, 0);
+    wr16(me + OBJ_Y, 0xFFC8);
+    wr16(me + E_HITS, 0x1E);
+    wr8(BossPartHit, 0), wr8(BossBeaten, 0);
+    wr16(me + E_STATE, 0xE);
+    wr32(me + OBJ_DX, 0);
+    wr32(me + OBJ_DY, 0);
+    wr16(ObjectSpawnChild(TaskBoss18Arm) + ARM_DX, 0x24);
+    wr16(ObjectSpawnChild(TaskBoss18Arm) + ARM_DX, 0xFFDB);
+    ObjectSpawnChild(TaskBoss18EyeLow);
+    ObjectSpawnChild(TaskBoss18EyeHigh);
+    ObjectSpawnChild(TaskBoss18Mouth);
+    do {
+        Boss18Think();
+        uint16_t y = rd16(me + OBJ_Y);
+        wr16(me + OBJ_Y, (uint16_t)(y - rd16(QuakeY)));
+        BossAtSet();
+        ObjectStep();
+        wr16(me + OBJ_Y, y);
+    } while (!ObjectExpired());
+    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
+    if (!rd16(EnemiesLeft)) { /* and down once more at $7170 */
+        wr16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+        WaitTicks(0x64);
+        if (!rd16(EnemiesLeft))
+            wr8(LevelOver, 0xFF);
+    }
+    wr8(BossBusy, 0);
+    wr8(BossHalfRate, 0);
+    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
+    ObjectExit();
+}
+
 /* $82BE: an enemy, by type; until InGame they all wait. */
 void TaskEnemy(void)
 {
@@ -1771,8 +2192,12 @@ void TaskEnemy(void)
         TaskBoss17();
         return;
     }
-    if (type == 0x18 || type == 0x19)
-        Untranslated("TaskEnemy type", type == 0x18 ? 0x70AC : 0x6106);
+    if (type == 0x18) {
+        TaskBoss18();
+        return;
+    }
+    if (type == 0x19)
+        Untranslated("TaskEnemy type", 0x6106);
     ObjectWatch(EnemyEpoch);
     do
         Yield();

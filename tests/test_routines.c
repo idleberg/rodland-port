@@ -754,6 +754,50 @@ static void test_enemy_shot_up(void)
     }
 }
 
+/* A kind $D attacking ($88C8, LevelIndex 25 on, master12's $4011) on a
+   floor: at $66 it throws its boomerang ($9622), out the way it faces and
+   back over $64 frames, Shot following it and cleared at the end; player 1
+   ahead dies, far behind doesn't. Each side mirrored. */
+static void test_enemy_boomerang(void)
+{
+    const uint32_t o = 0x70000;
+    if (diff_load("work/ref/master12/chip_4011.bin", 0)) {
+        puts("skip: boomerang, no work/ref/master12");
+        return;
+    }
+    for (uint32_t m = 0; m < 4; m++) {
+        assert(diff_load("work/ref/master12/chip_4011.bin", 0) == 0);
+        TaskListsInit();
+        diff_sync();
+        both8(DemoMode, 0), both8(Player2 + P_HIT, 0);
+        both32(o + OBJ_WATCH, EnemyEpoch), both16(o + OBJ_WATCHED, rd16(EnemyEpoch));
+        int16_t x = 0x58, y = 0x30;
+        while (!(rd16(FloorMap + (uint32_t)((y + 0x10) >> 4) * 2) >> (x >> 4) & 1))
+            y = (int16_t)(y + 0x10);
+        int16_t ahead = m & 1 ? 0x30 : -0x30;
+        enemy_case(o, 0xD, x, y, 7, m & 1, (int16_t)(x + (m & 2 ? ahead : -2 * ahead)), (int16_t)(y - 8), 0x68);
+        int n = 0, shots = 0, shot_seen = 0;
+        for (; n < 200 && (rd16(o + 0x134) == 7 || rd32(TaskListVbl) != TaskListVbl); n++) {
+            if (rd16(o + 0x134) == 7) {
+                int before = vbl_tasks();
+                m68k_set_reg(M68K_REG_A7, TaskListMain + TASK_PRIO); /* masked, as in test_bank_load */
+                m68k_set_reg(M68K_REG_A5, o);
+                orig_call(0x8398);
+                CurrentTask = o;
+                EnemyThink();
+                shots += vbl_tasks() > before;
+            }
+            both32(TickCount, rd32(TickCount) + 1);
+            orig_call(0x5112);
+            RunTaskListVbl();
+            assert(!CoreStopReason());
+            assert(diff_compare(stderr) == 0);
+            shot_seen |= rd32(Shot) != 0;
+        }
+        assert(n < 200 && shots == 1 && shot_seen && !rd32(Shot) && !rd8(Player1 + P_DYING) == !(m & 2));
+    }
+}
+
 /* PlayerTerrain ($ACB0) on an object at $70000 in master1's level: each
    direction byte, along five rows, at heights through a cell. */
 static void test_player_terrain(void)
@@ -1212,6 +1256,61 @@ static void test_boss17(void)
             frame_both(0);
     }
     assert(middle && states == 7);
+}
+
+/* A boss of kind $18 ($70AC, from TaskEnemy) alone on the VBL list in
+   master13's boss stage at $4395 (its bank, map and second screen in),
+   player 1 on the floor: in from the top, its arms, eye parts and mouth
+   with it ($745E, $754A, $75D0, $74A6); it swings, rises and falls,
+   hovers and drops to the floor with a quake ($B990), and its mouth lets
+   out kind $18 minions. From frame $600 a rod tip on it two frames in every
+   16 until the thirtieth hit; then it rises, falls off the bottom with
+   another quake and ends, the level over. Each seed gives other paths. */
+static void test_boss18(void)
+{
+    int states = 0;
+    if (diff_load("work/ref/master13/chip_4395.bin", 0)) {
+        puts("skip: boss18, no work/ref/master13");
+        return;
+    }
+    for (uint32_t seed = 0; seed < 4; seed++) {
+        assert(diff_load("work/ref/master13/chip_4395.bin", 0) == 0);
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        uint32_t b = SpawnTaskVbl(0, 0x18C, TaskEnemy);
+        diff_sync();
+        orig_entries();
+        m68k_write_memory_32(b + TASK_SP, b + TASK_PRIO - 8); /* as spawn_obj_both */
+        m68k_write_memory_32(b + TASK_PRIO - 8, 0x82BE);
+        both8(InGame, 0xFF), both8(BossStageOn, 0xFF), both8(DemoMode, 0), both8(FrameSkip, 0);
+        both16(EnemiesLeft, 1), both16(Vars + 0x15D8, 0), both8(Vars + 0x188C, 0), both8(LevelOver, 0);
+        both32(RandomSeed, 0x12345678u * (seed + 1));
+        both8(b + OBJ_FRAME, 0x18), both8(b + OBJ_FRAME + 1, 0), both8(b + OBJ_FLAGS, 0);
+        both16(b + OBJ_X, 0xA0), both16(b + OBJ_Y, 0xA0);
+        both32(b + OBJ_ANIM, 0), both32(b + OBJ_ANIM_START, 0), both32(b + OBJ_PARENT, 0), both32(b + OBJ_CHILDREN, 0);
+        for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
+            both8(p, p == Player1 ? 0xFF : 0), both8(p + P_HIT, 0xFF), both8(p + P_DYING, 0), both32(p + P_HOLD, 0),
+                both32(p + P_CARRY, 0), both16(p + P_X, 0x80), both16(p + P_Y, 0xC8);
+        int n = 0, hits = 0, minions = 0, quakes = 0;
+        for (; n < 12000 && !rd8(LevelOver); n++) {
+            uint16_t s = rd16(b + 0x134);
+            states |= s == 1 ? 1 : s == 2 ? 2 : s == 0xB ? 4 : s == 7 ? 8 : s == 9 ? 16 : 0;
+            minions |= rd16(Vars + 0x15D8) != 0;
+            quakes += rd16(Vars + 0x189A) == 6;
+            int hold = n >= 0x600 && n % 16 < 2;
+            both32(Player1 + P_HOLD, hold ? (uint32_t)rd16(b + OBJ_X) << 16 | rd16(b + OBJ_Y) : 0);
+            both8(Player1 + P_DYING, 0);
+            uint16_t e = rd16(b + 0x140);
+            frame_both(0);
+            if (e <= 0x1E && rd16(b + 0x140) < e)
+                hits += e - rd16(b + 0x140);
+        }
+        assert(n < 12000 && hits == 30 && minions && quakes >= 2);
+        for (int i = 0; i < 600; i++) /* the minions, flashes and sounds run out */
+            frame_both(0);
+    }
+    assert(states == 31);
 }
 
 /* LevelCellPairs ($5D6C) in master1's level 0, with the records of
@@ -1960,6 +2059,8 @@ int main(void)
     test_enemy_let_out();
     test_boss16();
     test_boss17();
+    test_boss18();
+    test_enemy_boomerang();
     test_level_cell_pairs();
     test_player_terrain();
     test_player_checks();
