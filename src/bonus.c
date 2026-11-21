@@ -372,6 +372,95 @@ static void TaskBonus5(void)
     ObjectExit();
 }
 
+/* $A054: a bolt of path 6's bonus, from its player's x and y + 1, at OBJ_DX's
+   whole pixels a frame, flickering through frames $1313..$1315, its place the
+   Beams pair at B_SLOT, for 10 frames or until it leaves the screen. */
+static void TaskBonusBolt(void)
+{
+    uint32_t me = CurrentTask, p = rd32(me + OBJ_RECORD);
+    wr16(me + OBJ_X, rd16(p + P_X));
+    wr16(me + OBJ_Y, (uint16_t)(rd16(p + P_Y) + 1));
+    for (int n = 0xA; n; n--) {
+        uint16_t f;
+        while (!(f = (uint16_t)(RandomNext() & 3)))
+            ;
+        wr16(me + OBJ_FRAME, (uint16_t)(0x1312 + f));
+        wr16(me + OBJ_X, (uint16_t)(ObjX() + rd16(me + OBJ_DX)));
+        uint32_t at = rd32(me + B_SLOT);
+        if (rd16(me + OBJ_X) >= 0x100 || rd16(me + OBJ_Y) >= 0xE0)
+            break;
+        wr16(at, rd16(me + OBJ_X));
+        wr16(at + 2, rd16(me + OBJ_Y));
+        if (ObjectStep())
+            break;
+    }
+    wr32(rd32(me + B_SLOT), 0);
+    ObjectExit();
+}
+
+/* $A02A: to its player's x, facing it, 8 pixels a frame that way; where it
+   already is, as it was. */
+static void BoltAim(void)
+{
+    uint32_t me = CurrentTask;
+    int16_t d = (int16_t)(rd16(rd32(me + OBJ_RECORD) + P_X) - rd16(me + OBJ_X));
+    if (!d)
+        return;
+    wr16(me + OBJ_X, rd16(rd32(me + OBJ_RECORD) + P_X));
+    wr16(me + OBJ_DX, (uint16_t)(d < 0 ? -8 : 8));
+    wr8(me + OBJ_FLAGS, d < 0 ? 0 : 1);
+}
+
+/* $9FF8: a bolt into the Beams pair at at, if it's free, aimed as its
+   spawner is; then 3 ticks. */
+static void BonusBolt(uint32_t at)
+{
+    uint32_t me = CurrentTask;
+    if (!rd32(at)) {
+        uint32_t s = ObjectSpawnChild(TaskBonusBolt);
+        BoltAim();
+        wr16(s + OBJ_DX, rd16(me + OBJ_DX));
+        wr8(s + OBJ_FLAGS, rd8(me + OBJ_FLAGS));
+        wr32(s + B_SLOT, at);
+        wr16(at, (uint16_t)(rd16(at) - 1));
+    }
+    WaitTicks(3);
+}
+
+/* $9F94: path 6's bonus. Taken, it follows its player's x, a bolt into
+   each free one of its four Beams pairs every 3 ticks, $28 rounds of them
+   with a frame after each, until the level is over or a tick is skipped
+   ($5158's flags: the count past the frame); it waits until all four are
+   clear. */
+static void TaskBonus6(void)
+{
+    uint32_t me = CurrentTask;
+    wr16(me + OBJ_FRAME, 0x1311);
+    BonusOut();
+    if (ObjectExpired())
+        ObjectExit();
+    wr16(me + OBJ_DX, 0xFFF8);
+    ObjFlags(0, 1);
+    for (int n = 0x28; ; ) {
+        uint32_t b = rd32(me + B_SLOT);
+        for (uint32_t at = b + BEAM_AT; at < b + BEAM_AT + 0x10; at += 4)
+            BonusBolt(at);
+        if (rd8(LevelOver) || !--n)
+            break;
+        uint32_t until = rd32(TickCount) + 1;
+        WaitFrame();
+        if (rd32(TickCount) != until)
+            break;
+    }
+    uint32_t b;
+    do {
+        Yield();
+        b = rd32(me + B_SLOT);
+    } while (rd32(b + BEAM_AT) | rd32(b + BEAM_AT + 4) | rd32(b + BEAM_AT + 8) | rd32(b + BEAM_AT + 0xC));
+    wr8(b, 0);
+    ObjectExit();
+}
+
 /* $9DDC: its place into its Beams entry, and a frame. */
 static void BlastStep(void)
 {
@@ -528,6 +617,7 @@ TaskFn BonusTask(uint32_t addr)
     case 0xA0B6: return TaskBonus4;
     case 0xA4AC: return TaskBonusExtra;
     case 0xA20E: return TaskBonus5;
+    case 0x9F94: return TaskBonus6;
     }
     Untranslated("bonus", addr);
     return 0;

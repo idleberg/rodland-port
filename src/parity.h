@@ -48,7 +48,7 @@ void residue_take_task(Residue *r, const uint8_t *port, uint32_t blk);
 /* After the port copied [src, src + len) to dst: each byte that is recorded
    and still held is recorded at dst too. */
 void residue_copy(Residue *r, const uint8_t *port, uint32_t dst, uint32_t src, uint32_t len);
-/* Sets mask[a] for each recorded byte port still holds. */
+/* Sets bit 1 of mask[a] for each recorded byte port still holds. */
 void residue_mask(const Residue *r, const uint8_t *port, uint8_t mask[CHIP_LEN]);
 
 /* Prints each run of unmasked differences in [start, start + len) as
@@ -64,7 +64,7 @@ typedef struct {
     const Symbols *syms;
     FILE *out;
     uint32_t track, track_len; /* 0 length: no track buffer to mask */
-    const Residue *residue;    /* NULL: none */
+    Residue *residue;          /* NULL: none */
     /* ---- */
     uint32_t compared, gap, longest_gap;
     int has_good_chip;
@@ -74,8 +74,10 @@ typedef struct {
 /* Compares port (CHIP_LEN) against the reference at frame: tier 2 if the
    trace has that frame's chip dump, else tier 1. Unsettled frames are only
    counted. Call once per frame, in order. On a difference prints the report
-   and returns PARITY_DIFF; PARITY_ERROR if the trace can't be read. */
-int parity_frame(Parity *p, const uint8_t *port, uint32_t frame);
+   and returns PARITY_DIFF; PARITY_ERROR if the trace can't be read. After a
+   match, each residue byte port still holds takes the reference's value and
+   is residue no more (ADR 0015). */
+int parity_frame(Parity *p, uint8_t *port, uint32_t frame);
 
 /* Prints the coverage line, and a warning if an unsettled gap ran above 500
    frames. Returns status. */

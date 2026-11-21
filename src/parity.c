@@ -89,7 +89,7 @@ void residue_copy(Residue *r, const uint8_t *port, uint32_t dst, uint32_t src, u
 void residue_mask(const Residue *r, const uint8_t *port, uint8_t mask[CHIP_LEN])
 {
     for (uint32_t a = 0; a < CHIP_LEN; a++)
-        mask[a] |= r->held[a] && port[a] == r->val[a];
+        mask[a] |= (uint8_t)((r->held[a] && port[a] == r->val[a]) << 1);
 }
 
 static int by_addr(const void *a, const void *b)
@@ -187,7 +187,7 @@ uint32_t parity_diff(FILE *out, const Symbols *syms, const uint8_t *port, const 
 
 #define GAP_WARN 500u
 
-int parity_frame(Parity *p, const uint8_t *port, uint32_t frame)
+int parity_frame(Parity *p, uint8_t *port, uint32_t frame)
 {
     static uint8_t chip[CHIP_LEN], mask[CHIP_LEN]; /* ponytail: not reentrant, one compare at a time */
     if (frame >= p->trace->nframes) {
@@ -231,6 +231,12 @@ int parity_frame(Parity *p, const uint8_t *port, uint32_t frame)
         parity_diff(p->out, p->syms, port + start, chip, start, len, mask);
         return PARITY_DIFF;
     }
+    /* the original's garbage, which its logic may read (ADR 0015); not where
+       another rule masks the port's own use of the byte (a live task's sp) */
+    if (p->residue)
+        for (uint32_t a = start; a < start + len; a++)
+            if (mask[a] == 2)
+                port[a] = chip[a - start], p->residue->held[a] = 0;
     p->compared++;
     if (tier == 2)
         p->has_good_chip = 1, p->last_good_chip = frame;

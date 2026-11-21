@@ -758,6 +758,28 @@ static void TaskThrow(void)
     ObjectExit();
 }
 
+/* $95CC: kind $A's shot, from 16 pixels above it straight up, a pixel a
+   frame and another while y's bit 4 is set, a player it touches dying,
+   until it's past the top. */
+static void TaskShotUp(void)
+{
+    uint32_t me = CurrentTask;
+    ObjectWatch(ShotEpoch);
+    ObjFlags(2, 0);
+    wr16(me + TASK_PRIO, 0xFF);
+    wr16(me + OBJ_Y, (uint16_t)(ObjY() - 0x10));
+    ObjectAnim(0x961E, 4);
+    do {
+        wr16(me + OBJ_Y, (uint16_t)(ObjY() - 1));
+        if (rd8(me + OBJ_Y + 1) & 0x10)
+            wr16(me + OBJ_Y, (uint16_t)(ObjY() - 1));
+        uint32_t p = PlayerTouching(0xC, 0xC);
+        if (p)
+            wr8(p + P_DYING, 0xFF);
+    } while (!ObjectStep() && ObjY() >= 0);
+    ObjectExit();
+}
+
 #define SHOT_OWNER 0x16C /* long: the enemy a reach comes from */
 #define SHOT_TIP 0x170   /* long: the reach's tip, for its middle */
 #define SHOT_LEFT 0x136  /* frames left */
@@ -918,7 +940,7 @@ static void EnemyAttack(void)
         return;
     case 0xA:
         if (t == 0 || t == 8 || t == 0x10)
-            Untranslated("EnemyAttack kind $A shot", 0x894E);
+            EnemyShoot(TaskShotUp);
         EnemyAnimOnce(0x8997, 4);
         return;
     case 0xE:

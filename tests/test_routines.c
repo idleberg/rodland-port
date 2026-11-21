@@ -708,6 +708,52 @@ static void test_enemy_swoop(void)
     }
 }
 
+/* The tasks on the VBL list. */
+static int vbl_tasks(void)
+{
+    int n = 0;
+    for (uint32_t t = rd32(TaskListVbl); t != TaskListVbl && n < 100; t = rd32(t))
+        n++;
+    return n;
+}
+
+/* A kind $A attacking ($8942, level 15 on) on a floor: from its timer at $12
+   it shoots at $10, 8 and 0, each shot ($95CC) straight up off the top of
+   the screen; player 1 above it dies, beside it doesn't. Each side mirrored. */
+static void test_enemy_shot_up(void)
+{
+    const uint32_t o = 0x70000;
+    for (uint32_t m = 0; m < 4; m++) {
+        assert(diff_load(CHIP524, 0) == 0);
+        TaskListsInit();
+        diff_sync();
+        both8(DemoMode, 0), both8(Player2 + P_HIT, 0);
+        both32(o + OBJ_WATCH, EnemyEpoch), both16(o + OBJ_WATCHED, rd16(EnemyEpoch));
+        int16_t x = 0x18, y = 0x30;
+        while (!(rd16(FloorMap + (uint32_t)((y + 0x10) >> 4) * 2) >> (x >> 4) & 1))
+            x = (int16_t)(x + 0x10);
+        enemy_case(o, 0xA, x, y, 7, m & 1, m & 2 ? x : (int16_t)(x + 0x60), (int16_t)(y - 0x20), 0x12);
+        int n = 0, shots = 0;
+        for (; n < 150 && (rd16(o + 0x134) == 7 || rd32(TaskListVbl) != TaskListVbl); n++) {
+            if (rd16(o + 0x134) == 7) {
+                int before = vbl_tasks();
+                m68k_set_reg(M68K_REG_A7, TaskListMain + TASK_PRIO); /* masked, as in test_bank_load */
+                m68k_set_reg(M68K_REG_A5, o);
+                orig_call(0x8398);
+                CurrentTask = o;
+                EnemyThink();
+                shots += vbl_tasks() > before;
+            }
+            both32(TickCount, rd32(TickCount) + 1);
+            orig_call(0x5112);
+            RunTaskListVbl();
+            assert(!CoreStopReason());
+            assert(diff_compare(stderr) == 0);
+        }
+        assert(n < 150 && shots == 3 && !rd8(Player1 + P_DYING) == !(m & 2));
+    }
+}
+
 /* PlayerTerrain ($ACB0) on an object at $70000 in master1's level: each
    direction byte, along five rows, at heights through a cell. */
 static void test_player_terrain(void)
@@ -1283,14 +1329,17 @@ static void test_bonus_extra(void)
    from the player, sound 7 a bounce), 3 ($A31E, two halves shooting
    out either way, faster each frame), 4 ($A0B6, four balls bouncing off
    the walls, sound $B, for $FA ticks) and 5 ($A20E, a fountain of sparks
-   for $FA frames, thrown at random and falling), from BonusTask, with sounds: each
-   rises and settles, then player 1 takes it at frame 300, or the shot
-   epoch moves on, and all of it (sounds too) runs to its end. */
+   for $FA frames, thrown at random and falling) and 6 ($9F94, $28 rounds of
+   four bolts from player 1's x, away from where it was), from BonusTask,
+   with sounds: each rises and settles, then player 1 takes it at frame 300,
+   or the shot epoch moves on, and all of it (sounds too) runs to its end.
+   Path 6 again with ticks skipped for 13 frames: its rounds end early. */
 static void test_bonus_paths(void)
 {
-    static const uint32_t paths[] = {0x9E9C, 0xA31E, 0xA0B6, 0xA20E};
+    static const uint32_t paths[] = {0x9E9C, 0xA31E, 0xA0B6, 0xA20E, 0x9F94};
     for (size_t i = 0; i < sizeof paths / sizeof *paths; i++)
-    for (int taken = 0; taken < 2; taken++) {
+    for (int taken = 0; taken < (paths[i] == 0x9F94 ? 3 : 2); taken++) { /* 2: taken, ticks skipped */
+        int many = paths[i] >= 0xA0B6 || paths[i] == 0x9F94; /* more than one sprite, Beams pairs cleared by hits */
         assert(diff_load(CHIP524, 0) == 0);
         uint32_t b = spawn_obj_both(BonusTask(paths[i]), paths[i]);
         both8(DemoMode, 0);
@@ -1301,28 +1350,32 @@ static void test_bonus_paths(void)
         both32(b + OBJ_ANIM, 0), both32(b + OBJ_ANIM_START, 0);
         both32(b + OBJ_PARENT, 0), both32(b + OBJ_CHILDREN, 0);
         int n = 0, bounces = 0;
-        for (; n < 700 && rd32(TaskListVbl) != TaskListVbl; n++) {
+        for (; n < 900 && rd32(TaskListVbl) != TaskListVbl; n++) {
             if (n == 300 && taken)
                 both16(Player1 + P_X, (uint16_t)(rd16(b + OBJ_X) - 4)), both16(Player1 + P_Y, rd16(b + OBJ_Y));
             if (n == 300 && !taken)
                 both16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
-            if (n == 330 && taken && paths[i] >= 0xA0B6) /* a hit clears a ball's (spark's) Beams pair ($A1BC) */
+            if (n == 330 && taken && many) /* a hit clears a ball's (spark's, bolt's) Beams pair ($A1BC) */
                 for (uint32_t e = Beams; e <= Beams + 0x1A; e += 0x1A)
                     if (rd32(e + 0xA))
                         both32(e + 0xA, 0), e = Beams + 0x1A;
             uint32_t dy = rd32(b + OBJ_DY);
-            if (paths[i] >= 0xA0B6) { /* TaskRender's reset, as paths 4's and 5's five sprites would */
+            if (many) { /* TaskRender's reset, as paths 4's, 5's and 6's five sprites would */
                 uint32_t list = rd32(CopperListOther); /* run the restore records over code */
                 both32(list + 4, list + 0x1B0);
             }
-            both32(TickCount, rd32(TickCount) + 1);
+            both32(TickCount, rd32(TickCount) + (taken == 2 && n >= 400 && n < 413 ? 2 : 1));
             orig_call(0x5112);
             RunTaskListVbl();
             assert(!CoreStopReason());
             assert(diff_compare(stderr) == 0);
             bounces += n > 301 && dy != 0xFFF80000u && rd32(b + OBJ_DY) == 0xFFF80000u + 0x6000;
         }
-        assert(n > 300 && n < 700);
+        assert(n > 300 && n < 900);
+        if (paths[i] == 0x9F94 && taken == 1)
+            assert(n > 800); /* all $28 rounds */
+        if (taken == 2)
+            assert(n < 430); /* a skipped tick ended them */
         assert(paths[i] == 0x9E9C && taken ? bounces > 0 : 1); /* the floor bounce, sound 7 */
         assert(!rd8(Beams) && !rd8(Beams + 0x1A)); /* let go */
         assert(taken ? n > 340 : n < 340);
@@ -1845,6 +1898,7 @@ int main(void)
     test_object_vanish();
     test_bonus_paths();
     test_enemy_swoop();
+    test_enemy_shot_up();
     test_print_number();
     test_scroll_down_from();
 

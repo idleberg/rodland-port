@@ -263,6 +263,29 @@ static void test_difference_stops_with_report(const char *dir)
     expect_text(r, "Player1+$1: expected 00, actual 05\n");
 }
 
+/* master10's $37F2: a new enemy read its E_BLOCKED from an ended task's
+   stack, the original's $38 where the port held 0. */
+static void test_held_residue_takes_the_reference_bytes(const char *dir)
+{
+    static Residue res;
+    make_trace(dir, 2, "11", "11");
+    FILE *out = tmpfile();
+    Parity p = start(dir, out);
+    p.residue = &res;
+    memset(port, 0, sizeof port);
+    memset(&res, 0, sizeof res);
+    port[0x40000] = 0x38;
+    residue_take(&res, port, 0x40000, 1);
+    port[0x22AA0] = 5; /* another rule masks it too (the supervisor stack): the port's own, as a live TASK_SP */
+    residue_take(&res, port, 0x22AA0, 1);
+    assert(parity_frame(&p, port, 0) == PARITY_OK);
+    assert(port[0x40000] == 0); /* the reference's */
+    assert(port[0x22AA0] == 5);
+    port[0x40000] = 0x38; /* no longer residue: compared */
+    assert(parity_frame(&p, port, 1) == PARITY_DIFF);
+    trace_close(&trace);
+}
+
 static void test_long_unsettled_gap_warns(const char *dir)
 {
     make_trace(dir, 502, "1", "");
@@ -305,6 +328,7 @@ int main(int argc, char **argv)
     test_adjacent_differences_merge_into_named_run();
     test_unsettled_frames_are_counted_not_compared(argv[1]);
     test_difference_stops_with_report(argv[1]);
+    test_held_residue_takes_the_reference_bytes(argv[1]);
     test_long_unsettled_gap_warns(argv[1]);
     test_frame_past_trace_is_harness_error(argv[1]);
     symbols_free(&syms);
