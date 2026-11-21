@@ -21,8 +21,8 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - [x] `master10` is recorded and captured, and its anchors are recorded here.
 - [x] Its fixture log and `parity_master10` ctest are in, and parity passes the whole run.
 - [x] Kind 8's swoop, kind `$A`'s shot and `$9F94`'s bonus are translated.
-- [ ] `session1` reaches level 17, and its replay ctest passes.
-- [ ] `mise run test` passes, every parity ctest included.
+- [x] `session1` reaches level 17, and its replay ctest passes.
+- [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
 
@@ -33,6 +33,8 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - `EnemyAttack` kind `$A`'s shot (`$894E`, `enemy.c`): at `$10`, 8 and 0 left on its timer, `TaskShotUp` (`$95CC`) goes from 16 pixels above it straight up a pixel a frame, plus one more while bit 4 of y is set, and a player it touches dies; it ends past the top. master10 never reaches it (no kind `$A` shot in the run), so only the Musashi test checks it.
 - Checked in `test_routines`: `test_bonus_paths` with path 6 (taken, not taken, ticks skipped) and `test_enemy_shot_up` (player above or beside, both facings). `parity_master10` passes the whole run (16669 settled frames).
 - 2026-11-21: `mise run test` passes, 28 of 28, on the working tree over `3f6f52c`. Still to do: `session1` from a live play to `LevelIndex` 17.
+- 2026-11-21 (live play, `stop-20261121-184907.log`, CSL): it stops at `$757A` on `LevelIndex` 17, `untranslated: LevelCellPair at $5D84`, the first cell pair, which is ticket 08's. `LevelIndex` turns 17 during the level's loads (`L 7577`), so `session1` is that log cut at `$7578`, the last frame before the stop: `session: 7579 frames, replayed twice the same, audio too, ends on level 17`.
+- 2026-11-21: `mise run test` passes, 28 of 28, with the new `session1`.
 
 ### Anchors
 
