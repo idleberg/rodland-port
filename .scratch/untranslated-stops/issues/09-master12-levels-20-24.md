@@ -19,8 +19,8 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 
 - [x] `master12` is recorded and captured, and its anchors are recorded here.
 - [x] Its fixture log and `parity_master12` ctest are in, and parity passes the whole run.
-- [ ] `session1` reaches level 25, and its replay ctest passes.
-- [ ] `mise run test` passes, every parity ctest included.
+- [x] `session1` reaches level 25, and its replay ctest passes.
+- [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
 
@@ -33,6 +33,8 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - `$28FB` (`LevelIndex` 22): `TaskHud`. In `Yield` just after a split (`$28FA`), with `$28FB` settled at `AEF6`: the reference had drawn the scores already at `$28FA` (the score changed in VBL `$28FA` and `$28FB` doesn't draw it). `trace_hud_site` now takes the next frame's site when it's further on in the round than the least one. Checked in `test_reflog`.
 - `$294C` (`LevelIndex` 22): `TaskHud`. In `Yield` between `AEEE` and `$294D`'s `AEE6`: the site is a bound, but `trace_hud_bound` left out a settled next frame (master8's `$55CE`, the main list idle). The reference's HUD bitmap changes in `$294D` (the score), so TaskHud was short of it: `trace_hud_bound` now counts a settled next frame whose HUD shows a draw this frame's doesn't, and the port stays at `AEEE` while its HUD matches. Checked in `test_reflog`.
 - 2026-11-21: `parity_master12` passes the whole run (7402 settled frames). `mise run test` passes, 30 of 30, master1..11, 8-2, demo1, boot and session1 included. Still to do: `session1` from a live play to `LevelIndex` 25.
+- 2026-11-21, after the review: a `test_reflog` case for `trace_print_late`'s `FireEdge` range, and ADR 0012 amended with the three `TaskHud` rules ($2062, $28FA, $294C).
+- 2026-11-21 (live play, `last-session.log`, CSL, with the pause cheat): no stop through `LevelIndex` 0 to 24 and into 25 (the log ends at `$35C3`). Its last load is at `$346C` and Esc quits at `$356C`, so `session1` is that log cut at `$356B`, before the quit: `session: 356C frames, replayed twice the same, audio too, ends on level 25`. `mise run test` passes, 30 of 30.
 
 ### Anchors
 
