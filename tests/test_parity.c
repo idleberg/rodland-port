@@ -94,6 +94,8 @@ static void test_vbl_register_save_is_masked(void)
     lists(port, TaskListMain, BLOCK0);
     parity_mask(port, 0, 0, mask);
     assert(!mask[0x208DF] && mask[0x208E0] && mask[0x20917] && !mask[0x20918]);
+    /* VEC_L2_PORTS_CIAA, the keyboard handshake's (master13's $1966) */
+    assert(!mask[0x67] && mask[0x68] && mask[0x6B] && !mask[0x6C]);
 }
 
 /* ADR 0008: whichever HUD draw ran last */

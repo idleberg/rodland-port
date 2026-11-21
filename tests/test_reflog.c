@@ -647,6 +647,67 @@ static void test_loading_late(void)
     fclose(vars);
 }
 
+/* The VBL caught Unpack ($F170..$F2D9): the port's waits (master13's $1D0);
+   not past it, before it, or settled. SpawnTask past its IntsOn
+   ($5270..$5275): the task ran in that VBL (master13's $C81). Cycling:
+   settled, or in TaskImageSum's loop, not in a load (master13's $1BB8). */
+static void test_unpack_spawn_cycling(void)
+{
+    static uint32_t pcs[] = {0xF234, 0xF170, 0xF2DA, 0xF16F, 0xF234};
+    static uint8_t settled[] = {0, 0, 0, 0, 1};
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 5};
+    assert(trace_unpack_late(&t, 0) && trace_unpack_late(&t, 1));
+    for (uint32_t f = 2; f <= 5; f++)
+        assert(!trace_unpack_late(&t, f));
+
+    static uint32_t spawn[] = {0x5270, 0x5275, 0x5276, 0x526E, 0x5272};
+    t.pc = spawn;
+    assert(trace_spawn_linked(&t, 0) && trace_spawn_linked(&t, 1));
+    for (uint32_t f = 2; f <= 5; f++)
+        assert(!trace_spawn_linked(&t, f));
+
+    static uint32_t cyc[] = {0x52D4, 0xF140, 0xBB78, 0x4930, 0x5126};
+    t.pc = cyc;
+    assert(trace_cycling(&t, 0) && !trace_cycling(&t, 1) && !trace_cycling(&t, 2));
+    assert(!trace_cycling(&t, 3) && trace_cycling(&t, 4) && !trace_cycling(&t, 5));
+}
+
+/* A frame's keys the reference had taken by its dump: LastKeyCode isn't the
+   last of them (master13's $5C5: Space handled, 0); it is when they came in
+   as logged. */
+static void test_keys_early(void)
+{
+    static uint8_t slice[TIER1_LEN];
+    FILE *vars = tmpfile();
+    assert(vars);
+    for (int f = 0; f < 2; f++) {
+        slice[LAST_KEY_CODE - TIER1_START + 1] = f ? 0 : 0x40; /* big-endian */
+        assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
+    }
+    static uint32_t pcs[2];
+    static uint8_t settled[2] = {1, 1};
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 2, .vars = vars};
+    assert(!trace_keys_early(&t, 0, 0x40) && trace_keys_early(&t, 0, 0xFFC0));
+    assert(trace_keys_early(&t, 1, 0x40) && !trace_keys_early(&t, 2, 0x40));
+    fclose(vars);
+}
+
+/* Cycling with no site before a stretch the main list is busy (a load,
+   Unpack, BankLoad's frames): TaskHud a yield short of the first settled
+   site after it (master13's $126F in Yield, $2204..$2205 in TaskImageSum's
+   loop), wrapping past $AED0; with no busy frame between, as before. */
+static void test_hud_site_before_busy(void)
+{
+    static uint32_t pcs[] = {0xAEF6, 0x5126, 0xF140, 0xF234, 0xB5DA, 0xAEEE,
+                             0x5126, 0x52DC, 0xF140, 0xAED6, 0x5126, 0xF140, 0xAED0, 0x5126, 0xAEDE};
+    static uint8_t settled[] = {1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1};
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 15};
+    assert(trace_hud_site(&t, 1) == 0xAEE6);
+    assert(trace_hud_site(&t, 6) == 0xAED0 && trace_hud_site(&t, 7) == 0xAED0);
+    assert(trace_hud_site(&t, 10) == 0xAEFE);
+    assert(trace_hud_site(&t, 13) == 0xAEDE); /* next settled at a site: that site, as before */
+}
+
 /* A site that only bounds TaskHud from above: in Yield or MainLoop after a
    cycling frame, or unsettled in TaskImageSum's loop, with the next frame
    mid-draw (master9's $50CE and $5469); not with the next frame settled at
@@ -753,6 +814,9 @@ int main(int argc, char **argv)
     test_print_late();
     test_hud_bound();
     test_loading_late();
+    test_unpack_spawn_cycling();
+    test_keys_early();
+    test_hud_site_before_busy();
     test_slide_in_after_a_spawn();
     test_log_round_trip();
     test_sync_lines();

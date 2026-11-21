@@ -490,6 +490,25 @@ int trace_loading_late(Trace *t, uint32_t frame)
     return 0;
 }
 
+int trace_unpack_late(Trace *t, uint32_t frame)
+{
+    return frame < t->nframes && !t->settled[frame] && t->pc[frame] >= 0xF170 && t->pc[frame] < 0xF2DA;
+}
+
+int trace_spawn_linked(Trace *t, uint32_t frame)
+{
+    return frame < t->nframes && !t->settled[frame] && t->pc[frame] >= 0x5270 && t->pc[frame] < 0x5276;
+}
+
+int trace_keys_early(Trace *t, uint32_t frame, uint16_t last)
+{
+    static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_print_late's */
+    if (trace_tier1(t, frame, slice))
+        return 0;
+    uint32_t at = LAST_KEY_CODE - TIER1_START;
+    return (uint16_t)(slice[at] << 8 | slice[at + 1]) != last;
+}
+
 int trace_enemy_spawn_late(Trace *t, uint32_t frame, uint16_t spawned)
 {
     if (frame >= t->nframes || t->settled[frame] || t->pc[frame] < 0x5E1A || t->pc[frame] >= 0x5E3C)
@@ -539,6 +558,8 @@ static int cycling(const Trace *t, uint32_t f)
            (pc >= 0x4790 && pc < 0x47A0) || (pc >= 0x463A && pc < 0x464A);
 }
 
+int trace_cycling(Trace *t, uint32_t frame) { return frame < t->nframes && cycling(t, frame); }
+
 /* The next frame's site, or the yield before its draw when it's mid-draw. */
 static uint32_t next_site(const Trace *t, uint32_t f)
 {
@@ -562,6 +583,21 @@ uint32_t trace_hud_site(const Trace *t, uint32_t frame)
         uint32_t f = frame, n;
         if (!t->settled[f] && (n = next_site(t, f)) != 0)
             return n;
+        /* cycling with no site, the last of it before a stretch the main
+           list is busy and TaskHud nowhere (a load, Unpack): the pass that
+           starts it gives TaskHud a yield, and it gets no further than the
+           site after, so it's a yield short of that (master13's $126F, in
+           Yield, and $2205, in TaskImageSum's loop: the round past the level
+           number went before the next level's, drawn after the load) */
+        if (!hud_site(pc)) {
+            uint32_t g = f + 1, busy;
+            while (g < t->nframes && cycling(t, g) && !hud_site(t->pc[g]))
+                g++;
+            for (busy = g; g < t->nframes && !t->settled[g] && !draw_yield(t->pc[g]) && !cycling(t, g);)
+                g++;
+            if (g > busy && g < t->nframes && t->settled[g] && (n = hud_site(t->pc[g])) != 0)
+                return n == 0xAED0 ? 0xAEFE : n == 0xAED6 ? 0xAED0 : n - 8;
+        }
         while (!hud_site(t->pc[f]) && f && cycling(t, f - 1) && !trace_hud_past(t, f)) {
             if ((n = next_site(t, f)) != 0)
                 return n;

@@ -98,6 +98,10 @@ static int TracePrintLate(uint32_t frame, uint16_t col, uint16_t row)
     return trace_print_late(HudTrace, frame, col, row);
 }
 static int TraceLoadingLate(uint32_t frame) { return trace_loading_late(HudTrace, frame); }
+static int TraceUnpackLate(uint32_t frame) { return trace_unpack_late(HudTrace, frame); }
+static int TraceKeysEarly(uint32_t frame, uint16_t last) { return trace_keys_early(HudTrace, frame, last); }
+static int TraceSpawnLinked(uint32_t frame) { return trace_spawn_linked(HudTrace, frame); }
+static int TraceCycling(uint32_t frame) { return trace_cycling(HudTrace, frame); }
 static int TraceEnemySpawnLate(uint32_t frame, uint16_t spawned)
 {
     return trace_enemy_spawn_late(HudTrace, frame, spawned);
@@ -160,6 +164,10 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     BossSetupLateHook = TraceBossSetupLate;
     PrintLateHook = TracePrintLate;
     LoadingLateHook = TraceLoadingLate;
+    UnpackLateHook = TraceUnpackLate;
+    KeysEarlyHook = TraceKeysEarly;
+    SpawnLinkedHook = TraceSpawnLinked;
+    BusyOverHook = TraceCycling;
     CoreAttachInput(&src);
     Frame = from;
     Track = 0;
@@ -204,6 +212,10 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
     BossSetupLateHook = NULL;
     PrintLateHook = NULL;
     LoadingLateHook = NULL;
+    UnpackLateHook = NULL;
+    KeysEarlyHook = NULL;
+    SpawnLinkedHook = NULL;
+    BusyOverHook = NULL;
     CoreAttachInput(NULL);
     status = parity_finish(&p, status);
     trace_close(&trace);

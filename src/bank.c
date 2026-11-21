@@ -81,6 +81,7 @@ uint32_t Unpack(uint32_t src)
         wr8(src + size + i, 0);
     free(in);
     free(out);
+    UnpackWait();
     return size;
 }
 

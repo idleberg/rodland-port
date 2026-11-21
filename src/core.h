@@ -348,6 +348,17 @@ void PrintLateWait(void);
 extern int (*LoadingLateHook)(uint32_t frame);
 /* LoadingScreen's main list waits out the frames LoadingLateHook gives. */
 void LoadingWait(void);
+/* NULL, or nonzero when the reference's VBL at frame found its main list
+   cycling in a wait, done with the work a load's busy counts (trace_cycling). */
+extern int (*BusyOverHook)(uint32_t frame);
+/* NULL, or nonzero when the reference took frame's keys, last the last of
+   them, in the VBL before (trace_keys_early). */
+extern int (*KeysEarlyHook)(uint32_t frame, uint16_t last);
+/* NULL, or nonzero while the reference was still in Unpack at frame's VBL
+   (trace_unpack_late). */
+extern int (*UnpackLateHook)(uint32_t frame);
+/* After Unpack: the main list waits out the frames UnpackLateHook gives. */
+void UnpackWait(void);
 /* NULL, or nonzero when the reference's VBL at frame came between two of
    EnemiesSpawn's spawns with no more than spawned enemies out
    (trace_enemy_spawn_late). */
@@ -383,6 +394,13 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest);
    addr, early since the port does no CPU time, and runs VBLs up to the
    frame the log has it there. No log: no wait. Out of step: stops. */
 void SyncPoint(uint32_t addr);
+/* NULL, or nonzero when the reference's VBL at frame caught SpawnTask past
+   its IntsOn: the task it had linked ran in that VBL (trace_spawn_linked). */
+extern int (*SpawnLinkedHook)(uint32_t frame);
+/* SyncPoint at addr, the return from SpawnTaskVbl(0, $116, entry), then
+   that spawn; before the point's last VBL when SpawnLinkedHook says so.
+   Returns the block. */
+uint32_t SyncPointSpawn(uint32_t addr, TaskFn entry);
 /* A log with sync lines is attached. */
 int SyncLogged(void);
 /* A SYNC_BACKGROUND point: nonzero once the frame logged for addr's next

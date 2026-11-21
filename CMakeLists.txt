@@ -222,13 +222,20 @@ set_tests_properties(parity_master11 PROPERTIES SKIP_REGULAR_EXPRESSION "can't o
 add_test(NAME parity_master12 COMMAND parity --from 2 tests/fixtures/master12.log work/ref/master12
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master12 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# Levels 0..24 and the first two boss stages skipped with the pause cheat
+# (Space), levels 25..29 (kinds $C and $D, the first bobbers), the third boss
+# stage (TaskBoss18) played, and into level 30 (untranslated-stops ticket 10),
+# skipped without its data.
+add_test(NAME parity_master13 COMMAND parity --from 4 tests/fixtures/master13.log work/ref/master13
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(parity_master13 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path, from the bootblock to master1's frame 0 (widen-parity
 # ticket 05), skipped without its data.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_boot PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # A session played live from boot and saved by rodland (playable-level-1
-# ticket 05), extended as stretches close: now into LevelIndex 25
-# (untranslated-stops ticket 09). Replayed twice, skipped without the ADF.
+# ticket 05), extended as stretches close: now into LevelIndex 30
+# (untranslated-stops ticket 10). Replayed twice, skipped without the ADF.
 add_test(NAME session1 COMMAND parity --session tests/fixtures/session1.log WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(session1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The display model against FS-UAE screenshots (playable-level-1 ticket 02),

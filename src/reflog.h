@@ -238,6 +238,26 @@ int trace_print_late(Trace *t, uint32_t frame, uint16_t col, uint16_t row);
    the FadeOut before it, tells when PrintColours is still $CEC2 from the
    last loading screen (master12's $C5E, levels skipped). */
 int trace_loading_late(Trace *t, uint32_t frame);
+/* Nonzero when the VBL at frame caught the main list in Unpack
+   ($F170..$F2D9): a big pack takes the original frames to unpack, the port
+   none, so what comes after waits (master13's $1D0: PictureLoad's FireEdge
+   after the bank at sector $384, fire let go meanwhile). */
+int trace_unpack_late(Trace *t, uint32_t frame);
+/* Nonzero when the VBL at frame found the main list cycling: settled, in
+   TaskImageSum's loop or a wait's test a pass (master13's $1BB8, past a
+   load's busy work). */
+int trace_cycling(Trace *t, uint32_t frame);
+/* Nonzero when the VBL at frame caught SpawnTask past its IntsOn
+   ($5270..$5275): the task it linked in ran in that VBL (master13's $C81,
+   TaskLevelEnd's ObjectWatch). */
+int trace_spawn_linked(Trace *t, uint32_t frame);
+/* LastKeyCode ($76(a6)). Inside tier 1. */
+#define LAST_KEY_CODE 0x1F4FEu
+/* Nonzero when the reference at frame, whose logged keys end with last,
+   doesn't hold last in LastKeyCode: VblHandler frame - 1 took them, the
+   keyboard interrupt coming in at $BD24 (master13's $5C5: Space handled,
+   LastKeyCode 0). */
+int trace_keys_early(Trace *t, uint32_t frame, uint16_t last);
 /* EnemiesLeft ($15D4(a6)), counted up by EnemySpawn. Inside tier 1. */
 #define ENEMIES_LEFT 0x20A5Cu
 /* Nonzero when the VBL at frame caught the main list between two of

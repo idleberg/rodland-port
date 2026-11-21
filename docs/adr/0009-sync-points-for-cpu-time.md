@@ -5,3 +5,13 @@ Between loads the port, which does no CPU time, reaches each step of `TaskGameFl
 A point can stand for CPU time spent off the main list's path (widen-parity ticket 04). `TaskImageSum` sums 25,435 image words, one a main-list pass, in the background for thousands of frames, and the frame it ends in is the original's pass count. Its point (`$52E2`, `SYNC_BACKGROUND`) is logged like the others, but the main list doesn't wait there: the in-order cursor skips its lines and capture's `busy` ignores them, and the task itself yields until its logged frame comes. The breakpoint budget held it by retiring `$4684`, which `$BBE4` made redundant.
 
 With every slot taken (master7), a gap can also close from the trace, which logs where each VBL caught the main list at no breakpoint cost. The port waits a frame for each VBL that caught the original short of a known address. The first is `LevelSlideIn`'s spawn (`$C05E`): `trace_slide_in_late` checks for `PaletteSet` and the slide-in's own code. A point's address is the instruction after the work it waits for: the `bsr` to `SpawnTaskVbl` at `$48DC` logged a frame early, because the VBL came during the spawn's allocation, so the point is the return, `$48E0`, and the port waits before the spawn.
+
+More gaps close from the trace and tier 1 the same way (untranslated-stops ticket 10, master13):
+- **`Unpack`.** The port's `Unpack` waits while the VBL caught the original in it (`trace_unpack_late`). A big pack took `$3C` frames, and a fire test after it saw fire let go.
+- **A spawn's tail.** At `$48E0` the spawn goes before the point's last VBL when that VBL caught `SpawnTask` past its `IntsOn` (`trace_spawn_linked`). The new task had run in that VBL.
+- **A load's `busy`.** It ends at the first VBL that found the main list cycling (`trace_cycling`). Capture counts `busy` up to a settled frame, so it can include frames the original already spent in `WaitFrame`.
+- **Keys.** A key interrupt pending at a VBL comes in at `$BD24` and is handled by that VBL, while capture logs it with the next frame. When the reference's `LastKeyCode` at that frame isn't the frame's last logged key, the port takes those keys in the VBL before (`trace_keys_early`).
+
+The oracle doesn't apply these four rules.
+
+The same keyboard timing leaves a byte race that no rule can place, so parity masks it. `KeyboardInt` points `VEC_L2_PORTS_CIAA` (`$68`) at `$B95A` until a CIA timer interrupt about 125µs later ends the key's handshake. A key that came in just before a VBL leaves `$B95A` in that frame's dump (master13's `$1966`). Only the CPU reads the vector, and the port's keyboard isn't an interrupt, so parity masks `$68..$6B` at every compare.

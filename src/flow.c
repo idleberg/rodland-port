@@ -673,8 +673,9 @@ void LevelPlay(void)
     LevelSetup(1);
     wr16(HurryOn, 0); /* and HurryPaused */
     wr32(Vars + 0x189E, 0);
-    SyncPoint(0x48E0); /* $48E0 is after the spawn: the reference can take a VBL in its allocation (master7's $4718) */
-    SpawnTaskVbl(0, 0x116, TaskLevelEnd);
+    /* $48E0 is after the spawn: the reference can take a VBL in its allocation
+       (master7's $4718), or past linking TaskLevelEnd in (master13's $C81) */
+    SyncPointSpawn(0x48E0, TaskLevelEnd);
     SpawnTaskVbl(0, 0x116, TaskHurry);
     if (rd8(ScreenCleared)) {
         FadeOut();

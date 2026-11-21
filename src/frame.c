@@ -19,10 +19,13 @@ int16_t Pcm[CORE_PCM_FRAMES][2 * PAULA_FRAME_SAMPLES];
 uint32_t PcmFrames;
 
 static InputSource *Input;
+static uint32_t KeysTaken = UINT32_MAX; /* the frame whose keys KeysEarly took */
+int (*KeysEarlyHook)(uint32_t frame, uint16_t last);
+int (*BusyOverHook)(uint32_t frame);
 static const uint8_t *Adf;
 static uint32_t CopylockKey;
 
-void CoreAttachInput(InputSource *src) { Input = src; }
+void CoreAttachInput(InputSource *src) { Input = src, KeysTaken = UINT32_MAX; }
 
 #define COP1LCH 0x080
 #define COP1LCL 0x082
@@ -136,6 +139,21 @@ static void VblKeyCommands(void)
    $4AD7 and $4AD8: the reference's pc stays put after every overrun). */
 static int Overran;
 
+/* $BD24 lowers the mask before $BDBE reads LastKeyCode, so a keyboard
+   interrupt pending at the VBL comes in and is taken by this VblHandler,
+   while capture logs its key with the next frame (master13's $5C5). The
+   next frame's keys come in here when KeysEarlyHook says so, and not again. */
+static void KeysEarly(void)
+{
+    /* logged only: live, input_frame would start the next frame's slot */
+    const InputFrame *in = KeysEarlyHook && Input && Input->log ? input_frame(Input, Frame + 1) : NULL;
+    if (!in || !in->nkeys || !KeysEarlyHook(Frame + 1, (uint16_t)(int8_t)in->keys[in->nkeys - 1]))
+        return;
+    for (int i = 0; i < in->nkeys; i++)
+        KeyboardInt(in->keys[i]);
+    KeysTaken = Frame + 1;
+}
+
 /* $BD08. The INTREQ ack and INTENA writes are no-op seams. The register
    save at $1458(a6) keeps a5 and the leftover d3 the port models: VBL tasks
    start from the main list's, and the main list gets it back ($BD6A). */
@@ -143,6 +161,7 @@ static void VblHandler(void)
 {
     uint32_t a5 = CurrentTask, d3 = LeftD3;
     IntsOff();
+    KeysEarly();
     VblKeyCommands();
     if (!rd8(Paused)) {
         VblTick();
@@ -165,6 +184,8 @@ static void VblHandler(void)
 /* A key event belongs to the frame whose VblHandler entry comes next. */
 static void KeysIn(void)
 {
+    if (Frame == KeysTaken)
+        return;
     const InputFrame *in = FrameInput();
     for (int i = 0; i < in->nkeys; i++)
         KeyboardInt(in->keys[i]);
@@ -203,6 +224,7 @@ int (*SetupSpawnLateHook)(uint32_t frame, uint16_t tasks);
 int (*BossSetupLateHook)(uint32_t frame, int palette);
 int (*PrintLateHook)(uint32_t frame, uint16_t col, uint16_t row);
 int (*LoadingLateHook)(uint32_t frame);
+int (*UnpackLateHook)(uint32_t frame);
 int StepSettled;
 static int LastKnown; /* a step has run since the seed */
 static int Splits; /* steps in a row that ended at a split site (hud_split) */
@@ -383,6 +405,7 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
     }
     if (vbls < 0)
         CoreStop("input log: no DiskIo load logged for frame $%X or later", (unsigned)(Frame - 1));
+    long busy = Logged() ? (long)Input->log->loads[Input->next_load - 1].busy : 0;
     if (Input && !Logged())
         input_session_load(Input, Frame - 1, sector, count, (uint32_t)vbls);
     if (!bad) {
@@ -394,7 +417,10 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
         /* the seek leaves the head on the last track; drive 0 only */
         wr16(DiskHeadPos, (uint16_t)((sector + count - 1) / 11));
     }
-    while (vbls--)
+    /* busy counts up to a settled or TaskHud frame, so it can take in frames
+       the main list was already cycling in a wait (master13's $1BB8, in
+       WaitFrame after BossScreenAlloc): busy ends at the first */
+    while (vbls-- > 0 && !(vbls < busy && BusyOverHook && BusyOverHook(Frame)))
         WaitedFrame();
     return bad ? 0x1E : 0;
 }
@@ -404,13 +430,34 @@ int SyncLogged(void) { return Logged() && Input->log->nsyncs; }
 /* The log ran out mid-wait (live from there): reached. */
 int SyncReached(uint32_t addr) { return !Logged() || input_sync_reached(Input, Frame - 1, addr); }
 
-void SyncPoint(uint32_t addr)
+/* VBLs up to the frame the log has the main list at addr, the last one
+   that frame's. */
+static long SyncVbls(uint32_t addr)
 {
     long vbls = Logged() ? input_sync_vbls(Input, Frame - 1, addr) : 0;
     if (vbls < 0)
         CoreStop("input log: sync at $%X in frame $%X out of step", (unsigned)addr, (unsigned)(Frame - 1));
-    while (vbls-- > 0)
+    return vbls;
+}
+
+void SyncPoint(uint32_t addr)
+{
+    for (long vbls = SyncVbls(addr); vbls > 0; vbls--)
         WaitedFrame();
+}
+
+int (*SpawnLinkedHook)(uint32_t frame);
+
+uint32_t SyncPointSpawn(uint32_t addr, TaskFn entry)
+{
+    long vbls = SyncVbls(addr);
+    int linked = vbls > 0 && SpawnLinkedHook && SpawnLinkedHook(Frame - 1 + (uint32_t)vbls);
+    for (vbls -= linked; vbls > 0; vbls--)
+        WaitedFrame();
+    uint32_t t = SpawnTaskVbl(0, 0x116, entry);
+    if (linked)
+        WaitedFrame();
+    return t;
 }
 
 void SlideInWait(void)
@@ -428,6 +475,12 @@ void BossSetupWait(int palette)
 void LoadingWait(void)
 {
     while (LoadingLateHook && LoadingLateHook(Frame))
+        WaitedFrame();
+}
+
+void UnpackWait(void)
+{
+    while (UnpackLateHook && UnpackLateHook(Frame))
         WaitedFrame();
 }
 
