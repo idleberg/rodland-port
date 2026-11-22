@@ -4,7 +4,7 @@ Status: ready-for-agent
 
 Spec: [Two-player play](../spec.md).
 
-**What to build:** a two-player master run from boot with no floppy overlay. Both players join from the menu and play several levels. Each kills the other at least once, in the ways 03 found. One player goes to game over while the other plays on; the run records whether the first can rejoin. Then both go to game over and enter names at once. Parity passes the whole run, and a live two-player game gets from boot to the high-score table with no stop.
+**What to build:** a two-player master run from boot with no floppy overlay. Both players join from the menu and play several levels. Each kills the other at least once with a smashed enemy, the only way (03): on a normal level, smash a fresh enemy once while the other player stands 29 to 55 px behind you on the same floor. Add a "kills between players" anchor for each. One player goes to game over while the other plays on; the run records whether the first can rejoin. Then both go to game over and enter names at once. Parity passes the whole run, and a live two-player game gets from boot to the high-score table with no stop.
 
 - The user records it with `mise run record master17` and notes the last vsync once the high-score table shows. Then capture it. Give the user the exact commands and wait.
 - Measure the run's anchors (each `InGame`, each level clear, each kill between players, each game over, last frame, settled frames, tier 2 dumps) and add them here. Use `--from` if the game starts later than frame 0.
