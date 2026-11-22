@@ -19,8 +19,8 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 
 - [x] `master14` is recorded and captured, and its anchors are recorded here.
 - [x] Its fixture log and `parity_master14` ctest are in, and parity passes the whole run.
-- [ ] `session1` reaches level 35, and its replay ctest passes.
-- [ ] `mise run test` passes, every parity ctest included.
+- [x] `session1` reaches level 35, and its replay ctest passes.
+- [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
 
@@ -30,6 +30,7 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - `$30D2` (the third boss stage's setup): CPU time. The VBL at `$30D0` caught the original on the `bsr QueueClearBoth` (`$4770`) after `PaletteSet`, so the clear and `FadeIn`'s first step came a frame later. `trace_boss_setup_late`'s palette case covers that `bsr` too, with the queue still empty. Checked in `test_reflog`.
 - `$5688` (`LevelIndex` 30, a score): `TaskHud`. `$5684..$5687` are four splits in a row. From `$5686`'s `$AF88` the original went a full round to `$5687`'s `$B076` and drew a score that changed in `$5686`. The lap rule asked the port for that round, but the split had already held `TaskHud` at `$B076`, so the step ran to the cap and the lap came only at `$5688`. A lap now drops any hold (`MainLoop`, and the oracle the same way). Checked by `parity_master14`.
 - 2026-11-22: `parity_master14` passes the whole run (15724 settled frames). master1..13, 8-2, demo1, boot and session1 pass unchanged. Still to do: `session1` from a live play to `LevelIndex` 35.
+- 2026-11-22 (live play, `last-session.log`, with the pause cheat through `LevelIndex` 28 and the first two boss stages, the last Space at `$20A3`): no stop through `LevelIndex` 29, the third boss stage, 30 to 34 and into 35 (the log ends at `$8087`, `$1D4` frames after the level's last load, no quit). `session1` is the whole log: `session: 8088 frames, replayed twice the same, audio too, ends on level 35`. `mise run test` passes, 32 of 32.
 
 ### Anchors
 
