@@ -43,6 +43,11 @@ Interrupt nesting: code that touches the lists does `INTENA $0024` (VBL + SOFT o
 1. Ack VERTB, mask VBL+SOFT, lower IPL to 0 (CIA/keyboard can nest), save regs at `$1458(a6)`.
 2. `VblKeyCommands` (`$BDBE`): handles the key in `LastKeyCode`: `$19` P toggles `Paused` (`$20D13`), plus `$46`/`$37`/`$45`. In demo mode (`$351A(a6)`), fire ends the demo. While paused, Help (`$5F`) counts up `$1889(a6)`; unpausing after exactly 5 sets `$1888(a6)`, which makes Space (`$40`) bump `$1412(a6)` and set `$3522(a6)`.
 3. Unless `Paused`: `VblTick` (`$BD8E`) = `ReadJoysticks` (`$B828`), then `TickCount++`. Input is sampled once per frame: port 1 joystick + fire into `JoyPort1` (`$1F4FA`), port 0 joystick + fire + keyboard direction bits into `JoyPort0` (`$1F4FC`). **Pause freezes the tick, so every `WaitTicks` freezes too.**
+   - Both sticks decode the same way: `JOYxDAT & $303`, bits 9/8 moved down to 3/2 and ORed with bits 1/0, indexes `JoyDirTable` (`$B8A2`, 16 bytes) for the direction bits (0 up, 1 left, 2 down, 3 right). Fire (bit 7) is `CIAA_PRA` bit 7 (`/FIR1`) for port 1, bit 6 (`/FIR0`) for port 0, active low.
+   - **Player 2's keys:** port 0 only, after the stick, the keyboard is `bset` on top of it (OR, whatever the stick says and whether one is in or not). `KeyMatrix+9`: `$4C` cursor up → bit 0, `$4D` cursor down → bit 2, `$4E` cursor right → bit 3, `$4F` cursor left → bit 1. Any key down in `KeyMatrix+$C` (`$60`..`$67`: Left/Right Shift, Caps Lock, Ctrl, Left/Right Alt, Left/Right Amiga) → fire. Port 1 reads no keys, so player 1 is stick only.
+   - Nothing filters opposite keys: up+down or left+right can both be set, which no stick gives.
+   - Caps Lock sends its down code when the lock goes on and its up code when it goes off, so a locked Caps Lock holds player 2's fire.
+   - Port 0 is the mouse port: a mouse there feeds its counters through the same decode, and its left button is `/FIR0`, player 2's fire.
 4. Unless `Paused` (the same branch at `$BD36` skips both): `RunTaskListVbl`, one pass over the VBL task list. Pause freezes every VBL task, the music included.
 5. If `InGame` (`$351E(a6)`) is set: VERTB already pending again (overrun) sets `FrameSkip` (`$20920`); otherwise `FrameSkip` toggles every frame when `$188D(a6)` is set, or is cleared. Render tasks skip work when `FrameSkip` is set.
 
@@ -50,7 +55,7 @@ Interrupt nesting: code that touches the lists does `INTENA $0024` (VBL + SOFT o
 
 ### Keyboard
 
-The level-2 handler is `KeyboardInt` (`$B8F2`, vector `$68`, installed by `$B8B2`). It reads `CIAA_SDR`, `not.b`, `ror.b #1`, then at `$B908` stores the code sign-extended as a word in `LastKeyCode` (`$76(a6)`) and sets (key down) or clears (bit 7, key up) its bit in `KeyMatrix` (`$5A(a6)`, 16 bytes). `ReadJoysticks` reads `KeyMatrix+9` (cursor keys) and `KeyMatrix+$C` (`$60`..`$67`, the qualifiers, as fire) into `JoyPort0`.
+The level-2 handler is `KeyboardInt` (`$B8F2`, vector `$68`, installed by `$B8B2`). It reads `CIAA_SDR`, `not.b`, `ror.b #1`, then at `$B908` stores the code sign-extended as a word in `LastKeyCode` (`$76(a6)`) and sets (key down) or clears (bit 7, key up) its bit in `KeyMatrix` (`$5A(a6)`, 16 bytes). `ReadJoysticks` reads `KeyMatrix+9` (cursor keys) and `KeyMatrix+$C` (`$60`..`$67`, the qualifiers, as fire) into `JoyPort0` (bit by bit under the VBL's step 3).
 
 **Key capture point for the input log:** `KeyDecoded` (`$B908`, `move.w d0,$76(a0)`), the low byte of `d0`. By then `KeyboardInt` has done `move.b CIAA_SDR,d0; not.b d0; ror.b #1,d0; ext.w d0`, so the byte is the raw key code with bit 7 = released. The log holds that byte, and the port's `KeyboardInt` starts from it. The capture driver breaks there and reads `d0` from the register dump FS-UAE prints with the hit.
 
@@ -112,7 +117,7 @@ Attract mode plays 2-player demos from run-length input streams stored in the ma
 | `DemoStreamStart` | `$B34E` | clear `+$B`/`+$C`. Demo only: cursor `+$4A = base + DemoIndex*$100 - 2`, `+$4E.w = 1`, `+$D = $FF`; live port byte `== $04` (down only) → record `+$C`, else playback `+$B`. Runs every respawn, so the stream rewinds on death. |
 | `PlayerReadInput` | `$B38C` | live byte from `(+$16)`. Playback: `--+$4F == 0` → next pair, reload count; return pair byte. Record: byte ≠ `+$E` → new pair `(byte, 0)`; count++; return live byte. |
 
-Stream: `(input, count)` byte pairs, input = `JoyPort` low byte (bit 0 up, 1 left, 2 down, 3 right, 7 fire; table `$B8A2`), count in ticks with 0 = 256 (recording wraps silently past 256). No seed, header or terminator; `00 00` = idle.
+Stream: `(input, count)` byte pairs, input = `JoyPort` low byte (bit 0 up, 1 left, 2 down, 3 right, 7 fire; `JoyDirTable`, `$B8A2`), count in ticks with 0 = 256 (recording wraps silently past 256). No seed, header or terminator; `00 00` = idle.
 
 | Data | Address | |
 |---|---|---|

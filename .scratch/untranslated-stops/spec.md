@@ -92,7 +92,7 @@ At the end of this effort, the developer can play a one-player game from boot to
 ## Out of Scope
 
 - Audio output and the mixer.
-- Two-player play: player 2's controls, the two-player menu path and its master runs.
+- Two-player play: player 2's controls, the two-player menu path and its master runs. Now its own effort: [Two-player play](../two-player/spec.md).
 - The demo recorder (`PlayerReadInput` record).
 - Any change beyond parity (ADR 0001): fixes, cheats, level select, save states.
 - Other releases than the CSL crack.

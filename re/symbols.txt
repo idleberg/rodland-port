@@ -188,6 +188,7 @@
 0000B7B2 BankFree code
 0000B7F6 FrameFree code
 0000B828 ReadJoysticks code
+0000B8A2 JoyDirTable data
 0000B8B2 KeyboardInit code
 0000B8F2 KeyboardInt code
 0000B908 KeyDecoded data

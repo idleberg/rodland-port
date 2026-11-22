@@ -114,7 +114,7 @@ A milestone is done when its own parity ctest passes and every other ctest still
 ## Out of Scope
 
 - The demo recorder (holding down at demo start, `PlayerReadInput` record at `$B3BC`). It's a developer feature players never use.
-- A two-player master run (two-player selection from the menu, two-player game over and continue). It gets its own run later, before two-player play ships. Until then, only the two-player branches the demos take are translated.
+- A two-player master run (two-player selection from the menu, two-player game over and continue). It gets its own run later, before two-player play ships. Until then, only the two-player branches the demos take are translated. Now its own effort: [Two-player play](../two-player/spec.md).
 - Switching parity runs to start from boot instead of the frame-0 dump. The dump start stays because it's faster and isolates failures.
 - Levels beyond the start of level 1.
 - Display, audio output, live input and the playable executable (PLAN.md's first playable milestone has its own spec).
