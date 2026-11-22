@@ -11,7 +11,7 @@ The first 1 KB of the disk: the custom trackloader that reads, unpacks and start
 _Avoid_: boot sector, loader
 
 **Cracktro**:
-The CSL crack intro stored at disk offset `$D6800`. Not part of the game and out of scope.
+A crack intro stored at disk offset `$D6800`. Not part of the game and out of scope.
 _Avoid_: intro, trainer
 
 **Pack**:
@@ -27,7 +27,7 @@ Any pack other than the main image, loaded by the game itself while running.
 _Avoid_: runtime blob, level file
 
 **Supported release**:
-A disk whose unpacked main image matches a known hash. Currently CSL, Storm v1.3, Goonies and Carlos Ace, which unpack to the same data.
+A disk whose unpacked main image matches a known hash. Every Rodland ADF unpacks to the same data; the ADFs differ only in how they are cracked or packaged.
 _Avoid_: version, compatible disk
 
 ### Verification

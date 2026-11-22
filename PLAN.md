@@ -14,14 +14,14 @@ The goal is a native macOS/Windows build of Rodland, reimplemented in C from the
 Other decisions, which are easy to reverse:
 - **Stack:** C99, CMake, SDL3. SDL3 and Musashi come in through FetchContent, pinned to exact tags (Musashi has none, so a commit hash), when they're first needed. mise provides cmake, ninja and the Java/Ghidra env. There's no Python.
 - **Scope:** the full Amiga game: attract mode, 1–2 players, all levels, endings, high-score table. Nothing more until parity. Keyboard and gamepad map onto the joystick bits.
-- **Supported releases:** a disk is accepted when its unpacked main image matches a known hash. Four releases match today: CSL, Storm v1.3, Goonies and Carlos Ace. All four unpack to the same game data, so any release that does is accepted. Parity fixtures are pinned to the CSL image.
+- **Supported releases:** a disk is accepted when its unpacked main image matches a known hash. Every Rodland ADF that unpacks to the same game data is accepted. The parity fixtures are pinned to one ADF, by its whole-file SHA.
 - **Finding the ADF:** the port looks for it in this order: command-line argument, then the remembered path in the SDL prefs dir, then the SDL3 open-file dialog. There's no extracted cache.
 - **Names:** `re/symbols.txt` (address, name, kind) is the single source of truth. It round-trips with Ghidra, and `src/ram.h` will be generated from it once the port needs it.
 - **Platforms:** development happens on macOS. Windows/MSVC builds come from GitHub Actions, starting at the first playable milestone.
 
 ## Disk facts (established in Phase 1)
 - **No AmigaDOS filesystem.** The bootblock is a custom trackloader.
-- **Boot sequence (CSL image):** it loads the CSL cracktro from `$D6800` to `$50000` and calls it. Then it reads `$16245` bytes from disk `$2C00`, unpacks them with the routine at bootblock `$16C`, copies the result to `$100` and runs `jmp $C0`.
+- **Boot sequence (the ADF the fixtures use):** it loads a cracktro from `$D6800` to `$50000` and calls it. Then it reads `$16245` bytes from disk `$2C00`, unpacks them with the routine at bootblock `$16C`, copies the result to `$100` and runs `jmp $C0`.
 - **The pack format is not RNC ProPack.** Each pack has a 12-byte header (`RNC\1`, unpacked size, packed size, all big-endian) and no CRCs. It is a backward LZ stream:
   - read from the end of the data, with a sentinel-bit byte buffer
   - literal runs and matches each coded with small fixed tables
