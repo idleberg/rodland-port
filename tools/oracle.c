@@ -290,12 +290,18 @@ static void sync(uint32_t pc)
     if (pc == 0x5D56 || pc == 0x5DF8 || pc == 0x5E1A) /* level.c's SetupSpawnWait: LiftSpawn's and BobberSpawn's bsr ObjectSpawn, EnemiesSpawn */
         while (trace_setup_spawn_late(&RefTrace, Frame, (uint16_t)Read(TASK_COUNT, 2)))
             vbl();
-    if (pc == 0x4732 || pc == 0x4770) /* flow.c's BossSetupWait, after the boss stage's MapDraw and PaletteSet */
-        while (trace_boss_setup_late(&RefTrace, Frame, pc == 0x4770))
+    if (pc == 0x4732 || pc == BOSS_QUEUE_CLEAR) /* flow.c's BossSetupWait, after the boss stage's MapDraw and PaletteSet */
+        while (trace_boss_setup_late(&RefTrace, Frame, pc == BOSS_QUEUE_CLEAR))
             vbl();
-    if (pc == 0x4DFC || pc == 0x4B52) /* level.c's and flow.c's ColoursWait, after ScreenClear */
-        while (trace_colours_late(&RefTrace, Frame, pc == 0x4DFC ? 0xCEC2 : 0x4BDA, pc == 0x4DFC ? 0 : 0x100))
-            vbl();
+    /* level.c's and flow.c's ColoursWait, after ScreenClear: LoadingScreen's, BossClear's */
+    static const struct {
+        uint32_t pc, colours;
+        uint16_t dark;
+    } colours_waits[] = {{0x4DFC, 0xCEC2, 0}, {0x4B52, 0x4BDA, 0x100}};
+    for (size_t i = 0; i < sizeof colours_waits / sizeof *colours_waits; i++)
+        if (pc == colours_waits[i].pc)
+            while (trace_colours_late(&RefTrace, Frame, colours_waits[i].colours, colours_waits[i].dark))
+                vbl();
     if (pc == 0xC61A) /* gfx.c's PrintLateWait, at BigGlyph's entry */
         while (trace_print_late(&RefTrace, Frame, (uint16_t)Read(PRINT_COL, 2), (uint16_t)Read(PRINT_COL + 2, 2)))
             vbl();

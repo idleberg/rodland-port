@@ -208,14 +208,16 @@ int trace_slide_in_late(Trace *t, uint32_t frame, uint16_t tasks);
 /* The boss stage's setup, which has no sync point: nonzero when the VBL at
    frame caught the main list in MapDraw, MapDrawList or TileCopy
    ($BE8E..$BF23), or with palette in PaletteSet ($BA94..$BACB, $BC7A..$BCAD,
-   not the fades between) with CopperListA's queue still empty: what comes
-   after waits a frame (master8's $6FD4 and $6FD9; LevelPlay's $48BA point
-   covers MapDraw in a level). FadeIn's first step, after QueueClearBoth has
-   queued its clear, runs the same ColorScale (master11's $78AA).
+   not the fades between) or at the bsr QueueClearBoth after it (master14's
+   $30D0), with CopperListA's queue still empty: what comes after waits a
+   frame (master8's $6FD4 and $6FD9; LevelPlay's $48BA point covers MapDraw
+   in a level). FadeIn's first step, after QueueClearBoth has queued its
+   clear, runs the same ColorScale (master11's $78AA).
    ponytail: BlitStart, which TileCopy calls, is left out, as the ladders
    after it call it too; a VBL caught there shows up as a parity difference. */
 #define COPPER_LIST_A 0x1F510u /* CopperListA ($88(a6)): +4 its queue's end. Inside tier 1. */
 #define COPPER_QUEUE 0x1B0u    /* the queue's start in a copper list struct (gfx.c's too) */
+#define BOSS_QUEUE_CLEAR 0x4770u /* the boss stage's bsr QueueClearBoth, after PaletteSet: BossSetupWait(1) */
 int trace_boss_setup_late(Trace *t, uint32_t frame, int palette);
 /* PrintCol and PrintRow ($18A4(a6), $18A6(a6)). Inside tier 1. */
 #define PRINT_COL 0x20D2Cu

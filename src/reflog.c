@@ -456,7 +456,7 @@ int trace_boss_setup_late(Trace *t, uint32_t frame, int palette)
         return pc >= 0xBE8E && pc < 0xBF24;
     /* PaletteSet, PaletteWriteList; ColorTint, ColorScale, ColorScaleNibble;
        the bsr QueueClearBoth after it (master14's $30D0) */
-    if (!(pc >= 0xBA94 && pc < 0xBACC) && !(pc >= 0xBC7A && pc < 0xBCAE) && pc != 0x4770)
+    if (!(pc >= 0xBA94 && pc < 0xBACC) && !(pc >= 0xBC7A && pc < 0xBCAE) && pc != BOSS_QUEUE_CLEAR)
         return 0;
     /* FadeIn's steps call ColorScale too: past QueueClearBoth, CopperListA's queue holds its clear */
     return trace_tier1(t, frame, slice) ||
@@ -564,7 +564,10 @@ int trace_cycling(Trace *t, uint32_t frame) { return frame < t->nframes && cycli
 static uint32_t yield_before(uint32_t site) { return site == 0xAED0 ? 0xAEFE : site == 0xAED6 ? 0xAED0 : site - 8; }
 
 /* The VBL at f found the main list busy, TaskHud nowhere (a load, Unpack). */
-static int busy(const Trace *t, uint32_t f) { return !t->settled[f] && !draw_yield(t->pc[f]) && !cycling(t, f); }
+static int main_list_busy(const Trace *t, uint32_t f)
+{
+    return !t->settled[f] && !draw_yield(t->pc[f]) && !cycling(t, f);
+}
 
 /* The next frame's site, or the yield before its draw when it's mid-draw. */
 static uint32_t next_site(const Trace *t, uint32_t f)
@@ -596,17 +599,17 @@ uint32_t trace_hud_site(const Trace *t, uint32_t frame)
            Yield, and $2205, in TaskImageSum's loop: the round past the level
            number went before the next level's, drawn after the load) */
         if (!hud_site(pc)) {
-            uint32_t g = f + 1, start;
+            uint32_t g = f + 1, busy_from;
             while (g < t->nframes && cycling(t, g) && !hud_site(t->pc[g]))
                 g++;
-            for (start = g; g < t->nframes && busy(t, g);)
+            for (busy_from = g; g < t->nframes && main_list_busy(t, g);)
                 g++;
-            if (g > start && g < t->nframes && t->settled[g] && (n = hud_site(t->pc[g])) != 0)
+            if (g > busy_from && g < t->nframes && t->settled[g] && (n = hud_site(t->pc[g])) != 0)
                 return yield_before(n);
             /* settled right after such a stretch, the next frame settled at a
                site: the main list just got idle, TaskHud a yield short of it
                (master14's $241, after picture 1's Unpack: lives drawn in $242) */
-            if (f && busy(t, f - 1) && f + 1 < t->nframes && t->settled[f + 1] && (n = hud_site(t->pc[f + 1])) != 0)
+            if (f && main_list_busy(t, f - 1) && f + 1 < t->nframes && t->settled[f + 1] && (n = hud_site(t->pc[f + 1])) != 0)
                 return yield_before(n);
         }
         while (!hud_site(t->pc[f]) && f && cycling(t, f - 1) && !trace_hud_past(t, f)) {
