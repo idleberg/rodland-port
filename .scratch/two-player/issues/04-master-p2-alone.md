@@ -1,6 +1,6 @@
 # 04: Player 2 alone (`master16`)
 
-Status: ready-for-agent
+Status: done
 
 Spec: [Two-player play](../spec.md).
 
@@ -17,7 +17,7 @@ Spec: [Two-player play](../spec.md).
 
 - [x] `master16` is recorded and captured, and its anchors are recorded here.
 - [x] Its fixture log and `parity_master16` ctest are in, and parity passes the whole run.
-- [ ] The user plays live as player 2 alone from boot to the high-score table with no stop.
+- [x] The user plays live as player 2 alone from boot to the high-score table with no stop.
 - [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
@@ -29,6 +29,8 @@ Spec: [Two-player play](../spec.md).
 - 2026-11-22: the second recording (last vsync 14759), played on the 8BitDo on port 0, with no keyboard: `fs-uae.log.txt` matched the pad to port 0 and shows no mode switch. Capture: 13295 frames (last `$33EE`), 6941 settled, 46 loads, 233 tier 2 dumps. `joy0` is set on 6404 frames, `joy1` on none, and no frame has a key. The game starts at `S 3 BC68`. Frame 0 is unsettled but parity starts there (no `--from`). Fixture log `tests/fixtures/master16.log` and the `parity_master16` ctest added. Before any change, parity matched every frame up to `$29EA`.
 - `$29EA` (the end of the EXTRA bonus after `LevelIndex` 3): CPU time. `PrintDelay` is 0 for the name and `$DB14` ("Bonus  =  10000 pts", column 6 row `$16`), and the VBL at `$2986` caught the original in `PrintString`'s loop (`$C74A`) at that string's NUL, column `$19` row `$16`. So the +10000 and `WaitTicksAbortable($64)` started a frame later than the port's, and the port bumped `ObjectEpoch` and gave the life a frame early. `trace_print_late` now also takes a pc in `PrintString`'s loop (`$C748..$C76B`), and the port's `PrintString` waits at its loop top (`PrintLateWait`) as well as before each glyph. The oracle does the same at `$C748`. Checked in `test_reflog`. No routine was translated.
 - 2026-11-22: `parity_master16` passes the whole run (6941 settled frames). The oracle passes from `$2616` and from `$2968` to the end; from `$106` it stops at `$194` in the attract path (`$44EA` out of step), before player 2 joins. master1..15, 8-2, demo1, boot and session1 pass unchanged. `mise run test`: 34 of 34.
+
+2026-11-22: the user played live as player 2 alone in `rodland` from boot to the high-score table with no stop.
 
 ### Anchors
 
