@@ -1,6 +1,6 @@
 # Spec: two-player play
 
-Status: ready-for-agent
+Status: done
 
 Follows [Close the untranslated stops](../untranslated-stops/spec.md), which made a one-player game playable from boot to the ending and left two-player play out of scope ("its own run later"), as [Playable level 1](../playable-level-1/spec.md) and [Widen parity](../widen-parity/spec.md) did. The unit of work is the same port loop: run parity, translate what it names, add a Musashi differential test, then run the tests and parity again.
 

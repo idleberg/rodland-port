@@ -1,0 +1,18 @@
+# Two players (two-player ticket 05): the gamepad on port 1 for player 1,
+# player 2 on the Amiga keys the original reads into JoyPort0 (cursor keys,
+# Shift/Ctrl/Alt/Amiga as fire). One FS-UAE option per line, passed after
+# rodland.fs-uae by `mise run record` and `mise run capture`.
+# The device name is SDL's, as fs-uae.log.txt lists it ("Joystick device #01
+# found"), not the controller config's.
+--joystick_port_1=8BitDo Ultimate 2 Wireless Controller
+--joystick_port_1_mode=joystick
+# Nothing on port 0, held in joystick mode: clicking into the window would
+# otherwise switch it to mouse mode, and JoyDirTable reads some mouse counter
+# values as a held direction, ORed onto player 2's keys.
+--joystick_port_0=none
+--joystick_port_0_mode=joystick
+--joystick_port_0_autoswitch=0
+# The cracktro leaves only on port 0's fire (btst #6 of CIAA_PRA at $6B704),
+# which with no mouse on port 0 nothing presses: F2 presses it. It's player
+# 2's fire in the game too, the same bit; the game doesn't read the Amiga's F2.
+--keyboard_key_f2=action_joy_0_fire_button

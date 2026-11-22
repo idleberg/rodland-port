@@ -247,6 +247,12 @@ set_tests_properties(parity_master15 PROPERTIES SKIP_REGULAR_EXPRESSION "can't o
 add_test(NAME parity_master16 COMMAND parity tests/fixtures/master16.log work/ref/master16
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master16 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# Two players from boot, player 2 on the port-0 keys: kills between players,
+# player 2 out while player 1 plays on, both game overs and name entries
+# (two-player ticket 05), skipped without its data.
+add_test(NAME parity_master17 COMMAND parity tests/fixtures/master17.log work/ref/master17
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(parity_master17 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path, from the bootblock to master1's frame 0 (widen-parity
 # ticket 05), skipped without its data.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
@@ -257,6 +263,10 @@ set_tests_properties(parity_boot PROPERTIES SKIP_REGULAR_EXPRESSION "can't open"
 # the ADF.
 add_test(NAME session1 COMMAND parity --session tests/fixtures/session1.log WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(session1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# A live two-player game from boot to the high-score table, player 2 on the
+# port-0 keys (two-player ticket 05). Replayed twice, skipped without the ADF.
+add_test(NAME session2 COMMAND parity --session tests/fixtures/session2.log WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(session2 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The display model against FS-UAE screenshots (playable-level-1 ticket 02),
 # skipped without the run's screenshots.
 add_test(NAME screenshots_shots1 COMMAND rodland-render --check work/ref/shots1

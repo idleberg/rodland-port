@@ -73,3 +73,13 @@ _Avoid_: disk access, loading screen
 **Settled frame**:
 A frame whose VBL interrupted the original between task steps (in the scheduler, or in `TaskHud`'s loop of yields and draw calls), not in the middle of a computation. Only settled frames are compared for parity.
 _Avoid_: stable frame, clean frame
+
+### Play
+
+**Join**:
+A player entering the game on its own fire, with 3 lives. Open from the menu through the game's first level (while `JoinBlocked` is clear); a player out of lives on the first level can join again, and after it no one can.
+_Avoid_: continue, credit
+
+**Kill between players**:
+One player's death caused by the other: only by an enemy the other player smashed (and that still has hits left) landing on it. Neither a rod tip nor a carried or swung enemy can kill a player.
+_Avoid_: friendly fire, team kill
