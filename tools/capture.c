@@ -4,7 +4,8 @@
    frames in vsyncs from N on are never captured.
 
    Run from the repo root (`mise run capture`). FS-UAE comes from $FSUAE and
-   the ADF from $ADF, else the fixture path; FS-UAE is given the same ADF.
+   the ADF from $ADF, else the fixture path; FS-UAE is given the same ADF
+   and the run's emu/<run>.fs-uae-args, as the recording was.
    The debugger is driven over FS-UAE's stdin and stdout: each command is
    written once the previous prompt has been read.
 
@@ -131,6 +132,29 @@ static void emu_mem(uint32_t addr, uint8_t out[16])
         die("no memory line for $%X in: %s", addr, buf);
 }
 
+/* emu/<run>.fs-uae-args, as `mise run record` passed them: port 0's mode
+   decides whether JOY0DAT reads the replayed stick or a mouse */
+#define MAX_RUN_ARGS 16
+static char *run_args[MAX_RUN_ARGS];
+static int nrun_args;
+
+static void load_run_args(const char *run)
+{
+    static char text[4096];
+    char path[PATH_LEN];
+    snprintf(path, sizeof path, "emu/%s.fs-uae-args", run);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    if (!feof(f))
+        die("%s is over %zu bytes", path, sizeof text - 1);
+    fclose(f);
+    text[n] = '\0';
+    if ((nrun_args = capture_split_args(text, run_args, MAX_RUN_ARGS)) < 0)
+        die("%s has over %d options", path, MAX_RUN_ARGS);
+}
+
 static void emu_start(const char *fsuae, const char *rec, const char *adf)
 {
     int to[2], from[2];
@@ -151,8 +175,11 @@ static void emu_start(const char *fsuae, const char *rec, const char *adf)
         close(from[0]);
         /* interrupts: Paula is emulated as recorded but nothing plays, which
            would only stutter at every breakpoint */
-        execlp(fsuae, fsuae, "emu/rodland.fs-uae", record, floppy, "--initial_input_grab=0",
-               "--automatic_input_grab=0", "--uae_sound_output=interrupts", (char *)NULL);
+        char *args[8 + MAX_RUN_ARGS] = {(char *)fsuae, "emu/rodland.fs-uae", record, floppy,
+                                        "--initial_input_grab=0", "--automatic_input_grab=0",
+                                        "--uae_sound_output=interrupts"};
+        memcpy(args + 7, run_args, nrun_args * sizeof *run_args);
+        execvp(fsuae, args);
         fprintf(stderr, "capture: can't run %s: %s\n", fsuae, strerror(errno));
         _exit(127);
     }
@@ -362,6 +389,7 @@ int main(int argc, char **argv)
     if (!*run || strspn(run, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.") != strlen(run) ||
         run[0] == '.')
         die("run name: letters, digits, '_', '-' and '.' only");
+    load_run_args(run);
 
     p.fsuae = getenv("FSUAE") ? getenv("FSUAE") : "fs-uae";
     fsuae_version(p.fsuae);

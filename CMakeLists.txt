@@ -242,6 +242,11 @@ set_tests_properties(parity_master14 PROPERTIES SKIP_REGULAR_EXPRESSION "can't o
 add_test(NAME parity_master15 COMMAND parity tests/fixtures/master15.log work/ref/master15
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_master15 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
+# Player 2 alone on port 0 from boot: levels 0..4, the EXTRA bonus, game
+# over and the name entry (two-player ticket 04), skipped without its data.
+add_test(NAME parity_master16 COMMAND parity tests/fixtures/master16.log work/ref/master16
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(parity_master16 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The boot path, from the bootblock to master1's frame 0 (widen-parity
 # ticket 05), skipped without its data.
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

@@ -303,7 +303,7 @@ static void sync(uint32_t pc)
         if (pc == colours_waits[i].pc)
             while (trace_colours_late(&RefTrace, Frame, colours_waits[i].colours, colours_waits[i].dark))
                 vbl();
-    if (pc == 0xC61A) /* gfx.c's PrintLateWait, at BigGlyph's entry */
+    if (pc == 0xC61A || pc == 0xC748) /* gfx.c's PrintLateWait, at BigGlyph's entry and PrintString's loop */
         while (trace_print_late(&RefTrace, Frame, (uint16_t)Read(PRINT_COL, 2), (uint16_t)Read(PRINT_COL + 2, 2)))
             vbl();
     if (pc == 0x48E0) /* waited for at the bsr before it, as flow.c does */

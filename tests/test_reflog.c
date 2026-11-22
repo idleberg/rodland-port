@@ -615,6 +615,16 @@ static void test_print_late(void)
     assert(!trace_print_late(&t, 0, 0x13, 0x16));
     for (uint32_t f = 2; f <= 4; f++)
         assert(!trace_print_late(&t, f, 0x12, 0x16));
+
+    /* or PrintString's loop ($C748..$C76B) between characters or at the NUL
+       (master16's $2986, the end of ExtraBonus's "Bonus = 10000 pts");
+       not PrintChar past it, not settled */
+    static uint32_t pcs3[] = {0xC74A, 0xC748, 0xC76C, 0xC747, 0xC74A};
+    t.pc = pcs3;
+    assert(trace_print_late(&t, 0, 0x12, 0x16) && trace_print_late(&t, 1, 0x12, 0x16));
+    assert(!trace_print_late(&t, 0, 0x12, 0xC));
+    for (uint32_t f = 2; f <= 4; f++)
+        assert(!trace_print_late(&t, f, 0x12, 0x16));
     fclose(vars);
 }
 

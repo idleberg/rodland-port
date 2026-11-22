@@ -74,7 +74,7 @@ depends = ["extract"]
 run = "tail -c +257 work/ref_c0.bin | head -c $(wc -c < out/main.bin) | cmp - out/main.bin && echo 'main.bin matches the reference dump'"
 
 [tasks.record]
-description = "Record a master run: record <run> removes FS-UAE's floppy overlay and records to work/rec/<run>.rec; screenshots (Cmd+S) go to work/ref/<run>/shot_<n>.png"
+description = "Record a master run: record <run> removes FS-UAE's floppy overlay and records to work/rec/<run>.rec, with emu/<run>.fs-uae-args if there is one; screenshots (Cmd+S) go to work/ref/<run>/shot_<n>.png"
 usage = 'arg "<run>"'
 run = """
 rec="$PWD/work/rec/${usage_run}.rec"
@@ -84,9 +84,16 @@ adf="${ADF:-rom/Rodland (1991)(Sales Curve)[cr CSL].adf}"
 rm -f "$HOME/Documents/FS-UAE/Save States/rodland/$(basename "$adf" .adf).sdf"
 shots="$PWD/work/ref/${usage_run}"
 mkdir -p work/rec "$shots"
+# the run's own FS-UAE options, one per line (capture passes them too)
+set --
+args="emu/${usage_run}.fs-uae-args"
+[ ! -e "$args" ] || while IFS= read -r a || [ -n "$a" ]; do
+  a="${a%$(printf '\\r')}" # as capture's parser, which splits on CR too
+  case "$a" in ''|'#'*) ;; *) set -- "$@" "$a" ;; esac
+done < "$args"
 status=0
 "${FSUAE:-fs-uae}" emu/rodland.fs-uae --floppy_drive_0="$(realpath "$adf")" --record="$rec" \
-  --screenshots_output_dir="$shots" || status=$? # rename the screenshots however FS-UAE exits
+  --screenshots_output_dir="$shots" "$@" || status=$? # rename the screenshots however FS-UAE exits
 # FS-UAE names them shot-full-<yymmddHHMM>-<nn>.png, in order; the check reads shot_1.png on
 n=$(ls "$shots" | grep -c '^shot_[0-9]*\\.png$')
 for f in "$shots"/shot-full-*.png; do

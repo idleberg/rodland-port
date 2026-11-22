@@ -59,4 +59,9 @@ void capture_tier2(const uint8_t *settled, const InputLog *log, uint8_t *pick);
    Removes it: 0 when it's gone or was never there, else -1 with errno set. */
 int capture_remove_overlay(const char *home, const char *adf);
 
+/* Splits the text of emu/<run>.fs-uae-args, the FS-UAE options a run was
+   recorded with (one per line; blank and '#' lines skipped), in place into
+   argv. Returns the count, or -1 past max. */
+int capture_split_args(char *text, char **argv, int max);
+
 #endif

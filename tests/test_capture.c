@@ -144,9 +144,27 @@ static void test_removes_the_floppy_overlay(const char *home)
     assert(capture_remove_overlay(home, "/r/rom/Rodland (1991)(Sales Curve)[cr CSL].adf") == 0); /* none: fine */
 }
 
+static void test_splits_a_runs_fsuae_args(void)
+{
+    char text[] = "# player 2 alone\n"
+                  "--joystick_port_0=8BitDo Ultimate 2 Wireless\n"
+                  "\n"
+                  "--joystick_port_0_mode=joystick\r\n"
+                  "--joystick_port_1=none";
+    char *argv[4];
+    assert(capture_split_args(text, argv, 4) == 3);
+    assert(strcmp(argv[0], "--joystick_port_0=8BitDo Ultimate 2 Wireless") == 0);
+    assert(strcmp(argv[1], "--joystick_port_0_mode=joystick") == 0);
+    assert(strcmp(argv[2], "--joystick_port_1=none") == 0);
+
+    char more[] = "a\nb\nc\n";
+    assert(capture_split_args(more, argv, 2) == -1); /* past max */
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+    test_splits_a_runs_fsuae_args();
     test_parses_a_breakpoint_stop();
     test_frames_line_up();
     test_picks_tier2_frames();

@@ -468,8 +468,8 @@ int trace_print_late(Trace *t, uint32_t frame, uint16_t col, uint16_t row)
     static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like ref_word_at_most's */
     if (frame >= t->nframes || t->settled[frame])
         return 0;
-    uint32_t pc = t->pc[frame]; /* BigGlyph, or FireEdge */
-    if (!(pc >= 0xC61A && pc < 0xC6BE) && !(pc >= 0x4AE2 && pc < 0x4B06))
+    uint32_t pc = t->pc[frame]; /* BigGlyph, FireEdge, or PrintString's loop */
+    if (!(pc >= 0xC61A && pc < 0xC6BE) && !(pc >= 0x4AE2 && pc < 0x4B06) && !(pc >= 0xC748 && pc < 0xC76C))
         return 0;
     if (trace_tier1(t, frame, slice))
         return 0;

@@ -148,6 +148,19 @@ int capture_remove_overlay(const char *home, const char *adf)
     return remove(path) && errno != ENOENT ? -1 : 0;
 }
 
+int capture_split_args(char *text, char **argv, int max)
+{
+    int n = 0;
+    for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
+        if (line[0] == '#')
+            continue;
+        if (n == max)
+            return -1;
+        argv[n++] = line;
+    }
+    return n;
+}
+
 static void pick_from(const uint8_t *settled, uint32_t n, uint32_t from, uint8_t *pick)
 {
     while (from < n && !settled[from])

@@ -791,8 +791,13 @@ void PrintNumber(uint32_t value, uint16_t digits)
    (or $351C(a6)) cuts it short. */
 void PrintString(uint32_t s)
 {
-    uint8_t c;
-    while ((c = rd8(s++)) != 0) {
+    for (;;) {
+        /* $C748: the VBL can catch the loop between characters or at the
+           NUL (master16's $2986) */
+        PrintLateWait();
+        uint8_t c = rd8(s++);
+        if (!c)
+            break;
         PrintChar(c);
         if (rd8(PrintFireCuts) && (rd8(AttractAbort) || FireEdge()))
             break;
