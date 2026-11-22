@@ -98,7 +98,10 @@ static void test_sync_lines(void)
     assert(input_sync_vbls(&in, 1, 0x4684) == 1);  /* a frame early: runs frame 1's VBL */
     assert(input_sync_vbls(&in, 3, 0xD302) == -1); /* frame 2's sync reached in 3: too late */
     assert(input_sync_vbls(&in, 2, 0xD302) == 0);
-    assert(input_sync_vbls(&in, 2, 0xD302) == -1); /* none left */
+    /* none left: the original got there after the log's last frame (master15's
+       $BC46 after $8EE4's load), so it waits the log out */
+    assert(input_sync_vbls(&in, 2, 0xD302) == 1);
+    assert(input_sync_vbls(&in, 3, 0xD302) == 0);
     inputlog_free(&log);
 
     /* an old log: no syncs, no waits */

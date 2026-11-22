@@ -150,7 +150,7 @@ int parity_run(const InputLog *log, const char *refdir, uint32_t from, const Sym
 
     Parity p;
     memset(&p, 0, sizeof p);
-    p.trace = &trace, p.syms = syms, p.out = out, p.residue = &Res;
+    p.trace = &trace, p.syms = syms, p.out = out, p.residue = &Res, p.log = log;
     memset(&Res, 0, sizeof Res);
     InputSource src = {.log = log};
     input_seek(&src, from);

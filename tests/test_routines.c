@@ -1313,6 +1313,64 @@ static void test_boss18(void)
     assert(states == 31);
 }
 
+/* A boss of kind $19 ($6106, from TaskEnemy) alone on the VBL list in
+   master15's last boss stage at $5D5D (its bank, map and second screen in),
+   player 1 on the floor: the first form blinks in and jumps at the players;
+   beaten, the change's four parts ($6446) and the second form ($6498),
+   which flies at them with a spark at each hit ($675E, at PlaySfx's d0);
+   the third ($67D6) with its halo and hands letting out kind $1B shots
+   ($6B18, $7EBA), off elsewhere now and then; the last ($6C4A), its mouth
+   spitting fireballs ($6FA8) and its eyes letting rain fall with a quake
+   ($6EF6). A rod tip at BossAt two frames in every 32 beats each form;
+   then GameWon, the fall ($634C) and the end. Each seed gives other paths. */
+static void test_boss19(void)
+{
+    int states = 0;
+    if (diff_load("work/ref/master15/chip_5D5D.bin", 0)) {
+        puts("skip: boss19, no work/ref/master15");
+        return;
+    }
+    for (uint32_t seed = 0; seed < 3; seed++) {
+        assert(diff_load("work/ref/master15/chip_5D5D.bin", 0) == 0);
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        uint32_t b = SpawnTaskVbl(0, 0x18C, TaskEnemy);
+        diff_sync();
+        orig_entries();
+        m68k_write_memory_32(b + TASK_SP, b + TASK_PRIO - 8); /* as spawn_obj_both */
+        m68k_write_memory_32(b + TASK_PRIO - 8, 0x82BE);
+        both8(InGame, 0xFF), both8(BossStageOn, 0xFF), both8(DemoMode, 0), both8(FrameSkip, 0), both8(GameWon, 0);
+        both16(EnemiesLeft, 1), both16(Vars + 0x15D8, 0), both8(Vars + 0x188C, 0), both8(LevelOver, 0);
+        both32(RandomSeed, 0x12345678u * (seed + 1));
+        both8(b + OBJ_FRAME, 0x19), both8(b + OBJ_FRAME + 1, 0), both8(b + OBJ_FLAGS, 0);
+        both16(b + OBJ_X, 0xA0), both16(b + OBJ_Y, 0xA0);
+        both32(b + OBJ_ANIM, 0), both32(b + OBJ_ANIM_START, 0), both32(b + OBJ_PARENT, 0), both32(b + OBJ_CHILDREN, 0);
+        for (uint32_t p = Player1; p <= Player2; p += PLAYER_LEN)
+            both8(p, p == Player1 ? 0xFF : 0), both8(p + P_HIT, 0xFF), both8(p + P_DYING, 0), both32(p + P_HOLD, 0),
+                both32(p + P_CARRY, 0), both16(p + P_X, 0x80), both16(p + P_Y, 0xC8);
+        int n = 0, beaten = 0, minions = 0, poses = 0, quakes = 0;
+        uint8_t was = 0;
+        for (; n < 16000 && rd16(EnemiesLeft); n++) {
+            uint16_t pose = rd16(Vars + 0x189C);
+            poses |= pose == 9 ? 1 : pose == 0xA ? 2 : pose == 0xB ? 4 : pose == 0xC ? 8 : 0;
+            minions |= rd16(Vars + 0x15D8) != 0;
+            quakes += rd16(Vars + 0x189A) == 6; /* the eyes' rain */
+            states |= rd8(Vars + 0x188C) ? 1 : 0; /* the third form busy */
+            int hold = n % 32 < 2;
+            both32(Player1 + P_HOLD, hold ? rd32(Vars + 0x1894) : 0);
+            both8(Player1 + P_DYING, 0);
+            frame_both(0);
+            beaten += !was && rd8(Vars + 0x1893);
+            was = rd8(Vars + 0x1893);
+        }
+        assert(n < 16000 && beaten == 4 && rd8(GameWon) && poses == 15 && minions && quakes);
+        for (int i = 0; i < 600; i++) /* the shots, flashes and sounds run out */
+            frame_both(0);
+    }
+    assert(states == 1);
+}
+
 /* LevelCellPairs ($5D6C) in master1's level 0, with the records of
    LevelIndex 17, 19, 22 and 30 (each two pairs: their ends into CellPairs,
    tiles $15..$18 drawn into the screen), and level 0's own (none: cleared). */
@@ -1729,6 +1787,35 @@ static void test_level_pictures(const uint8_t *adf)
     }
 }
 
+/* PlayGameEnd ($4600) from master1's frame $105 at level $27, as the last
+   boss stage leaves it: once won (GameWon), picture 5 ($4626, PictureScreen)
+   every page in full, then GAME OVER and Please Try Again; once not, GAME
+   OVER alone after the fade, with TaskRender and TaskCopperSwap. */
+static void test_play_game_end(const uint8_t *adf)
+{
+    for (int won = 1; won >= 0; won--) {
+        assert(diff_load("work/ref/master1overlay/chip_105.bin", 0) == 0);
+        dirty_free_memory();
+        disk_instant(adf);
+        both8(Player1, 0), both8(Player2, 0), both8(DemoMode, 0), both8(AbortOnFire, 0xFF);
+        both8(GameWon, won ? 0xFF : 0), both16(LevelIndex, 0x27), both16(SongRequest, 7), both16(JoyPort1, 0);
+        TaskListsInit();
+        spawn_both(TaskRender, 0x4A74, 1, (int16_t)0x8001, 0);
+        spawn_both(TaskCopperSwap, 0x4AA8, 1, 0x7FFF, 0);
+        spawn_both(TaskBody, 0x4600, 0, 0, 0);
+        Body = PlayGameEnd, Done = 0;
+        diff_sync();
+        orig_entries();
+        int n = 0, printing = 0;
+        for (; n < 4000 && !Done; n++) {
+            printing += rd8(Vars + 0x3523) != 0; /* a page's text is printing */
+            frame_both(3);
+        }
+        assert(Done && !printing == !won && !rd8(AbortOnFire) && !rd16(SongRequest));
+        disk_off();
+    }
+}
+
 /* ExtraCheck ($49BC) from master1's frame $105 with player 1 in and all of
    EXTRA: song 9 and the bonus ($CF34): the letters spiralling in and out,
    the flash, picture 44, the texts, 10000 points and a life, with
@@ -2060,6 +2147,7 @@ int main(void)
     test_boss16();
     test_boss17();
     test_boss18();
+    test_boss19();
     test_enemy_boomerang();
     test_level_cell_pairs();
     test_player_terrain();
@@ -2094,6 +2182,7 @@ int main(void)
     test_hiscore_init(adf);
     test_attract(adf);
     test_level_pictures(adf);
+    test_play_game_end(adf);
     test_extra_bonus(adf);
     test_boss_stage(adf);
     test_game_flow(adf);

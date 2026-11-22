@@ -1123,7 +1123,7 @@ static void PlayGame(void)
     if (rd8(DemoMode)) /* DemoLevels, $459A */
         wr16(LevelIndex, rd16(0x459A + rd16(DemoIndex) * 2u));
     wr16(Vars + 0x352E, 0); /* both: meaning unknown */
-    wr8(Vars + 0x3520, 0);
+    wr8(GameWon, 0);
     wr8(AbortOnFire, 0xFF);
     while (FireEdge()) /* $4AD6 */
         WaitFrame();
@@ -1145,7 +1145,13 @@ static void PlayGame(void)
         if (rd16(LevelIndex) >= 0x28)
             break;
     }
-    /* $4600 */
+    PlayGameEnd();
+}
+
+/* $4600: the game's end: faded out and cleared, picture 5 if it was won
+   ($4626), then GameOverScreen. */
+void PlayGameEnd(void)
+{
     wr8(AbortOnFire, 0);
     wr16(SongRequest, 0);
     BankFreeUnused();
@@ -1154,8 +1160,8 @@ static void PlayGame(void)
     ScreenClear();
     wr16(FadeDark, 0);
     PaletteRefresh();
-    if (rd8(Vars + 0x3520))
-        Untranslated("PlayGame picture 5", 0x4626);
+    if (rd8(GameWon))
+        PictureScreen(5); /* $4626 */
     GameOverScreen();
 }
 
@@ -1412,7 +1418,7 @@ static void PlayerGame(void)
         wr8(p + P_OUT, 0);
         PlayerLife();
         p = rd32(CurrentTask + 0x116);
-        if (rd8(AttractAbort) || rd8(Vars + 0x3520))
+        if (rd8(AttractAbort) || rd8(GameWon))
             return;
     } while (rd8(Vars + 0x1888) || rd16(p + P_LIVES));
 }

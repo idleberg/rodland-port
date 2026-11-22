@@ -63,6 +63,7 @@ static inline uint32_t sext16(uint16_t w) { return (uint32_t)(int32_t)(int16_t)w
 #define AttractAbort 0x229A4u
 #define AbortOnFire 0x229A5u /* $351D(a6): set for a whole game, from PlayGame on */
 #define InGame 0x229A6u
+#define GameWon 0x229A8u /* $3520(a6): the last boss is beaten ($633C); players stop respawning */
 #define RandomSeed 0x229B0u
 #define MusicOff 0x22E0Au
 

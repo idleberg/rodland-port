@@ -93,6 +93,7 @@ void ScreenFill(void);                         /* $BBCA */
 void BossScreenAlloc(void);                    /* $BBA0 */
 void BossScreenFree(void);                     /* $BBB0 */
 void GameOverScreen(void);                     /* $4D00 */
+void PlayGameEnd(void);                        /* $4600: picture 5 if GameWon, then GameOverScreen */
 void BossStage(void);                          /* $46D2 */
 void BossClear(void);                          /* $4B3E */
 void TaskFireworks(void);                      /* $9838 */
@@ -144,7 +145,7 @@ void TaskHudResume(uint32_t sp);
 /* music.c */
 void TaskMusic(void);
 void AudioInit(void); /* $E80C */
-void PlaySfx(uint16_t n); /* $DC38: n at the running object's x */
+uint16_t PlaySfx(uint16_t n); /* $DC38: n at the running object's x; the d0 it leaves */
 void TaskMusicResume(uint32_t sp);
 
 /* bank.c: loader and sprite banks */

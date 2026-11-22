@@ -190,6 +190,12 @@ uint32_t diff_compare(FILE *out)
     parity_mask(ram, 0, 0, mask);
     residue_mask(&Res, ram, mask);
     uint32_t n = parity_diff(out, &syms, ram, orig_ram, 0, RAM_SIZE, mask);
+    /* the original's residue, which its logic may read or copy on (TaskBoss19's
+       mouth's OBJ_DY into each fireball), taken as parity takes it (ADR 0015) */
+    if (!n)
+        for (uint32_t a = 0; a < CHIP_LEN; a++)
+            if (mask[a] == 2)
+                ram[a] = orig_ram[a], Res.held[a] = 0;
 
     size_t len = paula.log_len > orig_paula.log_len ? paula.log_len : orig_paula.log_len;
     for (size_t i = 0; i < len; i++) {

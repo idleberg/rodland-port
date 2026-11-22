@@ -108,6 +108,36 @@ static void test_text_scratch_is_masked(void)
     assert(!mask[0x22995] && mask[0x22996] && mask[0x229A1] && !mask[0x229A2]); /* DemoMode */
 }
 
+/* ADR 0016: ScreenBlit's clear logged in the frame before (master15's
+   $BBE4 at $8EAB, dump $8EAC): the real blitter's unreached tail of the
+   rectangle is masked, the part it reached still compared; in any other
+   frame, nothing. */
+static void test_screen_blit_tail_is_masked(void)
+{
+    static uint8_t ref[CHIP_LEN];
+    const uint32_t screen = 0x3417A, end = screen + SCREEN_BLIT_LEN;
+    InputSync syncs[] = {{0x8EAB, 0x44EA}, {0x8EAB, SYNC_SCREEN_BLIT}};
+    InputLog log = {0};
+    log.syncs = syncs, log.nsyncs = 2;
+    memset(port, 0, sizeof port);
+    wr32(port, 0x1FD24, screen); /* Screen */
+    memset(ref, 0, sizeof ref);
+    memset(ref + end - 0x1C60, 0xFF, 0x1C60); /* not cleared yet */
+    ref[screen - 1] = 0xFF;                    /* outside the rectangle */
+
+    memset(mask, 0, sizeof mask);
+    blit_tail_mask(&log, 0x8EAC, port, ref, mask);
+    assert(!mask[screen - 1] && !mask[screen] && !mask[end - 0x1C61]);
+    assert(mask[end - 0x1C60] && mask[end - 1] && !mask[end]);
+
+    memset(mask, 0, sizeof mask);
+    blit_tail_mask(&log, 0x8EAD, port, ref, mask); /* a frame later: the blit's done */
+    blit_tail_mask(&log, 0x8EAB, port, ref, mask);
+    blit_tail_mask(NULL, 0x8EAC, port, ref, mask);
+    for (uint32_t a = screen; a < end; a++)
+        assert(!mask[a]);
+}
+
 static FILE *text(const char *s)
 {
     FILE *f = tmpfile();
@@ -327,6 +357,7 @@ int main(int argc, char **argv)
     test_copied_residue_is_masked();
     test_vbl_register_save_is_masked();
     test_text_scratch_is_masked();
+    test_screen_blit_tail_is_masked();
     test_adjacent_differences_merge_into_named_run();
     test_unsettled_frames_are_counted_not_compared(argv[1]);
     test_difference_stops_with_report(argv[1]);

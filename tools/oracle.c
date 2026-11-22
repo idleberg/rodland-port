@@ -170,6 +170,7 @@ static uint32_t compare(const char *refdir, const Symbols *syms)
         Track = Read(0x209EA, 4);
     parity_mask(Mem, Track, Track ? TRACK_LEN : 0, Mask);
     residue_mask(&Res, Mem, Mask);
+    blit_tail_mask(Src.log, Frame, Mem, Ref, Mask);
     printf("frame %X: compare with chip_%X.bin\n", (unsigned)Frame, (unsigned)Frame);
     uint32_t n = parity_diff(stdout, syms, Mem, Ref, 0, MEM, Mask);
     printf("frame %X: %u bytes differ\n", (unsigned)Frame, (unsigned)n);

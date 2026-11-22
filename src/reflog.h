@@ -112,8 +112,9 @@ const InputFrame *input_frame(InputSource *src, uint32_t frame);
 long input_load_vbls(InputSource *src, uint32_t frame, uint32_t sector, uint32_t count);
 /* The VBLs the main list, reaching sync point addr in frame, runs before
    going on: up to the logged frame. 0 if the log has no syncs at all; -1 if
-   the next logged sync is another point's, an earlier frame's, or there's
-   none left (out of step). */
+   the next logged sync is another point's or an earlier frame's (out of
+   step). With none left, the original got there after the log's last frame:
+   the VBLs to the log's end. */
 long input_sync_vbls(InputSource *src, uint32_t frame, uint32_t addr);
 /* A sync point the main list doesn't wait at: TaskImageSum's end, CPU time
    spread over thousands of frames. input_sync_vbls skips its lines. */

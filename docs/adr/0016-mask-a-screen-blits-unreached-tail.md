@@ -1,0 +1,9 @@
+# Mask a screen blit's unreached tail at the next dump
+
+`ScreenBlit` (`ScreenClear`, `ScreenFill`) clears or fills `$7700` bytes from `Screen` in one blit. The port's blitter and the oracle's are instant, but the real one takes a good part of a frame, and the CPU goes on meanwhile. In master15, `AttractTitle`'s `ScreenClear` after the high-score table reached its sync point (`$BBE4`) in `$8EAB`. The VBL at `$8EAC` found the main list settled, with the blitter still `$1C60` bytes short of the rectangle's end. Those bytes still held the high-score screen's `$FF` in the dump, and both the port and the oracle had cleared them. No sync point or trace rule (ADR 0009) can place this, because the wait is the blitter's time, not the CPU's. The trace says where the CPU was, not how far the blitter had got.
+
+So at a tier 2 compare in the frame after a logged `$BBE4`, parity masks `ScreenBlit`'s rectangle from the first byte where the reference differs from the port to the rectangle's end (`blit_tail_mask`, `parity.c`). The real blitter writes the rectangle in ascending order, so the part it had reached is still compared. The oracle applies the same rule. The ceiling is a wrong byte in the port that lands in the masked tail of that one dump. At boot (`$1CF`), the rectangle is still all 0 in both, so nothing is masked.
+
+We rejected a blitter timing model (exact only with a cycle model of DMA contention), and ending master15's run before the attract title, which would drop checked frames for no gain.
+
+The same run left a sync point after the log's last frame. The original reached `AttractTitle`'s `$BC46` after `$8F0B`, so the log has no line for it. The port, with no CPU time, got there at `$8EF5`, where "none left" used to stop the run as out of step. Now a sync point with no line left waits out the rest of the log (`input_sync_vbls`), and parity goes on comparing the frames it runs.

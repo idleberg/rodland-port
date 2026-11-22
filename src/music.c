@@ -663,15 +663,16 @@ static void TaskSfxBlast(void)
 }
 
 /* $DC38: effect n on the side of the screen the object is on, unless in a
-   demo. $DC00 holds the entries. */
-void PlaySfx(uint16_t n)
+   demo. $DC00 holds the entries. Returns the d0 it leaves ($6748 spawns at
+   that priority). */
+uint16_t PlaySfx(uint16_t n)
 {
     if (rd8(DemoMode))
-        return;
+        return 0; /* d0 as the caller left it; no caller reads it in a demo */
     LeftD2Hi = 0; /* $DC42: moveq #2,d2, the side */
     uint16_t side = rd16(CurrentTask + OBJ_X) < 0x7F ? 2 : 3;
     if (n >= 0xE)
-        return;
+        return 0x64;
     static const TaskFn fx[0xE] = {[0] = TaskSfxRod, [1] = TaskSfxSmash, [2] = TaskSfxFlower, [3] = TaskSfxFall,
                                    [4] = TaskSfxLadder, [5] = TaskSfxLastSmash, [6] = TaskSfxBonusOut, [7] = TaskSfxBounce, [8] = TaskSfxBlast,
                                    [0xA] = TaskSfxBonusTaken, [0xB] = TaskSfxRebound, [0xC] = TaskSfxBossHit, [0xD] = TaskSfxLiftShot};
@@ -688,4 +689,5 @@ void PlaySfx(uint16_t n)
         wr16(t + OBJ_WATCHED, rd16(ch));
     }
     IntsOn();
+    return ch ? 0x7F : 0x64; /* d0: SpawnTask keeps $7F; ChannelAlloc's failure keeps $64 */
 }

@@ -51,6 +51,17 @@ void residue_copy(Residue *r, const uint8_t *port, uint32_t dst, uint32_t src, u
 /* Sets bit 1 of mask[a] for each recorded byte port still holds. */
 void residue_mask(const Residue *r, const uint8_t *port, uint8_t mask[CHIP_LEN]);
 
+/* ScreenBlit's blit ($7700 bytes from Screen, ascending) when log has its
+   sync point ($BBE4) in the frame before: the real blitter can still be at
+   it at frame's VBL, the port's and the oracle's blits being instant (ADR
+   0016). Sets bit 2 of mask[a] from the first byte of the rectangle where
+   expected (a CHIP_LEN dump) differs from port to the rectangle's end; the
+   part the blitter had reached is still compared. */
+#define SYNC_SCREEN_BLIT 0xBBE4u
+#define SCREEN_BLIT_LEN 0x7700u /* $E011: $380 rows of $22 bytes */
+void blit_tail_mask(const InputLog *log, uint32_t frame, const uint8_t *port, const uint8_t *expected,
+                    uint8_t mask[CHIP_LEN]);
+
 /* Prints each run of unmasked differences in [start, start + len) as
    "Symbol+off: expected .. actual ..". port and expected hold that range.
    Returns the number of differing bytes; with out NULL, only counts. */
@@ -65,6 +76,7 @@ typedef struct {
     FILE *out;
     uint32_t track, track_len; /* 0 length: no track buffer to mask */
     Residue *residue;          /* NULL: none */
+    const InputLog *log;       /* NULL: no blit_tail_mask */
     /* ---- */
     uint32_t compared, gap, longest_gap;
     int has_good_chip;

@@ -276,7 +276,7 @@ long input_sync_vbls(InputSource *src, uint32_t frame, uint32_t addr)
     while (src->next_sync < src->log->nsyncs && src->log->syncs[src->next_sync].addr == SYNC_BACKGROUND)
         src->next_sync++;
     if (src->next_sync >= src->log->nsyncs)
-        return -1;
+        return frame < src->log->nframes ? (long)(src->log->nframes - frame) : 0;
     const InputSync *s = &src->log->syncs[src->next_sync];
     if (s->addr != addr || s->frame < frame)
         return -1;

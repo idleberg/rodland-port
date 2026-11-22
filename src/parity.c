@@ -72,6 +72,24 @@ void parity_mask(const uint8_t *port, uint32_t track, uint32_t track_len, uint8_
     mask_range(mask, track, track_len);
 }
 
+/* Screen, $89C(a6): the screen's bitplanes. */
+#define SCREEN_PTR 0x1FD24u
+
+void blit_tail_mask(const InputLog *log, uint32_t frame, const uint8_t *port, const uint8_t *expected,
+                    uint8_t mask[CHIP_LEN])
+{
+    int started = 0;
+    for (uint32_t i = 0; log && i < log->nsyncs && !started; i++)
+        started = log->syncs[i].addr == SYNC_SCREEN_BLIT && log->syncs[i].frame + 1 == frame;
+    if (!started)
+        return;
+    uint32_t a = be32(port, SCREEN_PTR) & (CHIP_LEN - 1), end = a + SCREEN_BLIT_LEN;
+    while (a < end && port[a & (CHIP_LEN - 1)] == expected[a & (CHIP_LEN - 1)])
+        a++;
+    for (; a < end; a++)
+        mask[a & (CHIP_LEN - 1)] |= 4;
+}
+
 void residue_take(Residue *r, const uint8_t *port, uint32_t addr, uint32_t len)
 {
     for (uint32_t i = 0; i < len; i++) {
@@ -230,6 +248,8 @@ int parity_frame(Parity *p, uint8_t *port, uint32_t frame)
     parity_mask(port, p->track, p->track_len, mask);
     if (p->residue)
         residue_mask(p->residue, port, mask);
+    if (tier == 2)
+        blit_tail_mask(p->log, frame, port, chip, mask);
     if (parity_diff(NULL, p->syms, port + start, chip, start, len, mask)) {
         fprintf(p->out, "frame %X, tier %d, last good tier 2 frame ", frame, tier);
         if (p->has_good_chip)
