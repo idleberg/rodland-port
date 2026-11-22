@@ -16,10 +16,13 @@
    when the core or the display stops. A stop freezes the last whole frame
    with its reason over it. --log replays any of them.
 
-   Player 1 (JoyPort1: up $01, left $02, down $04, right $08, fire $80):
-   the arrow keys, Right Ctrl or Left Alt for fire, or any gamepad's D-pad,
-   left stick and south button. The keys the game reads go in as raw Amiga
-   codes, press and release, through KeyboardInt: see Keys. */
+   Each player's stick byte: up $01, left $02, down $04, right $08, fire $80.
+   Player 1 (JoyPort1) has no keys, as on the Amiga: the first gamepad's
+   D-pad, left stick and south button. Player 2 (JoyPort0) has the
+   original's port-0 keys, the arrow keys with Shift, Alt or Ctrl for fire
+   (not Ctrl on macOS, where Ctrl+arrows switch Spaces; not Cmd or Caps Lock),
+   and the second gamepad. The keys the game reads go in as raw Amiga codes,
+   press and release, through KeyboardInt: see Keys. */
 #include "core.h"
 #include "display.h"
 #include "sha256.h"
@@ -149,18 +152,26 @@ static const struct {
 
 #define DEAD_ZONE 8000 /* of the stick's 32767 */
 
-/* The JoyPort1 byte from the keyboard and every open gamepad. */
-static uint8_t read_joy(void)
+/* Player 1's port byte (p2 0: JoyPort1, the first gamepad) or player 2's
+   (p2 1: JoyPort0, the keyboard and the second gamepad). Gamepads count in
+   the order SDL lists them, oldest first. */
+static uint8_t read_joy(int p2)
 {
     const bool *k = SDL_GetKeyboardState(NULL);
-    int up = k[SDL_SCANCODE_UP], down = k[SDL_SCANCODE_DOWN], left = k[SDL_SCANCODE_LEFT],
-        right = k[SDL_SCANCODE_RIGHT], fire = k[SDL_SCANCODE_RCTRL] || k[SDL_SCANCODE_LALT];
+    int up = 0, down = 0, left = 0, right = 0, fire = 0;
+    if (p2) { /* the Amiga's cursor keys and qualifiers ORed onto the stick (ReadJoysticks) */
+        up = k[SDL_SCANCODE_UP], down = k[SDL_SCANCODE_DOWN], left = k[SDL_SCANCODE_LEFT],
+        right = k[SDL_SCANCODE_RIGHT];
+        fire = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT] || k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT];
+#ifndef __APPLE__
+        fire |= k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL];
+#endif
+    }
     int n;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
-    for (int i = 0; ids && i < n; i++) {
-        SDL_Gamepad *g = SDL_GetGamepadFromID(ids[i]);
-        if (!g)
-            continue;
+    SDL_Gamepad *g = ids && p2 < n ? SDL_GetGamepadFromID(ids[p2]) : NULL;
+    SDL_free(ids);
+    if (g) {
         int x = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
         up |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -DEAD_ZONE;
         down |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > DEAD_ZONE;
@@ -168,7 +179,6 @@ static uint8_t read_joy(void)
         right |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > DEAD_ZONE;
         fire |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_SOUTH);
     }
-    SDL_free(ids);
     if (up && down) /* a joystick can't: neither */
         up = down = 0;
     if (left && right)
@@ -422,7 +432,7 @@ int main(int argc, char **argv)
         while (!stop && acc >= period) {
             if (src.log && Frame >= log.nframes) /* the log ran out: live from here */
                 src.log = NULL;
-            src.live.joy1 = read_joy();
+            src.live.joy1 = read_joy(0), src.live.joy0 = read_joy(1);
             src.live_frame = Frame; /* the frame whose VblHandler comes next */
             uint32_t at = Frame;
             NWaited = 0;

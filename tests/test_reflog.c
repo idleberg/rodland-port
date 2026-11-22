@@ -815,7 +815,7 @@ static void test_live_session(void)
     InputSource in = {.session = &s, .live = {.joy1 = 0x01, .nkeys = 1, .keys = {0x19}}, .live_frame = 0};
     input_frame(&in, 0);
     input_frame(&in, 1); /* the step's KeysIn for frame 1, before the frontend's input */
-    in.live.joy1 = 0x80, in.live.nkeys = 0, in.live_frame = 1;
+    in.live.joy1 = 0x80, in.live.joy0 = 0x84, in.live.nkeys = 0, in.live_frame = 1; /* player 2: fire, down */
     input_frame(&in, 1);
     input_session_load(&in, 1, 0x2C, 0x16, 0x23);
     assert(s.nframes == 2 && s.frames[0].joy1 == 0x01 && s.frames[0].nkeys == 1 && s.frames[1].joy1 == 0x80);
@@ -832,6 +832,7 @@ static void test_live_session(void)
     assert(inputlog_read(f, &back, err) == 0);
     fclose(f);
     assert(back.nframes == 2 && back.nloads == 1 && back.loads[0].sector == 0x2C);
+    assert(back.frames[0].joy0 == 0 && back.frames[1].joy0 == 0x84); /* parity --session replays player 2 */
     assert(strcmp(back.fsuae, INPUTLOG_PORT_SESSION) == 0);
     InputSource replay = {.log = &back};
     assert(input_load_vbls(&replay, 1, 0x2C, 0x16) == 0x23);
