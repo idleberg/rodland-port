@@ -31,7 +31,7 @@ void LoadingScreen(void)
     TextToLists();
     PaletteSet(0x4E22);
     ScreenClear();
-    LoadingWait(); /* its blits drained */
+    ColoursWait(0xCEC2, 0); /* its blits drained */
     wr16(FadeDark, 0);
     PaletteRefresh();
     wr16(PrintDelay, 0);

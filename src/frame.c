@@ -223,7 +223,7 @@ int (*EnemySpawnLateHook)(uint32_t frame, uint16_t spawned);
 int (*SetupSpawnLateHook)(uint32_t frame, uint16_t tasks);
 int (*BossSetupLateHook)(uint32_t frame, int palette);
 int (*PrintLateHook)(uint32_t frame, uint16_t col, uint16_t row);
-int (*LoadingLateHook)(uint32_t frame);
+int (*ColoursLateHook)(uint32_t frame, uint32_t colours, uint16_t dark);
 int (*UnpackLateHook)(uint32_t frame);
 int StepSettled;
 static int LastKnown; /* a step has run since the seed */
@@ -344,8 +344,10 @@ static int MainLoop(void)
             }
             if (!(lap && (need || stay) && HudLapHook(Frame)))
                 break;
-            if (stay)
-                HudHold = 0, stay = 0;
+            /* any hold, a split's too: reached on the short way, TaskHud
+               held there would never lap (master14's $5687, a score drawn
+               on the round between two splits) */
+            HudHold = 0, stay = 0;
             lap = 0, need = moved + HUD_YIELDS;
         }
     }
@@ -472,9 +474,9 @@ void BossSetupWait(int palette)
         WaitedFrame();
 }
 
-void LoadingWait(void)
+void ColoursWait(uint32_t colours, uint16_t dark)
 {
-    while (LoadingLateHook && LoadingLateHook(Frame))
+    while (ColoursLateHook && ColoursLateHook(Frame, colours, dark))
         WaitedFrame();
 }
 

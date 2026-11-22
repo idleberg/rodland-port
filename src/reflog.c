@@ -454,8 +454,9 @@ int trace_boss_setup_late(Trace *t, uint32_t frame, int palette)
     uint32_t pc = t->pc[frame];
     if (!palette)
         return pc >= 0xBE8E && pc < 0xBF24;
-    /* PaletteSet, PaletteWriteList; ColorTint, ColorScale, ColorScaleNibble */
-    if (!(pc >= 0xBA94 && pc < 0xBACC) && !(pc >= 0xBC7A && pc < 0xBCAE))
+    /* PaletteSet, PaletteWriteList; ColorTint, ColorScale, ColorScaleNibble;
+       the bsr QueueClearBoth after it (master14's $30D0) */
+    if (!(pc >= 0xBA94 && pc < 0xBACC) && !(pc >= 0xBC7A && pc < 0xBCAE) && pc != 0x4770)
         return 0;
     /* FadeIn's steps call ColorScale too: past QueueClearBoth, CopperListA's queue holds its clear */
     return trace_tier1(t, frame, slice) ||
@@ -476,15 +477,14 @@ int trace_print_late(Trace *t, uint32_t frame, uint16_t col, uint16_t row)
     return (uint16_t)(slice[at] << 8 | slice[at + 1]) == col && (uint16_t)(slice[at + 2] << 8 | slice[at + 3]) == row;
 }
 
-int trace_loading_late(Trace *t, uint32_t frame)
+int trace_colours_late(Trace *t, uint32_t frame, uint32_t colours, uint16_t dark)
 {
     static uint8_t slice[TIER1_LEN]; /* ponytail: not reentrant, like trace_print_late's */
-    uint32_t at = PRINT_COLOURS - TIER1_START;
+    uint32_t at = PRINT_COLOURS - TIER1_START, fd = FADE_DARK - TIER1_START;
     for (uint32_t f = frame; f < frame + 0x40; f++) {
         if (trace_tier1(t, f, slice))
             return 0;
-        if (be32_at(slice, TIER1_LEN, at) == 0xCEC2 && !slice[FADE_DARK - TIER1_START] &&
-            !slice[FADE_DARK + 1 - TIER1_START])
+        if (be32_at(slice, TIER1_LEN, at) == colours && (uint16_t)(slice[fd] << 8 | slice[fd + 1]) == dark)
             return f > frame;
     }
     return 0;
@@ -560,6 +560,12 @@ static int cycling(const Trace *t, uint32_t f)
 
 int trace_cycling(Trace *t, uint32_t frame) { return frame < t->nframes && cycling(t, frame); }
 
+/* The yield before site in TaskHud's round, wrapping past $AED0. */
+static uint32_t yield_before(uint32_t site) { return site == 0xAED0 ? 0xAEFE : site == 0xAED6 ? 0xAED0 : site - 8; }
+
+/* The VBL at f found the main list busy, TaskHud nowhere (a load, Unpack). */
+static int busy(const Trace *t, uint32_t f) { return !t->settled[f] && !draw_yield(t->pc[f]) && !cycling(t, f); }
+
 /* The next frame's site, or the yield before its draw when it's mid-draw. */
 static uint32_t next_site(const Trace *t, uint32_t f)
 {
@@ -590,13 +596,18 @@ uint32_t trace_hud_site(const Trace *t, uint32_t frame)
            Yield, and $2205, in TaskImageSum's loop: the round past the level
            number went before the next level's, drawn after the load) */
         if (!hud_site(pc)) {
-            uint32_t g = f + 1, busy;
+            uint32_t g = f + 1, start;
             while (g < t->nframes && cycling(t, g) && !hud_site(t->pc[g]))
                 g++;
-            for (busy = g; g < t->nframes && !t->settled[g] && !draw_yield(t->pc[g]) && !cycling(t, g);)
+            for (start = g; g < t->nframes && busy(t, g);)
                 g++;
-            if (g > busy && g < t->nframes && t->settled[g] && (n = hud_site(t->pc[g])) != 0)
-                return n == 0xAED0 ? 0xAEFE : n == 0xAED6 ? 0xAED0 : n - 8;
+            if (g > start && g < t->nframes && t->settled[g] && (n = hud_site(t->pc[g])) != 0)
+                return yield_before(n);
+            /* settled right after such a stretch, the next frame settled at a
+               site: the main list just got idle, TaskHud a yield short of it
+               (master14's $241, after picture 1's Unpack: lives drawn in $242) */
+            if (f && busy(t, f - 1) && f + 1 < t->nframes && t->settled[f + 1] && (n = hud_site(t->pc[f + 1])) != 0)
+                return yield_before(n);
         }
         while (!hud_site(t->pc[f]) && f && cycling(t, f - 1) && !trace_hud_past(t, f)) {
             if ((n = next_site(t, f)) != 0)

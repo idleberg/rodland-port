@@ -293,8 +293,8 @@ static void sync(uint32_t pc)
     if (pc == 0x4732 || pc == 0x4770) /* flow.c's BossSetupWait, after the boss stage's MapDraw and PaletteSet */
         while (trace_boss_setup_late(&RefTrace, Frame, pc == 0x4770))
             vbl();
-    if (pc == 0x4DFC) /* level.c's LoadingWait, after ScreenClear */
-        while (trace_loading_late(&RefTrace, Frame))
+    if (pc == 0x4DFC || pc == 0x4B52) /* level.c's and flow.c's ColoursWait, after ScreenClear */
+        while (trace_colours_late(&RefTrace, Frame, pc == 0x4DFC ? 0xCEC2 : 0x4BDA, pc == 0x4DFC ? 0 : 0x100))
             vbl();
     if (pc == 0xC61A) /* gfx.c's PrintLateWait, at BigGlyph's entry */
         while (trace_print_late(&RefTrace, Frame, (uint16_t)Read(PRINT_COL, 2), (uint16_t)Read(PRINT_COL + 2, 2)))
@@ -520,8 +520,7 @@ int main(int argc, char **argv)
                 }
                 if (!(lap && (need || stay) && trace_hud_differs(&RefTrace, Frame, Mem)))
                     break;
-                if (stay)
-                    Hold = 0, stay = 0;
+                Hold = 0, stay = 0; /* frame.c's: any hold, a split's too */
                 lap = 0, need = moved + 7;
             }
         }

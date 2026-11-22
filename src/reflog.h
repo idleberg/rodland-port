@@ -230,14 +230,16 @@ int trace_print_late(Trace *t, uint32_t frame, uint16_t col, uint16_t row);
 /* PrintColours ($18B8(a6)) and FadeDark ($3508(a6)). Inside tier 1. */
 #define PRINT_COLOURS 0x20D40u
 #define FADE_DARK 0x22990u
-/* LoadingScreen, after its ScreenClear: nonzero when the reference at frame
-   doesn't hold FadeDark 0 and PrintColours $CEC2, which it sets next, yet
-   but does within $40 frames. ScreenClear's blits drained late on the real
-   blitter, the port's being instant (master9's $72FB, settled before the
-   print; no breakpoint slot left for a sync point). FadeDark, $100 after
-   the FadeOut before it, tells when PrintColours is still $CEC2 from the
-   last loading screen (master12's $C5E, levels skipped). */
-int trace_loading_late(Trace *t, uint32_t frame);
+/* A print after a ScreenClear: nonzero when the reference at frame doesn't
+   hold FadeDark dark and PrintColours colours, which it sets next, yet but
+   does within $40 frames. ScreenClear's blits drained late on the real
+   blitter, the port's being instant (no breakpoint slot left for a sync
+   point). LoadingScreen's $CEC2 with FadeDark 0 (master9's $72FB, settled
+   before the print): FadeDark, $100 after the FadeOut before it, tells when
+   PrintColours is still $CEC2 from the last loading screen (master12's
+   $C5E, levels skipped). BossClear's $4BDA with FadeDark $100 (master14's
+   $2197, in Yield before the print). */
+int trace_colours_late(Trace *t, uint32_t frame, uint32_t colours, uint16_t dark);
 /* Nonzero when the VBL at frame caught the main list in Unpack
    ($F170..$F2D9): a big pack takes the original frames to unpack, the port
    none, so what comes after waits (master13's $1D0: PictureLoad's FireEdge

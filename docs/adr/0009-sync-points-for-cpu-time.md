@@ -15,3 +15,9 @@ More gaps close from the trace and tier 1 the same way (untranslated-stops ticke
 The oracle doesn't apply these four rules.
 
 The same keyboard timing leaves a byte race that no rule can place, so parity masks it. `KeyboardInt` points `VEC_L2_PORTS_CIAA` (`$68`) at `$B95A` until a CIA timer interrupt about 125µs later ends the key's handshake. A key that came in just before a VBL leaves `$B95A` in that frame's dump (master13's `$1966`). Only the CPU reads the vector, and the port's keyboard isn't an interrupt, so parity masks `$68..$6B` at every compare.
+
+Two more close the same way (untranslated-stops ticket 11, master14):
+- **`BossClear`'s print.** Like `LoadingScreen`'s, it waits after its `ScreenClear` until the reference holds the colours and `FadeDark` it sets next (`$4BDA`, `$100`), for up to `$40` frames (`trace_colours_late`, which `LoadingScreen` now shares with `$CEC2`, 0). At master14's `$2197` the VBL found the original in `Yield`, short of the print, with the blits still draining.
+- **The boss stage's `QueueClearBoth`.** `BossSetupWait(1)` also waits when the VBL caught the original at the `bsr QueueClearBoth` after `PaletteSet` (`$4770`) with the queue still empty. At master14's `$30D0`, the port queued the clear and the first fade step a frame early.
+
+Unlike the four rules above, the oracle applies both.

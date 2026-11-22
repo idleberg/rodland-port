@@ -486,6 +486,13 @@ static void test_hud_site(void)
     static uint32_t pcs5b[] = {0xBC92, 0xBC92};
     Trace t5b = {.pc = pcs5b, .settled = settled5, .nframes = 2, .vars = vars5};
     assert(trace_boss_setup_late(&t5b, 0, 1) && !trace_boss_setup_late(&t5b, 1, 1));
+    /* at the bsr QueueClearBoth after it, the queue still empty (master14's
+       $30D0); not past it */
+    static uint32_t pcs5c[] = {0x4770, 0x4770};
+    t5b.pc = pcs5c;
+    assert(trace_boss_setup_late(&t5b, 0, 1) && !trace_boss_setup_late(&t5b, 1, 1) && !trace_boss_setup_late(&t5b, 0, 0));
+    pcs5c[0] = 0x4774;
+    assert(!trace_boss_setup_late(&t5b, 0, 1));
     fclose(vars5);
 
     /* a main list head at $100 -> $200 -> $300 -> back to the head; the
@@ -608,10 +615,10 @@ static void test_print_late(void)
     fclose(vars);
 }
 
-/* LoadingScreen after its ScreenClear: waits while the reference doesn't
-   hold PrintColours $CEC2 yet but does within $40 frames (master9's $72FB);
-   not once it does, nor when it never does in reach. */
-static void test_loading_late(void)
+/* A print after a ScreenClear: waits while the reference doesn't hold its
+   PrintColours and FadeDark yet but does within $40 frames (LoadingScreen's
+   $CEC2, master9's $72FB); not once it does, nor when it never does in reach. */
+static void test_colours_late(void)
 {
     static uint8_t slice[TIER1_LEN];
     FILE *vars = tmpfile();
@@ -625,10 +632,10 @@ static void test_loading_late(void)
     static uint32_t pcs[0x50];
     static uint8_t settled[0x50];
     Trace t = {.pc = pcs, .settled = settled, .nframes = 0x50, .vars = vars};
-    assert(trace_loading_late(&t, 0) && trace_loading_late(&t, 2));
-    assert(!trace_loading_late(&t, 3) && !trace_loading_late(&t, 5));
-    assert(!trace_loading_late(&t, 6)); /* not again in reach */
-    assert(!trace_loading_late(&t, 0x50));
+    assert(trace_colours_late(&t, 0, 0xCEC2, 0) && trace_colours_late(&t, 2, 0xCEC2, 0));
+    assert(!trace_colours_late(&t, 3, 0xCEC2, 0) && !trace_colours_late(&t, 5, 0xCEC2, 0));
+    assert(!trace_colours_late(&t, 6, 0xCEC2, 0)); /* not again in reach */
+    assert(!trace_colours_late(&t, 0x50, 0xCEC2, 0));
     fclose(vars);
 
     /* PrintColours already $CEC2 from the last loading screen, nothing
@@ -642,8 +649,23 @@ static void test_loading_late(void)
         assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
     }
     t.vars = vars;
-    assert(trace_loading_late(&t, 0) && trace_loading_late(&t, 2));
-    assert(!trace_loading_late(&t, 3));
+    assert(trace_colours_late(&t, 0, 0xCEC2, 0) && trace_colours_late(&t, 2, 0xCEC2, 0));
+    assert(!trace_colours_late(&t, 3, 0xCEC2, 0));
+    fclose(vars);
+
+    /* BossClear after its ScreenClear: $4BDA with FadeDark still $100 from
+       the FadeOut (master14's $2197, the blits drained after the VBL) */
+    assert((vars = tmpfile()));
+    for (int f = 0; f < 0x50; f++) {
+        uint32_t c = f >= 3 ? 0x4BDA : 0xCEC2;
+        for (int i = 0; i < 4; i++)
+            slice[PRINT_COLOURS - TIER1_START + i] = (uint8_t)(c >> (24 - 8 * i));
+        slice[FADE_DARK - TIER1_START] = 1;
+        assert(fwrite(slice, 1, TIER1_LEN, vars) == TIER1_LEN);
+    }
+    t.vars = vars;
+    assert(trace_colours_late(&t, 2, 0x4BDA, 0x100) && !trace_colours_late(&t, 3, 0x4BDA, 0x100));
+    assert(!trace_colours_late(&t, 2, 0x4BDA, 0)); /* never with FadeDark 0 */
     fclose(vars);
 }
 
@@ -706,6 +728,20 @@ static void test_hud_site_before_busy(void)
     assert(trace_hud_site(&t, 6) == 0xAED0 && trace_hud_site(&t, 7) == 0xAED0);
     assert(trace_hud_site(&t, 10) == 0xAEFE);
     assert(trace_hud_site(&t, 13) == 0xAEDE); /* next settled at a site: that site, as before */
+}
+
+/* Settled with no site right after a busy stretch (a load, Unpack), the
+   next frame settled at a site: TaskHud a yield short of it (master14's
+   $241 in Yield after picture 1's Unpack, lives drawn only in $242's
+   $AEDE), wrapping past $AED0; with the next frame not at a site, none. */
+static void test_hud_site_after_busy(void)
+{
+    static uint32_t pcs[] = {0xAEEE, 0xF140, 0xF2C8, 0x512C, 0xAEDE, 0xF140, 0x512C, 0xAED0, 0xF140, 0x512C, 0x5126};
+    static uint8_t settled[] = {1, 0, 0, 1, 1, 0, 1, 1, 0, 1, 1};
+    Trace t = {.pc = pcs, .settled = settled, .nframes = 11};
+    assert(trace_hud_site(&t, 3) == 0xAED6);
+    assert(trace_hud_site(&t, 6) == 0xAEFE);
+    assert(trace_hud_site(&t, 9) == 0);
 }
 
 /* A site that only bounds TaskHud from above: in Yield or MainLoop after a
@@ -813,10 +849,11 @@ int main(int argc, char **argv)
     test_setup_spawn_late();
     test_print_late();
     test_hud_bound();
-    test_loading_late();
+    test_colours_late();
     test_unpack_spawn_cycling();
     test_keys_early();
     test_hud_site_before_busy();
+    test_hud_site_after_busy();
     test_slide_in_after_a_spawn();
     test_log_round_trip();
     test_sync_lines();

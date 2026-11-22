@@ -765,6 +765,7 @@ void BossClear(void)
     TextToLists();
     PaletteSet(0x4C1A);
     ScreenClear();
+    ColoursWait(0x4BDA, 0x100); /* its blits drained (master14's $2197) */
     wr16(PrintDelay, 0);
     wr32(PrintColours, 0x4BDA);
     PrintString(0x4C3A);

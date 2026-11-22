@@ -343,11 +343,12 @@ extern int (*PrintLateHook)(uint32_t frame, uint16_t col, uint16_t row);
 /* Before PrintChar's BigGlyph: the main list waits out the frames
    PrintLateHook gives. */
 void PrintLateWait(void);
-/* NULL, or nonzero while the reference hadn't reached LoadingScreen's print
-   by frame (trace_loading_late). */
-extern int (*LoadingLateHook)(uint32_t frame);
-/* LoadingScreen's main list waits out the frames LoadingLateHook gives. */
-void LoadingWait(void);
+/* NULL, or nonzero while the reference hadn't reached a print after a
+   ScreenClear, with colours and FadeDark dark, by frame (trace_colours_late). */
+extern int (*ColoursLateHook)(uint32_t frame, uint32_t colours, uint16_t dark);
+/* LoadingScreen's and BossClear's main list waits out the frames
+   ColoursLateHook gives. */
+void ColoursWait(uint32_t colours, uint16_t dark);
 /* NULL, or nonzero when the reference's VBL at frame found its main list
    cycling in a wait, done with the work a load's busy counts (trace_cycling). */
 extern int (*BusyOverHook)(uint32_t frame);
