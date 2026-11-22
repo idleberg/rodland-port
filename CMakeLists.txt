@@ -247,8 +247,9 @@ set_tests_properties(parity_master15 PROPERTIES SKIP_REGULAR_EXPRESSION "can't o
 add_test(NAME parity_boot COMMAND parity --boot work/ref/master1 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(parity_boot PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # A session played live from boot and saved by rodland (playable-level-1
-# ticket 05), extended as stretches close: now into LevelIndex 35
-# (untranslated-stops ticket 11). Replayed twice, skipped without the ADF.
+# ticket 05), extended as stretches close: now through the last boss and
+# the ending (untranslated-stops ticket 12). Replayed twice, skipped without
+# the ADF.
 add_test(NAME session1 COMMAND parity --session tests/fixtures/session1.log WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(session1 PROPERTIES SKIP_REGULAR_EXPRESSION "can't open")
 # The display model against FS-UAE screenshots (playable-level-1 ticket 02),

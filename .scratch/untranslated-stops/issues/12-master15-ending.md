@@ -21,7 +21,7 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - [x] `master15` is recorded and captured, and its anchors are recorded here.
 - [x] Its fixture log and `parity_master15` ctest are in, and parity passes the whole run.
 - [x] `TaskBoss19` and `PlayGame picture 5` (`$4626`) are translated.
-- [ ] The user plays live from boot to the ending with no stop.
+- [x] The user plays live from boot to the ending with no stop.
 - [x] `mise run test` passes, every parity ctest included.
 
 ## Comments
@@ -36,7 +36,9 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - `$8EAC` (`AttractTitle`'s `ScreenClear` after the high-score table): the real blitter. The sync at `$BBE4` came in `$8EAB`, and the VBL at `$8EAC` found the blit `$1C60` bytes short of the end, still `$FF`. Both the port and the oracle had finished it. Parity and the oracle now mask a `ScreenBlit`'s unreached tail at the dump after its sync (ADR 0016, `blit_tail_mask`). Checked in `test_parity` (`test_screen_blit_tail_is_masked`).
 - `$8EF5`: the original reached `$BC46` after the log's last frame, so no line is left for it. A sync with none left now waits out the log (ADR 0016, `input_sync_vbls`). Checked in `test_reflog`.
 - The differential harness (`tests/diff.c`) now takes the original's residue at each matching compare, as parity does (ADR 0015). The mouth's `OBJ_DY` low word is an ended task's stack residue, which `Boss19Fire` copies into each fireball.
-- 2026-11-22: `parity_master15` passes the whole run (18490 settled frames), and the oracle passes from `$8DCD` to the end.
+- 2026-11-22: `parity_master15` passes the whole run (18490 settled frames), and the oracle passes from `$8DCD` to the end. master1..14, 8-2, demo1, boot and session1 pass unchanged.
+- 2026-11-22 (live play, `last-session.log`): no stop from boot through `LevelIndex` 39, the last boss stage, picture 5 (its load at `$821A`, sector `$400`) and into the ending; the log ends at `$8595` with no stop log written. `session1` is the whole log: `session: 8596 frames, replayed twice the same, audio too, ends on level 39`.
+- 2026-11-22: `mise run test` passes, 33 of 33, with the new `session1`.
 
 ### Anchors
 
