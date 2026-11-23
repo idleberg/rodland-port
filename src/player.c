@@ -499,16 +499,13 @@ static void PlayerControl(void)
    $ACD0, then only word writes), so bits 16..31 read 0. */
 static int TerrainBit(uint16_t w, int16_t n) { return (n & 31) < 16 && w >> (n & 15) & 1; }
 
-/* $AD68: on a lift: no falling or down, and up only at a ladder. d2's
-   upper half is whatever the caller left, so a column past 15 can't be
-   told. */
+/* $AD68: on a lift: no falling or down, and up only at a ladder. No moveq
+   on this path, so past column 15 the btst at $AD84 reads d2's upper half
+   as the task before left it. */
 static uint8_t PlayerTerrainLift(uint8_t in)
 {
     in &= (uint8_t)~(FALL | DOWN);
-    int16_t col = (int16_t)(ObjX() >> 4);
-    if ((col & 31) >= 16)
-        Untranslated("PlayerTerrain on a lift past column 15", 0xAD84);
-    if (!(MapRow(LadderMap, (int16_t)((int16_t)(ObjY() + 0xF) >> 4)) >> col & 1))
+    if (!MapBit(MapRow(LadderMap, (int16_t)((int16_t)(ObjY() + 0xF) >> 4)), (int16_t)(ObjX() >> 4)))
         in &= (uint8_t)~UP;
     return in;
 }
