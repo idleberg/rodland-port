@@ -4,8 +4,9 @@
 
    rodland [--log <input log>] [<adf>]
 
-   The ADF comes from the argument, else the path remembered in the prefs
-   dir, else an open-file dialog. It's only ever read. Without --log it plays
+   The ADF comes from the argument, else rodland.adf beside the binary (a
+   bundle's Resources), else the path remembered in the prefs dir, else an
+   open-file dialog. It's only ever read. Without --log it plays
    live from boot; with it the window replays the log, then goes live once
    it runs out. F11 or Alt+Enter toggles fullscreen; Ctrl+Q or closing the
    window quits. The sound plays on the default audio device, or not at all
@@ -54,6 +55,16 @@ static char *remembered_file(void)
     if (dir)
         SDL_asprintf(&path, "%sadf.txt", dir);
     SDL_free(dir);
+    return path;
+}
+
+/* rodland.adf beside the binary: in a macOS bundle, its Resources. */
+static char *bundled_file(void)
+{
+    const char *base = SDL_GetBasePath(); /* SDL's, cached: not freed */
+    char *path = NULL;
+    if (base)
+        SDL_asprintf(&path, "%srodland.adf", base);
     return path;
 }
 
@@ -110,16 +121,23 @@ static char *absolute(const char *path)
     return SDL_strdup(abs ? abs : path);
 }
 
-/* The ADF, by the argument, else the remembered path, then the dialog until
-   one loads or it's cancelled. Remembers the one that loaded. */
+/* The ADF, by the argument, else the bundled one, else the remembered path,
+   then the dialog until one loads or it's cancelled. Remembers the one that
+   loaded, unless it was the bundled one: the bundle may move. */
 static int find_adf(const char *arg, uint8_t **adf, size_t *len)
 {
     char err[REFLOG_ERR_LEN];
     char *mem = remembered_file();
-    char *path = arg ? absolute(arg) : mem ? SDL_LoadFile(mem, NULL) : NULL;
+    char *path = arg ? absolute(arg) : bundled_file();
     int ok = path && load_adf(path, err, adf, len) == 0;
+    int bundled = ok && !arg;
     if (!ok && arg)
         message("Can't use this disk", err);
+    if (!ok && !arg) { /* silently: a bundle without one is the usual case */
+        SDL_free(path);
+        path = mem ? SDL_LoadFile(mem, NULL) : NULL;
+        ok = path && load_adf(path, err, adf, len) == 0;
+    }
     while (!ok && !arg) {
         SDL_free(path);
         if (!(path = pick_adf()))
@@ -127,7 +145,7 @@ static int find_adf(const char *arg, uint8_t **adf, size_t *len)
         if (!(ok = load_adf(path, err, adf, len) == 0))
             message("Can't use this disk", err);
     }
-    if (ok && mem && !SDL_SaveFile(mem, path, strlen(path)))
+    if (ok && mem && !bundled && !SDL_SaveFile(mem, path, strlen(path)))
         fprintf(stderr, "rodland: can't remember the ADF: %s\n", SDL_GetError());
     SDL_free(path);
     SDL_free(mem);
