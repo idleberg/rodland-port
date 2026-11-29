@@ -2,7 +2,7 @@
    the port from the user's ADF and runs it at 50 Hz in a window, drawn
    through the display model.
 
-   rodland [--log <input log> [--hash-at-end]] [<adf>]
+   rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<adf>]
    rodland --host [<port>] [--delay <steps>] [<adf>]
    rodland --join <address>[:<port>] [<adf>]
 
@@ -25,7 +25,8 @@
    .sdf overlay keeps it: the game's save of its sector goes to
    hiscores.sdf in the prefs dir, and boot reads the table from there if
    it's 512 bytes (else the disk's, with a warning for another size). --log
-   replays and netplay neither read nor write it.
+   replays, netplay and --no-hiscores (for test plays) neither read nor
+   write it: they boot with the disk's table and its saves go nowhere.
 
    --host and --join play one game on two machines (net.h): the host is
    player 1, the joiner player 2, and each peer's devices all drive its own
@@ -452,12 +453,15 @@ int main(int argc, char **argv)
 {
     const char *adf_arg = NULL, *log_path = NULL, *join = NULL;
     int host = 0, delay = -1, bad = 0, hash_at_end = 0; /* -1: not given */
+    int no_hiscores = 0;
     long port = NET_PORT;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)
             log_path = argv[++i];
         else if (strcmp(argv[i], "--hash-at-end") == 0)
             hash_at_end = 1;
+        else if (strcmp(argv[i], "--no-hiscores") == 0)
+            no_hiscores = 1;
         else if (strcmp(argv[i], "--host") == 0) {
             host = 1;
             if (i + 1 < argc && is_number(argv[i + 1]))
@@ -473,7 +477,7 @@ int main(int argc, char **argv)
     }
     if (bad || (host && join) || (delay >= 0 && !host) || (hash_at_end && !log_path) || port < 1 ||
         port > 65535) {
-        fputs("usage: rodland [--log <input log> [--hash-at-end]] [<adf>]\n"
+        fputs("usage: rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<adf>]\n"
               "       rodland --host [<port>] [--delay <steps>] [<adf>]\n"
               "       rodland --join <address>[:<port>] [<adf>]\n",
               stderr);
@@ -522,7 +526,7 @@ int main(int argc, char **argv)
        with the disk's table; so does netplay, where the peers' tables could
        differ. ponytail: a replay of a session that booted from the file
        can drift at a game over; store the sector in the log if it matters */
-    if (!has_log && !host && !join && (HiscoresPath = pref_file("hiscores.sdf"))) {
+    if (!has_log && !host && !join && !no_hiscores && (HiscoresPath = pref_file("hiscores.sdf"))) {
         char herr[HISCORES_ERR_LEN];
         if (hiscores_load(HiscoresPath, adf, herr) < 0)
             fprintf(stderr, "rodland: %s\n", herr);
