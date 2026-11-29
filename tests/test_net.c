@@ -3,12 +3,266 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#include <winsock2.h>
+typedef SOCKET Sock;
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+typedef int Sock;
+#define closesocket close
+#endif
 
 #define PORT 47777 /* not the default, so a running rodland doesn't clash */
 
 static const uint8_t Sha[32] = {1, 2, 3};
 static uint64_t Ms;
+
+static void set_drop(const char *percent)
+{
+#ifdef _WIN32
+    _putenv_s("RODLAND_NET_DROP", percent);
+#else
+    setenv("RODLAND_NET_DROP", percent, 1);
+#endif
+}
+
+/* A bare UDP socket playing the joiner, so the tests see the wire format
+   itself. Open it after the host: on Windows that starts Winsock. */
+typedef struct {
+    Sock s;
+    struct sockaddr_in host;
+} Raw;
+
+static Raw raw_open(void)
+{
+    Raw r = {0};
+    r.s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    struct sockaddr_in any = {0};
+    any.sin_family = AF_INET;
+    assert(bind(r.s, (struct sockaddr *)&any, sizeof any) == 0);
+#ifdef _WIN32
+    u_long on = 1;
+    assert(ioctlsocket(r.s, FIONBIO, &on) == 0);
+#else
+    assert(fcntl(r.s, F_SETFL, fcntl(r.s, F_GETFL) | O_NONBLOCK) == 0);
+#endif
+    r.host.sin_family = AF_INET;
+    r.host.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    r.host.sin_port = htons(PORT);
+    return r;
+}
+
+static void raw_send(Raw *r, const uint8_t *p, int len)
+{
+    assert(sendto(r->s, (const char *)p, len, 0, (struct sockaddr *)&r->host, sizeof r->host) == len);
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24), p[1] = (uint8_t)(v >> 16), p[2] = (uint8_t)(v >> 8), p[3] = (uint8_t)v;
+}
+
+static void nap(void)
+{
+#ifdef _WIN32
+    Sleep(1);
+#else
+    usleep(1000);
+#endif
+}
+
+/* Pumps the host, 1 ms a round in real time too (loopback isn't instant),
+   until it sends a datagram of len bytes starting with want's first head;
+   that datagram, or NULL after 500 ms. */
+static const uint8_t *host_sends(Net *h, Raw *r, const uint8_t *want, int head, int len)
+{
+    static uint8_t p[2048];
+    for (int i = 0; i < 500; i++, Ms++) {
+        net_pump(h, Ms);
+        for (int got; (got = (int)recv(r->s, (char *)p, sizeof p, 0)) >= 0;)
+            if (got == len && !memcmp(p, want, head))
+                return p;
+        nap();
+    }
+    return NULL;
+}
+
+static const uint8_t Ready[] = {2, 'R', 'O', 'D', 'L', 1};
+
+static void raw_hello(Raw *r)
+{
+    uint8_t h[38] = {1, 'R', 'O', 'D', 'L', 1};
+    memcpy(h + 6, Sha, 32);
+    raw_send(r, h, sizeof h);
+}
+
+/* The host's INPUT with this header: its n records, or NULL if none came. */
+static const uint8_t *host_sends_input(Net *h, Raw *r, uint32_t next, uint32_t first, int n)
+{
+    uint8_t head[10] = {3};
+    put32(head + 1, next), put32(head + 5, first), head[9] = (uint8_t)n;
+    const uint8_t *p = host_sends(h, r, head, sizeof head, 10 + n * 18);
+    return p ? p + 10 : NULL;
+}
+
+/* The raw joiner's input for a Step: salt tells a resend from the first. */
+static uint8_t raw_joy(uint32_t step, uint8_t salt) { return (uint8_t)(step ^ salt); }
+
+static void raw_input(Raw *r, uint32_t next, uint32_t first, int n, uint8_t salt)
+{
+    uint8_t p[10 + 64 * 18] = {3};
+    put32(p + 1, next), put32(p + 5, first), p[9] = (uint8_t)n;
+    for (int i = 0; i < n; i++) {
+        uint8_t *rec = p + 10 + i * 18;
+        rec[0] = raw_joy(first + (uint32_t)i, salt), rec[1] = 1, rec[2] = (uint8_t)(first + (uint32_t)i);
+    }
+    raw_send(r, p, 10 + n * 18);
+}
+
+/* A host with the raw socket as its joiner, past the handshake. */
+static Net *raw_pair(Raw *r, int delay)
+{
+    char err[NET_ERR_LEN];
+    Net *h = net_host(PORT, delay, Sha, err);
+    assert(h);
+    *r = raw_open();
+    raw_hello(r);
+    uint8_t ready[7];
+    memcpy(ready, Ready, 6), ready[6] = (uint8_t)delay;
+    assert(host_sends(h, r, ready, 7, 7));
+    return h;
+}
+
+static void raw_close(Net *h, Raw *r)
+{
+    closesocket(r->s);
+    net_close(h);
+}
+
+/* The host's joy for a Step, as the wire tests queue it. */
+static void host_queues(Net *h, uint32_t from, uint32_t to)
+{
+    for (uint32_t s = from; s < to; s++) {
+        NetInput in = {.joy = (uint8_t)(s + (uint32_t)net_delay(h))};
+        assert(net_local(h, s, &in) == 1);
+    }
+}
+
+/* The joiner's input for a Step as the host has it: -1 if not in. */
+static int host_has(Net *h, uint32_t step)
+{
+    NetInput out[2];
+    return net_inputs(h, step, out) ? out[1].joy : -1;
+}
+
+/* Byte for byte: a HELLO gets READY with the delay, and INPUT carries the
+   Step needed next, then every unacked input from the first one. */
+static void test_the_wire_format(void)
+{
+    Raw r;
+    Net *h = raw_pair(&r, 2);
+    assert(host_sends_input(h, &r, 2, 2, 0));
+    NetInput a = {.joy = 0x81, .nkeys = 2, .keys = {0x19, 0x45}}, b = {.joy = 0x02};
+    net_local(h, 0, &a);
+    net_local(h, 1, &b);
+    const uint8_t *rec = host_sends_input(h, &r, 2, 2, 2);
+    assert(rec);
+    static const uint8_t want[36] = {0x81, 2, 0x19, 0x45, [18] = 0x02};
+    assert(!memcmp(rec, want, sizeof want));
+
+    raw_input(&r, 2, 2, 3, 0x55); /* the joiner's for Steps 2..4 */
+    assert(host_sends_input(h, &r, 5, 2, 2));
+    NetInput out[2];
+    assert(net_inputs(h, 2, out) && out[0].joy == 0x81 && out[0].nkeys == 2 && out[0].keys[1] == 0x45);
+    assert(out[1].joy == raw_joy(2, 0x55) && out[1].nkeys == 1 && out[1].keys[0] == 2);
+    assert(host_has(h, 3) == raw_joy(3, 0x55));
+    assert(host_has(h, 4) == -1); /* the host's own for 4 isn't queued */
+    assert(net_inputs(h, 1, out) && !out[0].joy && !out[1].joy && !out[0].nkeys && !out[1].nkeys);
+
+    raw_input(&r, 4, 5, 0, 0); /* acks the host's 2 and 3 */
+    assert(host_sends_input(h, &r, 5, 4, 0));
+    raw_input(&r, 3, 5, 0, 0); /* a stale ack, overtaken */
+    raw_input(&r, 4, 5, 1, 0x55);
+    assert(host_sends_input(h, &r, 6, 4, 0));
+    raw_close(h, &r);
+}
+
+/* Only the next Step in order is kept: a resend of what's in, or a record
+   past a gap, is dropped, and the ack waits for the gap to fill. */
+static void test_duplicate_and_stale_records_are_dropped(void)
+{
+    Raw r;
+    Net *h = raw_pair(&r, 0);
+    host_queues(h, 0, 10);
+    raw_input(&r, 10, 0, 3, 0xA0);
+    assert(host_sends_input(h, &r, 3, 10, 0));
+    raw_input(&r, 10, 0, 3, 0xB0); /* a duplicate */
+    raw_input(&r, 10, 2, 3, 0xB0); /* overlaps: 2 stale, 3 and 4 new */
+    assert(host_sends_input(h, &r, 5, 10, 0));
+    for (uint32_t s = 0; s < 5; s++)
+        assert(host_has(h, s) == raw_joy(s, s < 3 ? 0xA0 : 0xB0));
+
+    raw_input(&r, 10, 6, 2, 0xC0); /* 6 and 7 overtook 5 */
+    raw_input(&r, 10, 5, 1, 0xC0);
+    assert(host_sends_input(h, &r, 6, 10, 0));
+    assert(host_has(h, 6) == -1);
+    raw_input(&r, 10, 5, 3, 0xD0); /* the resend fills it */
+    assert(host_sends_input(h, &r, 8, 10, 0));
+    assert(host_has(h, 5) == raw_joy(5, 0xC0) && host_has(h, 7) == raw_joy(7, 0xD0));
+    raw_close(h, &r);
+}
+
+/* A packet carries the oldest 64 unacked inputs; past 128 Steps both rings
+   wrap and still hand back the right Step's input. */
+static void test_64_records_a_packet_and_the_rings_wrap(void)
+{
+    Raw r;
+    Net *h = raw_pair(&r, 2);
+    host_queues(h, 0, 100); /* Steps 2..101 */
+    const uint8_t *rec = host_sends_input(h, &r, 2, 2, 64);
+    assert(rec);
+    for (int i = 0; i < 64; i++)
+        assert(rec[i * 18] == (uint8_t)(2 + i));
+    raw_input(&r, 66, 2, 64, 0x55); /* acks 2..65, sends 2..65 */
+    assert((rec = host_sends_input(h, &r, 66, 66, 36)) && rec[35 * 18] == 101);
+
+    host_queues(h, 100, 150); /* Steps 102..151: 128 on wrap */
+    assert((rec = host_sends_input(h, &r, 66, 66, 64)));
+    for (int i = 0; i < 64; i++)
+        assert(rec[i * 18] == (uint8_t)(66 + i));
+    raw_input(&r, 130, 66, 64, 0x55);
+    raw_input(&r, 130, 130, 22, 0x55);
+    assert((rec = host_sends_input(h, &r, 152, 130, 22)));
+    for (int i = 0; i < 22; i++)
+        assert(rec[i * 18] == (uint8_t)(130 + i));
+    NetInput out[2];
+    for (uint32_t s = 24; s < 152; s++) /* the ring's last 128 */
+        assert(net_inputs(h, s, out) && out[0].joy == (uint8_t)s && out[1].joy == raw_joy(s, 0x55));
+    raw_close(h, &r);
+}
+
+/* With every outgoing packet dropped, a HELLO gets no READY. */
+static void test_drop_all_answers_nothing(void)
+{
+    char err[NET_ERR_LEN];
+    set_drop("100");
+    Net *h = net_host(PORT, 2, Sha, err);
+    set_drop("0");
+    assert(h);
+    Raw r = raw_open();
+    raw_hello(&r);
+    uint8_t ready[7];
+    memcpy(ready, Ready, 6), ready[6] = 2;
+    assert(!host_sends(h, &r, ready, 7, 7));
+    raw_close(h, &r);
+}
 
 /* Pumps both peers, 1 ms a round, until done() or 2 s pass. */
 static int pump_until(Net *h, Net *j, int (*done)(Net *, Net *))
@@ -24,7 +278,7 @@ static int pump_until(Net *h, Net *j, int (*done)(Net *, Net *))
 
 static int both_connected(Net *h, Net *j) { return net_connected(h) && net_connected(j); }
 
-static void connect(Net **h, Net **j, int delay)
+static void pair(Net **h, Net **j, int delay)
 {
     char err[NET_ERR_LEN];
     *h = net_host(PORT, delay, Sha, err);
@@ -43,7 +297,7 @@ static void connect(Net **h, Net **j, int delay)
 static void test_joiner_learns_the_hosts_delay(void)
 {
     Net *h, *j;
-    connect(&h, &j, 5);
+    pair(&h, &j, 5);
     assert(net_delay(h) == 5 && net_delay(j) == 5);
     net_close(h);
     net_close(j);
@@ -67,11 +321,14 @@ static int arrived(Net *h, Net *j)
 }
 
 /* Both peers see the same pair for every Step: the host's first, empty
-   before the delay, each peer's own input delay Steps after it queued it. */
-static void test_peers_play_the_same_inputs(void)
+   before the delay, each peer's own input delay Steps after it queued it.
+   drop: RODLAND_NET_DROP for both. */
+static void test_peers_play_the_same_inputs(const char *drop)
 {
     Net *h, *j;
-    connect(&h, &j, 2);
+    set_drop(drop);
+    pair(&h, &j, 2);
+    set_drop("0");
     for (uint32_t s = 0; s < 200; s++) {
         NetInput hin = input((uint8_t)(s & 0x8F), s % 7 ? 0 : 0x19);
         NetInput jin = input((uint8_t)(~s & 0x8F), s % 5 ? 0 : 0x45);
@@ -102,7 +359,7 @@ static void test_peers_play_the_same_inputs(void)
 static void test_a_missing_input_stalls(void)
 {
     Net *h, *j;
-    connect(&h, &j, 1);
+    pair(&h, &j, 1);
     NetInput none = {0}, out[2];
     for (int i = 0; i < 50; i++, Ms++)
         net_pump(h, Ms), net_pump(j, Ms);
@@ -119,8 +376,13 @@ static void test_a_missing_input_stalls(void)
 int main(void)
 {
     test_joiner_learns_the_hosts_delay();
-    test_peers_play_the_same_inputs();
+    test_peers_play_the_same_inputs("0");
+    test_peers_play_the_same_inputs("20"); /* a fifth of each side's packets lost */
     test_a_missing_input_stalls();
+    test_the_wire_format();
+    test_duplicate_and_stale_records_are_dropped();
+    test_64_records_a_packet_and_the_rings_wrap();
+    test_drop_all_answers_nothing();
     puts("net: ok");
     return 0;
 }

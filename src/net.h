@@ -10,6 +10,11 @@
      INPUT  u8 3, u32 next, u32 first, u8 n, n x (u8 joy, u8 nkeys, u8 keys[16])
    next: the Step the sender needs from us next (all before it are in).
    first..first+n-1: every input of the sender's the receiver hasn't acked.
+   The receiver keeps only the record for its next Step, so a duplicate, a
+   stale record or one past a gap is dropped and next only grows in order.
+
+   RODLAND_NET_DROP=<percent> drops that share of outgoing packets, to try
+   the game under packet loss.
 
    ponytail: no time sync between the peers; one whose clock runs fast just
    stalls now and then. Add a GGPO-style frame-advantage slowdown if that

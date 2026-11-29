@@ -14,4 +14,4 @@ Spec: [Netplay](../spec.md).
 
 - [ ] With `RODLAND_NET_DROP=20` on both peers, a 2-player game through a level load shows no visible freezes.
 - [ ] After that game, `net-host.log` and `net-join.log` are still byte-identical.
-- [ ] The protocol tests run in `mise run test` and in CI without an ADF.
+- [x] The protocol tests run in `mise run test` and in CI without an ADF.

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -54,6 +55,7 @@ struct Net {
     uint8_t sha[32];
     uint64_t hello_at; /* joiner: when the last HELLO went */
     int sent_hello;
+    int drop; /* RODLAND_NET_DROP: the percentage of outgoing packets lost on purpose */
 };
 
 static void put32(uint8_t *p, uint32_t v)
@@ -94,6 +96,10 @@ static Net *open_net(uint16_t port, const uint8_t sha[32], char err[NET_ERR_LEN]
         return NULL;
     }
     memcpy(n->sha, sha, sizeof n->sha);
+    const char *drop = getenv("RODLAND_NET_DROP");
+    n->drop = drop ? atoi(drop) : 0;
+    if (n->drop > 0) /* each process its own losses, not the default seed's */
+        srand((unsigned)time(NULL) ^ (unsigned)(uintptr_t)n);
     n->s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     struct sockaddr_in a = {0};
     a.sin_family = AF_INET;
@@ -175,6 +181,8 @@ void net_close(Net *n)
 static void send_to_peer(Net *n, const uint8_t *buf, int len)
 {
     /* lost like any datagram if it fails: the protocol resends */
+    if (n->drop > 0 && rand() % 100 < n->drop)
+        return;
     sendto(n->s, (const char *)buf, len, 0, (const struct sockaddr *)&n->peer, sizeof n->peer);
 }
 
