@@ -94,22 +94,31 @@ static const uint8_t *host_sends(Net *h, Raw *r, const uint8_t *want, int head, 
     return NULL;
 }
 
-static const uint8_t Ready[] = {2, 'R', 'O', 'D', 'L', 1};
+static const uint8_t Ready[] = {2, 'R', 'O', 'D', 'L', 2};
 
 static void raw_hello(Raw *r)
 {
-    uint8_t h[38] = {1, 'R', 'O', 'D', 'L', 1};
+    uint8_t h[38] = {1, 'R', 'O', 'D', 'L', 2};
     memcpy(h + 6, Sha, 32);
     raw_send(r, h, sizeof h);
 }
 
-/* The host's INPUT with this header: its n records, or NULL if none came. */
+/* The host's INPUT with this header and hash: its n records, or NULL if
+   none came. */
+static const uint8_t *host_sends_hashed(Net *h, Raw *r, uint32_t next, uint32_t first, uint32_t hash_step,
+                                        uint32_t hash, int n)
+{
+    uint8_t head[18] = {3};
+    put32(head + 1, next), put32(head + 5, first), put32(head + 9, hash_step), put32(head + 13, hash);
+    head[17] = (uint8_t)n;
+    const uint8_t *p = host_sends(h, r, head, sizeof head, 18 + n * 18);
+    return p ? p + 18 : NULL;
+}
+
+/* The same, before any hash. */
 static const uint8_t *host_sends_input(Net *h, Raw *r, uint32_t next, uint32_t first, int n)
 {
-    uint8_t head[10] = {3};
-    put32(head + 1, next), put32(head + 5, first), head[9] = (uint8_t)n;
-    const uint8_t *p = host_sends(h, r, head, sizeof head, 10 + n * 18);
-    return p ? p + 10 : NULL;
+    return host_sends_hashed(h, r, next, first, 0, 0, n);
 }
 
 /* The raw joiner's input for a Step: salt tells a resend from the first. */
@@ -117,13 +126,13 @@ static uint8_t raw_joy(uint32_t step, uint8_t salt) { return (uint8_t)(step ^ sa
 
 static void raw_input(Raw *r, uint32_t next, uint32_t first, int n, uint8_t salt)
 {
-    uint8_t p[10 + 64 * 18] = {3};
-    put32(p + 1, next), put32(p + 5, first), p[9] = (uint8_t)n;
+    uint8_t p[18 + 64 * 18] = {3};
+    put32(p + 1, next), put32(p + 5, first), p[17] = (uint8_t)n;
     for (int i = 0; i < n; i++) {
-        uint8_t *rec = p + 10 + i * 18;
+        uint8_t *rec = p + 18 + i * 18;
         rec[0] = raw_joy(first + (uint32_t)i, salt), rec[1] = 1, rec[2] = (uint8_t)(first + (uint32_t)i);
     }
-    raw_send(r, p, 10 + n * 18);
+    raw_send(r, p, 18 + n * 18);
 }
 
 /* A host with the raw socket as its joiner, past the handshake. */
@@ -245,6 +254,18 @@ static void test_64_records_a_packet_and_the_rings_wrap(void)
     NetInput out[2];
     for (uint32_t s = 24; s < 152; s++) /* the ring's last 128 */
         assert(net_inputs(h, s, out) && out[0].joy == (uint8_t)s && out[1].joy == raw_joy(s, 0x55));
+    raw_close(h, &r);
+}
+
+/* INPUT carries the latest hash the host took, FNV-1a of the RAM given. */
+static void test_input_carries_the_latest_hash(void)
+{
+    Raw r;
+    Net *h = raw_pair(&r, 2);
+    net_hash(h, 50, 0x123, (const uint8_t *)"a", 1);
+    assert(host_sends_hashed(h, &r, 2, 2, 50, 0xE40C292Cu, 0)); /* FNV-1a("a") */
+    net_hash(h, 100, 0x234, (const uint8_t *)"foobar", 6);
+    assert(host_sends_hashed(h, &r, 2, 2, 100, 0xBF9CF968u, 0)); /* FNV-1a("foobar") */
     raw_close(h, &r);
 }
 
@@ -373,6 +394,45 @@ static void test_a_missing_input_stalls(void)
     net_close(j);
 }
 
+static int both_desynced(Net *h, Net *j)
+{
+    uint32_t f;
+    return net_desync(h, &f) && net_desync(j, &f);
+}
+
+/* Pumps both peers for about 30 ms of real time. */
+static void pump_a_while(Net *h, Net *j)
+{
+    for (int i = 0; i < 30; i++, Ms += 5) {
+        net_pump(h, Ms), net_pump(j, Ms);
+        nap();
+    }
+}
+
+/* Equal hashes at a Step play on, one taken by one peer only isn't compared,
+   and a difference stops both peers, each at its own frame for that Step. */
+static void test_a_hash_mismatch_desyncs_both_peers(void)
+{
+    static uint8_t ram[4096], other[4096];
+    other[1234] = 1;
+    Net *h, *j;
+    uint32_t f;
+    pair(&h, &j, 2);
+    net_hash(h, 50, 0x100, ram, sizeof ram);
+    net_hash(j, 50, 0x100, ram, sizeof ram);
+    pump_a_while(h, j);
+    assert(!net_desync(h, &f) && !net_desync(j, &f));
+    net_hash(h, 100, 0x200, ram, sizeof ram); /* the joiner's 100 isn't in */
+    pump_a_while(h, j);
+    assert(!net_desync(h, &f) && !net_desync(j, &f));
+    net_hash(j, 100, 0x201, other, sizeof other);
+    assert(pump_until(h, j, both_desynced));
+    assert(net_desync(h, &f) && f == 0x200);
+    assert(net_desync(j, &f) && f == 0x201);
+    net_close(h);
+    net_close(j);
+}
+
 int main(void)
 {
     test_joiner_learns_the_hosts_delay();
@@ -383,6 +443,8 @@ int main(void)
     test_duplicate_and_stale_records_are_dropped();
     test_64_records_a_packet_and_the_rings_wrap();
     test_drop_all_answers_nothing();
+    test_input_carries_the_latest_hash();
+    test_a_hash_mismatch_desyncs_both_peers();
     puts("net: ok");
     return 0;
 }

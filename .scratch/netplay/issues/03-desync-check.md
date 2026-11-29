@@ -12,4 +12,4 @@ Spec: [Netplay](../spec.md).
 **Blocked by:** 01 (Two instances play one game over loopback).
 
 - [ ] A normal loopback game runs through a level load with no desync stop.
-- [ ] Flipping one RAM byte on one side (a temporary hack, not committed) stops both peers with "desync at frame X" within 50 steps.
+- [x] Flipping one RAM byte on one side (a temporary hack, not committed) stops both peers with "desync at frame X" within 50 steps.

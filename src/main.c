@@ -532,8 +532,15 @@ int main(int argc, char **argv)
         if (acc > MAX_BEHIND * period) /* the game slows rather than spiral */
             acc = MAX_BEHIND * period;
         int waiting = 0; /* netplay: the peer's input for this Step isn't in yet */
-        if (net)
+        if (net) {
+            static char desync_stop[32];
+            uint32_t desync_frame;
             net_pump(net, SDL_GetTicks());
+            if (!stop && net_desync(net, &desync_frame)) { /* the two peers' stop logs part by then: diff them */
+                snprintf(desync_stop, sizeof desync_stop, "desync at frame %X", (unsigned)desync_frame);
+                stop = desync_stop;
+            }
+        }
         while (!stop && acc >= period) {
             if (src.log && Frame >= log.nframes) /* the log ran out: live from here */
                 src.log = NULL;
@@ -558,6 +565,8 @@ int main(int argc, char **argv)
                 break;
             }
             steps++;
+            if (net && steps % NET_HASH_EVERY == 0)
+                net_hash(net, steps, Frame, ram, RAM_SIZE);
             /* a load ran Frame - at frames inside the step: it takes their time, no catch-up */
             acc -= (int64_t)(Frame - at) * period;
             queue_audio();

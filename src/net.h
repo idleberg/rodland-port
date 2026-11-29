@@ -7,9 +7,13 @@
    Wire format, big-endian, one datagram each:
      HELLO  u8 1, u32 magic, u8 version, u8 adf_sha256[32]   joiner, every 100 ms
      READY  u8 2, u32 magic, u8 version, u8 delay            host, to each valid HELLO
-     INPUT  u8 3, u32 next, u32 first, u8 n, n x (u8 joy, u8 nkeys, u8 keys[16])
+     INPUT  u8 3, u32 next, u32 first, u32 hash_step, u32 hash, u8 n,
+            n x (u8 joy, u8 nkeys, u8 keys[16])
    next: the Step the sender needs from us next (all before it are in).
    first..first+n-1: every input of the sender's the receiver hasn't acked.
+   hash: the FNV-1a of the sender's RAM after hash_step, its latest multiple
+   of NET_HASH_EVERY (0: none yet). The same Step hashing differently on the
+   two peers is a desync: they play two different games from there.
    The receiver keeps only the record for its next Step, so a duplicate, a
    stale record or one past a gap is dropped and next only grows in order.
 
@@ -27,12 +31,14 @@
 
 #include "reflog.h" /* INPUT_MAX_KEYS */
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define NET_PORT 7777
 #define NET_DELAY 3
 #define NET_MAX_DELAY 30 /* Steps; keeps the unacked inputs under a packet's 64 */
 #define NET_ERR_LEN 160
+#define NET_HASH_EVERY 50 /* Steps; more than the peers can be apart (NET_MAX_DELAY) */
 
 /* One peer's input for one Step: its player's port byte and its game keys. */
 typedef struct {
@@ -62,5 +68,11 @@ int net_local(Net *n, uint32_t step, const NetInput *in);
    joiner's), or 0 while the peer's hasn't arrived. Steps before the delay
    are empty on both sides. */
 int net_inputs(Net *n, uint32_t step, NetInput out[2]);
+/* Hashes ram as this peer's state after step, a multiple of NET_HASH_EVERY,
+   reached at frame; it goes to the peer with the inputs. */
+void net_hash(Net *n, uint32_t step, uint32_t frame, const uint8_t *ram, size_t len);
+/* 1 with the frame (this peer's) of a Step the two peers hashed differently,
+   else 0. */
+int net_desync(const Net *n, uint32_t *frame);
 
 #endif

@@ -25,7 +25,7 @@ typedef int Sock;
 #endif
 
 #define MAGIC 0x524F444Cu /* "RODL" */
-#define VERSION 1
+#define VERSION 2
 #define PKT_HELLO 1
 #define PKT_READY 2
 #define PKT_INPUT 3
@@ -36,7 +36,7 @@ typedef int Sock;
 #define RING 128     /* Steps: more than the unacked or the received-ahead ever reach */
 #define MAX_RECORDS 64
 #define RECORD (2 + INPUT_MAX_KEYS)
-#define INPUT_HEAD 10
+#define INPUT_HEAD 18
 
 struct Net {
     NetInput local[RING];  /* this peer's, by Step */
@@ -56,6 +56,11 @@ struct Net {
     uint64_t hello_at; /* joiner: when the last HELLO went */
     int sent_hello;
     int drop; /* RODLAND_NET_DROP: the percentage of outgoing packets lost on purpose */
+    /* the last two hashes each side took, by (step / NET_HASH_EVERY) % 2,
+       so the Step one peer is at still has the other's; step 0: none */
+    struct {
+        uint32_t step, hash, frame;
+    } mine[2], theirs[2];
 };
 
 static void put32(uint8_t *p, uint32_t v)
@@ -219,12 +224,15 @@ static void on_ready(Net *n, const uint8_t *p, int len)
    from what we acked. */
 static void on_input(Net *n, const uint8_t *p, int len)
 {
-    if (!n->connected || len < INPUT_HEAD || len != INPUT_HEAD + p[9] * RECORD)
+    if (!n->connected || len < INPUT_HEAD || len != INPUT_HEAD + p[17] * RECORD)
         return;
-    uint32_t next = get32(p + 1), first = get32(p + 5);
+    uint32_t next = get32(p + 1), first = get32(p + 5), hash_step = get32(p + 9);
     if (next > n->peer_next && next <= n->local_next)
         n->peer_next = next;
-    for (int i = 0; i < p[9]; i++) {
+    int slot = (int)(hash_step / NET_HASH_EVERY % 2);
+    if (hash_step % NET_HASH_EVERY == 0 && hash_step > n->theirs[slot].step) /* not a reordered older one */
+        n->theirs[slot].step = hash_step, n->theirs[slot].hash = get32(p + 13);
+    for (int i = 0; i < p[17]; i++) {
         const uint8_t *r = p + INPUT_HEAD + i * RECORD;
         if (first + (uint32_t)i != n->remote_next)
             continue;
@@ -244,7 +252,10 @@ static void send_input(Net *n)
         count = MAX_RECORDS;
     put32(buf + 1, n->remote_next);
     put32(buf + 5, n->peer_next);
-    buf[9] = (uint8_t)count;
+    int latest = n->mine[1].step > n->mine[0].step;
+    put32(buf + 9, n->mine[latest].step);
+    put32(buf + 13, n->mine[latest].hash);
+    buf[17] = (uint8_t)count;
     for (uint32_t i = 0; i < count; i++) {
         const NetInput *in = &n->local[(n->peer_next + i) % RING];
         uint8_t *r = buf + INPUT_HEAD + i * RECORD;
@@ -306,4 +317,23 @@ int net_inputs(Net *n, uint32_t step, NetInput out[2])
     out[!n->host] = before ? none : n->local[step % RING];
     out[n->host] = before ? none : n->remote[step % RING];
     return 1;
+}
+
+void net_hash(Net *n, uint32_t step, uint32_t frame, const uint8_t *ram, size_t len)
+{
+    uint32_t h = 0x811C9DC5u; /* FNV-1a */
+    for (size_t i = 0; i < len; i++)
+        h = (h ^ ram[i]) * 0x01000193u;
+    int slot = (int)(step / NET_HASH_EVERY % 2);
+    n->mine[slot].step = step, n->mine[slot].hash = h, n->mine[slot].frame = frame;
+}
+
+int net_desync(const Net *n, uint32_t *frame)
+{
+    int found = 0;
+    for (int i = 0; i < 2; i++)
+        if (n->mine[i].step && n->mine[i].step == n->theirs[i].step && n->mine[i].hash != n->theirs[i].hash &&
+            (!found || n->mine[i].step < n->mine[!i].step)) /* both: the earlier */
+            *frame = n->mine[i].frame, found = 1;
+    return found;
 }
