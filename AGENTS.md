@@ -12,6 +12,15 @@ Default labels (needs-triage, needs-info, ready-for-agent, ready-for-human, wont
 
 Single-context: root `GLOSSARY.md` + `docs/adr/`, created lazily. See `docs/agents/domain.md`.
 
+## Conventions
+
+Easy to reverse, so not ADRs; the hard-to-reverse decisions are in `docs/adr/`.
+
+- **No Python.** Tools are C in the CMake build, or shell in `mise.toml` tasks.
+- **Dependencies come through FetchContent**, pinned to an exact tag, or a commit hash where there's no tag, with the archive's `URL_HASH`. Add one only when it's first needed.
+- **Names live in `re/symbols.txt`** (address, name, kind), the single source of truth. It round-trips with Ghidra (`mise run import`, `mise run symbols-export`); `src/ram.h` is written by hand to match.
+- **A disk is accepted by its unpacked main image's SHA-256** (`SupportedMain` in `src/frame.c`), so any Rodland ADF that unpacks to the same game data works. An input log names its ADF by the whole file's SHA-256, and `parity` and `--log` refuse any other (`inputlog_check_adf`).
+
 <!-- code-review-graph MCP tools -->
 ## MCP Tools: code-review-graph
 
