@@ -396,6 +396,8 @@ static long NominalVbls(uint16_t sector, uint16_t count)
     return 10L * (last - first + 1) + seek + (last / 2 - first / 2);
 }
 
+void (*DiskWriteHook)(uint16_t sector, uint16_t count, uint32_t src);
+
 uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
 {
     int bad = !count || sector + count > 0x6E0; /* returns $1E before any seek */
@@ -413,7 +415,11 @@ uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest)
     if (!bad) {
         if (!Adf)
             CoreStop("DiskIo: no ADF loaded");
-        if ((flags & 0xFF) != 1) /* a write succeeds without touching the ADF */
+        if ((flags & 0xFF) == 1) {
+            /* a write succeeds without touching the ADF, the hook told */
+            if (DiskWriteHook)
+                DiskWriteHook(sector, count, dest);
+        } else
             for (uint32_t i = 0; i < count * 512u; i++)
                 wr8(dest + i, Adf[sector * 512u + i]);
         /* the seek leaves the head on the last track; drive 0 only */

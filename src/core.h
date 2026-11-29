@@ -391,6 +391,10 @@ extern int StepSettled;
 /* $E934, replaced by a sector copy from the ADF. d0 (the drive) is cleared
    on entry and a1 (the track buffer) isn't touched. */
 uint32_t DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t dest);
+/* NULL, or called with each write DiskIo takes (count sectors from RAM at
+   src). Without it a write succeeds and goes nowhere; the ADF is never
+   written. Only the playable frontend sets it. */
+extern void (*DiskWriteHook)(uint16_t sector, uint16_t count, uint32_t src);
 
 /* A sync point (reflog.h, ADR 0009): the main list reached the original's
    addr, early since the port does no CPU time, and runs VBLs up to the

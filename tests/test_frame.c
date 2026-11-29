@@ -458,6 +458,14 @@ static uint8_t *read_file(const char *path, size_t *len)
     return buf;
 }
 
+static int WriteCalls;
+static uint16_t WriteSector, WriteCount;
+static uint32_t WriteSrc;
+static void write_seen(uint16_t sector, uint16_t count, uint32_t src)
+{
+    WriteCalls++, WriteSector = sector, WriteCount = count, WriteSrc = src;
+}
+
 static void test_fixture_disk(const char *path)
 {
     size_t len;
@@ -495,9 +503,20 @@ static void test_fixture_disk(const char *path)
     assert(Frame == 10 + 0x6DF / 11 / 2); /* nominal: one track read, seek from track 0 */
 
     memset(ram + 0x30000, 0, 512);
-    assert(DiskIo(0x6DF, 1, 1, 0x30000) == 0); /* a write: no-op, success */
+    assert(DiskIo(0x6DF, 1, 1, 0x30000) == 0); /* a write, no hook: no-op, success */
     for (int i = 0; i < 512; i++)
         assert(ram[0x30000 + i] == 0);
+
+    DiskWriteHook = write_seen;
+    WriteCalls = 0;
+    assert(DiskIo(0x6DF, 1, 0x8001, 0x30000) == 0); /* the hook gets the write */
+    assert(WriteCalls == 1 && WriteSector == 0x6DF && WriteCount == 1 && WriteSrc == 0x30000);
+    for (int i = 0; i < 512; i++)
+        assert(ram[0x30000 + i] == 0);
+    assert(DiskIo(0x6DF, 1, 0x8000, 0x30000) == 0); /* a read doesn't call it */
+    assert(DiskIo(0x6E0, 1, 0x8001, 0x30000) == 0x1E); /* nor a bad write */
+    assert(WriteCalls == 1);
+    DiskWriteHook = NULL;
     free(bad);
     free(adf);
 }

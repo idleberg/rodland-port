@@ -76,8 +76,12 @@ if(WIN32)
   target_link_libraries(rodland_net PUBLIC ws2_32)
 endif()
 
+# hiscores.sdf, the table between sessions: no SDL, so its test links it alone.
+add_library(rodland_hiscores STATIC src/hiscores.c)
+target_include_directories(rodland_hiscores PUBLIC src)
+
 add_executable(rodland src/main.c)
-target_link_libraries(rodland PRIVATE rodland_core rodland_display rodland_net SDL3::SDL3-static)
+target_link_libraries(rodland PRIVATE rodland_core rodland_display rodland_net rodland_hiscores SDL3::SDL3-static)
 
 add_executable(rodland-extract tools/rodland-extract.c)
 target_link_libraries(rodland-extract PRIVATE rodland_disk)
@@ -110,6 +114,11 @@ add_test(NAME paula COMMAND test_paula)
 add_executable(test_net tests/test_net.c)
 target_link_libraries(test_net PRIVATE rodland_net)
 add_test(NAME net COMMAND test_net)
+
+add_executable(test_hiscores tests/test_hiscores.c)
+target_link_libraries(test_hiscores PRIVATE rodland_hiscores)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_hiscores_run)
+add_test(NAME hiscores COMMAND test_hiscores ${CMAKE_BINARY_DIR}/test_hiscores_run)
 
 add_executable(test_reflog tests/test_reflog.c)
 target_link_libraries(test_reflog PRIVATE rodland_reflog)

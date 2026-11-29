@@ -21,6 +21,12 @@
    when the core or the display stops. A stop freezes the last whole frame
    with its reason over it. --log replays any of them.
 
+   Live from boot, the high-score table lasts across sessions, as FS-UAE's
+   .sdf overlay keeps it: the game's save of its sector goes to
+   hiscores.sdf in the prefs dir, and boot reads the table from there if
+   it's 512 bytes (else the disk's, with a warning for another size). --log
+   replays and netplay neither read nor write it.
+
    --host and --join play one game on two machines (net.h): the host is
    player 1, the joiner player 2, and each peer's devices all drive its own
    player. Both wait for the other before booting. The port defaults to
@@ -39,6 +45,7 @@
    press and release, through KeyboardInt: see Keys. */
 #include "core.h"
 #include "display.h"
+#include "hiscores.h"
 #include "net.h"
 #include "sha256.h"
 
@@ -61,15 +68,33 @@ static void message(const char *title, const char *text)
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, Window);
 }
 
-/* The remembered ADF path, in the prefs dir. */
-static char *remembered_file(void)
+/* name in the prefs dir; NULL if there's none. */
+static char *pref_file(const char *name)
 {
     char *dir = SDL_GetPrefPath("rodland", "rodland");
     char *path = NULL;
     if (dir)
-        SDL_asprintf(&path, "%sadf.txt", dir);
+        SDL_asprintf(&path, "%s%s", dir, name);
     SDL_free(dir);
     return path;
+}
+
+/* The remembered ADF path, in the prefs dir. */
+static char *remembered_file(void) { return pref_file("adf.txt"); }
+
+/* Live play's table between sessions (hiscores.h): the game's writes go over
+   the loaded ADF's bytes, and the table's sector on to the file. */
+static uint8_t *LiveAdf;
+static char *HiscoresPath;
+
+static void disk_written(uint16_t sector, uint16_t count, uint32_t src)
+{
+    char err[HISCORES_ERR_LEN];
+    for (uint32_t i = 0; i < count * 512u; i++)
+        LiveAdf[sector * 512u + i] = rd8(src + i);
+    if (sector <= HISCORES_SECTOR && HISCORES_SECTOR < sector + count &&
+        hiscores_save(HiscoresPath, LiveAdf, err))
+        fprintf(stderr, "rodland: %s\n", err);
 }
 
 /* rodland.adf beside the binary: in a macOS bundle, its Resources. */
@@ -311,10 +336,7 @@ static void waited_frame(void)
    prints where. */
 static void save_session(InputLog *s, const char *name)
 {
-    char *dir = SDL_GetPrefPath("rodland", "rodland"), *path = NULL;
-    if (dir)
-        SDL_asprintf(&path, "%s%s", dir, name);
-    SDL_free(dir);
+    char *path = pref_file(name);
     snprintf(s->rec, sizeof s->rec, "%s", name);
     if (s->nframes > Frame) /* the step's KeysIn asked for one more */
         s->nframes = Frame;
@@ -496,6 +518,17 @@ int main(int argc, char **argv)
     sha256(adf, len, sum);
     for (int i = 0; i < 32; i++)
         snprintf(session.adf_sha256 + 2 * i, 3, "%02x", sum[i]);
+    /* after the hash: the log names the disk as it came. A replay boots
+       with the disk's table; so does netplay, where the peers' tables could
+       differ. ponytail: a replay of a session that booted from the file
+       can drift at a game over; store the sector in the log if it matters */
+    if (!has_log && !host && !join && (HiscoresPath = pref_file("hiscores.sdf"))) {
+        char herr[HISCORES_ERR_LEN];
+        if (hiscores_load(HiscoresPath, adf, herr) < 0)
+            fprintf(stderr, "rodland: %s\n", herr);
+        LiveAdf = adf;
+        DiskWriteHook = disk_written;
+    }
     InputSource src = {.log = has_log ? &log : NULL, .session = has_log ? NULL : &session};
     Net *net = NULL;
     if (host || join) {
