@@ -15,6 +15,8 @@ typedef SOCKET Sock;
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -509,4 +511,21 @@ int net_desync(const Net *n, uint32_t *frame)
             (!found || n->mine[i].step < n->mine[!i].step)) /* both: the earlier */
             *frame = n->mine[i].frame, found = 1;
     return found;
+}
+
+int net_iface_up(const char *name)
+{
+#ifdef _WIN32
+    (void)name;
+    return 0;
+#else
+    struct ifaddrs *all;
+    if (getifaddrs(&all))
+        return 0;
+    int up = 0;
+    for (struct ifaddrs *a = all; a && !up; a = a->ifa_next)
+        up = !strcmp(a->ifa_name, name) && (a->ifa_flags & IFF_UP);
+    freeifaddrs(all);
+    return up;
+#endif
 }

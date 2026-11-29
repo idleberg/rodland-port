@@ -629,6 +629,18 @@ static void test_the_delay_comes_from_the_95th_percentile_ping(void)
     assert(net_pick_delay(rtt, 100, &median, &p95) == NET_MAX_DELAY);
 }
 
+/* What the AWDL warning asks of awdl0: loopback is always up, a made-up
+   interface never; Windows says no to both. */
+static void test_an_interface_is_up_or_not(void)
+{
+#ifdef _WIN32
+    assert(!net_iface_up("lo"));
+#else
+    assert(net_iface_up("lo") || net_iface_up("lo0"));
+#endif
+    assert(!net_iface_up("rodland0"));
+}
+
 int main(void)
 {
     test_the_delay_comes_from_the_95th_percentile_ping();
@@ -650,6 +662,7 @@ int main(void)
     test_silence_is_a_peer_that_left();
     test_a_joiner_without_a_host_gives_up();
     test_closing_says_bye();
+    test_an_interface_is_up_or_not();
     puts("net: ok");
     return 0;
 }

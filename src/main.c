@@ -505,6 +505,11 @@ int main(int argc, char **argv)
             message("Netplay", nerr);
             return 1;
         }
+#ifdef __APPLE__
+        if (net_iface_up("awdl0"))
+            fprintf(stderr, "rodland: netplay: AWDL (AirDrop/Handoff) is on: on Wi-Fi it adds lag spikes, "
+                            "see \"Wi-Fi between Macs\" in the README\n");
+#endif
         int waited = wait_for_peer(net, ren);
         if (waited) {
             net_close(net);

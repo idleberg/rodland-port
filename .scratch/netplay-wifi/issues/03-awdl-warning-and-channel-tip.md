@@ -10,7 +10,7 @@ Background: Apple offers no public API to calm AWDL. Game-streaming apps leave i
 
 **Status:** ready-for-agent
 
-- [ ] On macOS with `awdl0` up, starting `--host` or `--join` prints the AWDL warning once.
-- [ ] With `awdl0` down, and on Linux and Windows, no warning prints.
-- [ ] The README's Wi-Fi section has the router-channel tip and mentions the warning line.
-- [ ] `mise run test` passes, and the Windows build still builds.
+- [x] On macOS with `awdl0` up, starting `--host` or `--join` prints the AWDL warning once.
+- [x] With `awdl0` down, and on Linux and Windows, no warning prints.
+- [x] The README's Wi-Fi section has the router-channel tip and mentions the warning line.
+- [x] `mise run test` passes, and the Windows build still builds.

@@ -105,5 +105,8 @@ void net_hash(Net *n, uint32_t step, uint32_t frame, const uint8_t *ram, size_t 
 /* 1 with the frame (this peer's) of a Step the two peers hashed differently,
    else 0. */
 int net_desync(const Net *n, uint32_t *frame);
+/* 1 if this machine's interface name (e.g. "awdl0") is up, else 0; always 0
+   on Windows. */
+int net_iface_up(const char *name);
 
 #endif
