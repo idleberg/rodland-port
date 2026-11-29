@@ -1,4 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
+# before project(): else the binary needs the build machine's macOS. 11 is
+# Apple Silicon's first; Info.plist's LSMinimumSystemVersion (mise bundle) matches.
+# FORCE only over an empty one: older build dirs cached that; a -D one stays
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
+endif()
 project(rodland C)
 
 # Release unless asked otherwise (ADR 0014): what `mise play` builds, and

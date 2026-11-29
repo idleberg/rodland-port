@@ -12,6 +12,14 @@ run = """
 cmake -B build/darwin -G Ninja && cmake --build build/darwin --target rodland
 """
 
+[tasks."build:darwin:intel"]
+description = "Build for Intel Macs (x86-64) into build/darwin-intel; cross-compiles on Apple Silicon"
+run = """
+[ "$(uname)" = Darwin ] || { echo "build:darwin:intel: needs a Mac" >&2; exit 1; }
+cmake -B build/darwin-intel -G Ninja -DCMAKE_OSX_ARCHITECTURES=x86_64 &&
+cmake --build build/darwin-intel --target rodland
+"""
+
 [tasks."build:linux"]
 description = "Build for Linux (x86-64) into build/linux"
 run = """
@@ -55,6 +63,7 @@ cat > "$app/Info.plist" <<'EOF'
   <key>CFBundleName</key><string>Rodland</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
