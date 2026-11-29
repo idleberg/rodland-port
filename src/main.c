@@ -23,7 +23,9 @@
    player 1, the joiner player 2, and each peer's devices all drive its own
    player. Both wait for the other before booting. The port defaults to
    7777 and the delay to 3 Steps. The session is saved as net-host.log or
-   net-join.log, so two peers on one machine keep both.
+   net-join.log, so two peers on one machine keep both. Another ADF or
+   version, a peer silent for 5 s or one that quits or stops ends it: both
+   stop with the reason.
 
    Each player's stick byte: up $01, left $02, down $04, right $08, fire $80.
    Player 1 (JoyPort1) has no keys, as on the Amiga: the first gamepad's
@@ -336,7 +338,8 @@ static void save_stop(InputLog *s, const char *role)
     save_session(s, name);
 }
 
-/* Until the handshake is done: 0, or -1 if the window was closed first. */
+/* Until the handshake is done: 0, or -1 if the window was closed first
+   (or Ctrl+Q), or -2 if the session ended (told why). */
 static int wait_for_peer(Net *net, SDL_Renderer *ren)
 {
     SDL_SetWindowTitle(Window, "Rodland - waiting for peer");
@@ -347,6 +350,10 @@ static int wait_for_peer(Net *net, SDL_Renderer *ren)
                 (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_Q && (e.key.mod & SDL_KMOD_CTRL)))
                 return -1;
         net_pump(net, SDL_GetTicks());
+        if (net_stopped(net)) {
+            message("Netplay", net_stopped(net));
+            return -2;
+        }
         if (net_connected(net))
             break;
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
@@ -482,10 +489,11 @@ int main(int argc, char **argv)
             message("Netplay", nerr);
             return 1;
         }
-        if (wait_for_peer(net, ren)) {
+        int waited = wait_for_peer(net, ren);
+        if (waited) {
             net_close(net);
             SDL_Quit();
-            return 0;
+            return waited == -2;
         }
     }
     const char *role = host ? "-host" : join ? "-join" : "";
@@ -540,6 +548,8 @@ int main(int argc, char **argv)
                 snprintf(desync_stop, sizeof desync_stop, "desync at frame %X", (unsigned)desync_frame);
                 stop = desync_stop;
             }
+            if (!stop)
+                stop = net_stopped(net);
         }
         while (!stop && acc >= period) {
             if (src.log && Frame >= log.nframes) /* the log ran out: live from here */
@@ -594,6 +604,8 @@ int main(int argc, char **argv)
             reported = 1;
             if (Audio) /* the freeze is silent */
                 SDL_ClearAudioStream(Audio);
+            if (net) /* the game can't go on: the peer stops too, not stalls */
+                net_bye(net);
             fprintf(stderr, "rodland: frame %X: %s\n", (unsigned)Frame, stop);
             if (src.session)
                 save_stop(&session, role);

@@ -9,6 +9,10 @@
      READY  u8 2, u32 magic, u8 version, u8 delay            host, to each valid HELLO
      INPUT  u8 3, u32 next, u32 first, u32 hash_step, u32 hash, u8 n,
             n x (u8 joy, u8 nkeys, u8 keys[16])
+     REJECT u8 4, u32 magic, char reason[]                  host, to each bad HELLO;
+                                                            this layout in every version
+     BYE    u8 5                                            a few, by a peer that quits
+   A peer that hears nothing from the other for NET_LEFT_MS has lost it.
    next: the Step the sender needs from us next (all before it are in).
    first..first+n-1: every input of the sender's the receiver hasn't acked.
    hash: the FNV-1a of the sender's RAM after hash_step, its latest multiple
@@ -39,6 +43,7 @@
 #define NET_MAX_DELAY 30 /* Steps; keeps the unacked inputs under a packet's 64 */
 #define NET_ERR_LEN 160
 #define NET_HASH_EVERY 50 /* Steps; more than the peers can be apart (NET_MAX_DELAY) */
+#define NET_LEFT_MS 5000  /* a peer this long silent has left */
 
 /* One peer's input for one Step: its player's port byte and its game keys. */
 typedef struct {
@@ -53,6 +58,10 @@ typedef struct Net Net;
    addr ("host" or "host:port", IPv4). */
 Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
 Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
+/* Ends the session from this side: a few BYEs, so the peer stops at once
+   with "peer left"; net_pump does nothing after. Once only. */
+void net_bye(Net *n);
+/* net_bye, then frees n. */
 void net_close(Net *n);
 
 /* Receives everything pending and sends what's due: HELLOs while joining,
@@ -60,6 +69,11 @@ void net_close(Net *n);
 void net_pump(Net *n, uint64_t ms);
 /* 1 once the handshake is done, else 0. */
 int net_connected(const Net *n);
+/* Why the session ended, or NULL while it hasn't: the host's REJECT reason,
+   "no answer from the host" (joining), or "peer left" (NET_LEFT_MS
+   silent). A host waits for its joiner as long as it takes. Once ended,
+   net_pump does nothing. */
+const char *net_stopped(const Net *n);
 int net_delay(const Net *n);
 /* Queues in as this peer's input for step + delay, once per step: 1 if it
    was queued now, 0 if that step's was already. */

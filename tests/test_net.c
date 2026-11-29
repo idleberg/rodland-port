@@ -103,6 +103,27 @@ static void raw_hello(Raw *r)
     raw_send(r, h, sizeof h);
 }
 
+/* Sends a HELLO that's this one with p's first bytes; the reason the host's
+   REJECT gives, or NULL after 500 ms. */
+static const char *host_rejects(Net *h, Raw *r, const char *p, int n)
+{
+    static char why[200];
+    uint8_t hello[38] = {1, 'R', 'O', 'D', 'L', 2}, got[200];
+    memcpy(hello + 6, Sha, 32);
+    memcpy(hello, p, (size_t)n);
+    raw_send(r, hello, sizeof hello);
+    for (int i = 0; i < 500; i++, Ms++) {
+        net_pump(h, Ms);
+        int len = (int)recv(r->s, (char *)got, sizeof got - 1, 0);
+        if (len >= 5 && !memcmp(got, "\4RODL", 5)) {
+            memcpy(why, got + 5, (size_t)len - 5), why[len - 5] = 0;
+            return why;
+        }
+        nap();
+    }
+    return NULL;
+}
+
 /* The host's INPUT with this header and hash: its n records, or NULL if
    none came. */
 static const uint8_t *host_sends_hashed(Net *h, Raw *r, uint32_t next, uint32_t first, uint32_t hash_step,
@@ -433,6 +454,91 @@ static void test_a_hash_mismatch_desyncs_both_peers(void)
     net_close(j);
 }
 
+/* REJECT: u8 4, the magic, then the reason; a HELLO the host can't take
+   gets one each time and leaves the host waiting for the next. */
+static void test_a_bad_hello_gets_reject_with_the_reason(void)
+{
+    char err[NET_ERR_LEN];
+    Net *h = net_host(PORT, 2, Sha, err);
+    assert(h);
+    Raw r = raw_open();
+    const char *why = host_rejects(h, &r, "\1RODL\1", 6);
+    assert(why && !strcmp(why, "the host has netplay version 2, this rodland 1"));
+    assert((why = host_rejects(h, &r, "\1RODX", 5)) && !strcmp(why, "not Rodland netplay"));
+    assert((why = host_rejects(h, &r, "\1RODL\2\7", 7)) && !strcmp(why, "the host has a different ADF"));
+    assert(!net_connected(h));
+    raw_hello(&r);
+    static const uint8_t ready[7] = {2, 'R', 'O', 'D', 'L', 2, 2};
+    assert(host_sends(h, &r, ready, 7, 7));
+    raw_close(h, &r);
+}
+
+static int joiner_stopped(Net *h, Net *j)
+{
+    (void)h;
+    return net_stopped(j) != NULL;
+}
+
+/* A joiner with another ADF is turned away with the reason; the host waits on. */
+static void test_a_different_adf_is_rejected(void)
+{
+    static const uint8_t other[32] = {9};
+    char err[NET_ERR_LEN], addr[32];
+    Net *h = net_host(PORT, 2, Sha, err);
+    assert(h);
+    snprintf(addr, sizeof addr, "127.0.0.1:%d", PORT);
+    Net *j = net_join(addr, other, err);
+    assert(j);
+    assert(pump_until(h, j, joiner_stopped));
+    assert(strstr(net_stopped(j), "ADF"));
+    assert(!net_connected(j) && !net_connected(h) && !net_stopped(h));
+    net_close(h);
+    net_close(j);
+}
+
+/* A peer that goes quiet (killed: no BYE) has left after NET_LEFT_MS. */
+static void test_silence_is_a_peer_that_left(void)
+{
+    Net *h, *j;
+    pair(&h, &j, 2);
+    pump_a_while(h, j);
+    for (int i = 0; i < 5; i++) /* what the joiner sent is in */
+        net_pump(h, Ms), nap();
+    net_pump(h, Ms + NET_LEFT_MS - 10); /* the joiner, no longer pumped, is as quiet as a killed one */
+    assert(!net_stopped(h));
+    net_pump(h, Ms + NET_LEFT_MS);
+    assert(net_stopped(h) && !strcmp(net_stopped(h), "peer left"));
+    net_close(h);
+    net_close(j);
+}
+
+/* A joiner with nobody at the address gives up after NET_LEFT_MS. */
+static void test_a_joiner_without_a_host_gives_up(void)
+{
+    char err[NET_ERR_LEN], addr[32];
+    snprintf(addr, sizeof addr, "127.0.0.1:%d", PORT + 1);
+    Net *j = net_join(addr, Sha, err);
+    assert(j);
+    net_pump(j, Ms);
+    net_pump(j, Ms + NET_LEFT_MS - 1);
+    assert(!net_stopped(j));
+    net_pump(j, Ms + NET_LEFT_MS);
+    assert(net_stopped(j) && !strcmp(net_stopped(j), "no answer from the host"));
+    net_close(j);
+}
+
+/* A peer quitting says BYE: the other one stops at once, not NET_LEFT_MS on. */
+static void test_closing_says_bye(void)
+{
+    Net *h, *j;
+    pair(&h, &j, 2);
+    net_close(j);
+    for (int i = 0; i < 100 && !net_stopped(h); i++, Ms++)
+        net_pump(h, Ms), nap();
+    assert(net_stopped(h) && !strcmp(net_stopped(h), "peer left"));
+    net_close(h);
+}
+
 int main(void)
 {
     test_joiner_learns_the_hosts_delay();
@@ -445,6 +551,11 @@ int main(void)
     test_drop_all_answers_nothing();
     test_input_carries_the_latest_hash();
     test_a_hash_mismatch_desyncs_both_peers();
+    test_a_different_adf_is_rejected();
+    test_a_bad_hello_gets_reject_with_the_reason();
+    test_silence_is_a_peer_that_left();
+    test_a_joiner_without_a_host_gives_up();
+    test_closing_says_bye();
     puts("net: ok");
     return 0;
 }

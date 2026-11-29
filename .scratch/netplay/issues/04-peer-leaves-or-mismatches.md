@@ -12,6 +12,6 @@ Spec: [Netplay](../spec.md).
 
 **Blocked by:** 01 (Two instances play one game over loopback).
 
-- [ ] Joining with a different ADF stops the joiner with a reason that names the ADF.
-- [ ] Killing one peer mid-game (no `BYE`) stops the other with "peer left" within about 5 s.
-- [ ] Ctrl+Q on one peer stops the other at once.
+- [x] Joining with a different ADF stops the joiner with a reason that names the ADF.
+- [x] Killing one peer mid-game (no `BYE`) stops the other with "peer left" within about 5 s.
+- [x] Ctrl+Q on one peer stops the other at once.

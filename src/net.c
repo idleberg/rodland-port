@@ -29,6 +29,9 @@ typedef int Sock;
 #define PKT_HELLO 1
 #define PKT_READY 2
 #define PKT_INPUT 3
+#define PKT_REJECT 4
+#define PKT_BYE 5
+#define BYES 3 /* sent at once: one of them gets through */
 #define HELLO_LEN 38
 #define READY_LEN 7
 #define HELLO_MS 100
@@ -54,8 +57,11 @@ struct Net {
     int delay;
     uint8_t sha[32];
     uint64_t hello_at; /* joiner: when the last HELLO went */
+    uint64_t heard_at; /* when the peer last sent anything; joiner: from the first HELLO */
     int sent_hello;
     int drop; /* RODLAND_NET_DROP: the percentage of outgoing packets lost on purpose */
+    char why[NET_ERR_LEN]; /* why the session ended ("": it hasn't) */
+    int said_bye;          /* this peer ended it */
     /* the last two hashes each side took, by (step / NET_HASH_EVERY) % 2,
        so the Step one peer is at still has the other's; step 0: none */
     struct {
@@ -175,6 +181,7 @@ void net_close(Net *n)
 {
     if (!n)
         return;
+    net_bye(n);
     if (n->s != INVALID_SOCKET)
         closesock(n->s);
     free(n);
@@ -183,12 +190,24 @@ void net_close(Net *n)
 #endif
 }
 
-static void send_to_peer(Net *n, const uint8_t *buf, int len)
+static void send_to(Net *n, const struct sockaddr_in *to, const uint8_t *buf, int len)
 {
     /* lost like any datagram if it fails: the protocol resends */
     if (n->drop > 0 && rand() % 100 < n->drop)
         return;
-    sendto(n->s, (const char *)buf, len, 0, (const struct sockaddr *)&n->peer, sizeof n->peer);
+    sendto(n->s, (const char *)buf, len, 0, (const struct sockaddr *)to, sizeof *to);
+}
+
+static void send_to_peer(Net *n, const uint8_t *buf, int len) { send_to(n, &n->peer, buf, len); }
+
+void net_bye(Net *n)
+{
+    static const uint8_t bye[1] = {PKT_BYE};
+    if (n->said_bye || !n->has_peer || n->s == INVALID_SOCKET)
+        return;
+    for (int i = 0; i < BYES; i++)
+        send_to_peer(n, bye, sizeof bye);
+    n->said_bye = 1;
 }
 
 static int same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
@@ -196,11 +215,35 @@ static int same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
     return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
 }
 
+/* REJECT keeps this layout in every version, so any joiner can read why. */
+static void reject(Net *n, const struct sockaddr_in *to, const char *why)
+{
+    uint8_t r[5 + NET_ERR_LEN] = {PKT_REJECT};
+    put32(r + 1, MAGIC);
+    size_t len = strlen(why);
+    memcpy(r + 5, why, len);
+    send_to(n, to, r, (int)(5 + len)); /* to every bad HELLO: a lost one is asked for again */
+}
+
 static void on_hello(Net *n, const uint8_t *p, int len, const struct sockaddr_in *from)
 {
-    /* a mismatch is ignored: the joiner keeps waiting */
-    if (!n->host || len != HELLO_LEN || get32(p + 1) != MAGIC || p[5] != VERSION || memcmp(p + 6, n->sha, 32))
+    if (!n->host || len < 6) /* too short to say what it is: ignored */
         return;
+    char why[NET_ERR_LEN];
+    if (get32(p + 1) != MAGIC)
+        snprintf(why, sizeof why, "not Rodland netplay");
+    else if (p[5] != VERSION)
+        snprintf(why, sizeof why, "the host has netplay version %d, this rodland %d", VERSION, p[5]);
+    else if (len != HELLO_LEN)
+        return;
+    else if (memcmp(p + 6, n->sha, 32))
+        snprintf(why, sizeof why, "the host has a different ADF");
+    else
+        why[0] = 0;
+    if (why[0]) { /* the host waits on for another joiner */
+        reject(n, from, why);
+        return;
+    }
     if (!n->has_peer) {
         n->peer = *from, n->has_peer = 1;
         begin_lockstep(n);
@@ -217,6 +260,19 @@ static void on_ready(Net *n, const uint8_t *p, int len)
         return;
     n->delay = p[6];
     begin_lockstep(n);
+}
+
+/* The host's reason, printable ASCII only: it's drawn and shown as is. */
+static void on_reject(Net *n, const uint8_t *p, int len)
+{
+    if (n->host || n->connected || len < 5 || get32(p + 1) != MAGIC)
+        return;
+    int i = 0;
+    for (; i < len - 5 && i < NET_ERR_LEN - 1; i++)
+        n->why[i] = p[5 + i] >= 0x20 && p[5 + i] < 0x7F ? (char)p[5 + i] : '?';
+    n->why[i] = 0;
+    if (!i)
+        snprintf(n->why, sizeof n->why, "the host turned this one away");
 }
 
 /* Keeps the records the receiver needs next, in order; a duplicate or one
@@ -268,6 +324,10 @@ static void send_input(Net *n)
 void net_pump(Net *n, uint64_t ms)
 {
     uint8_t buf[2048];
+    if (n->why[0] || n->said_bye) /* ended: nothing more goes or comes */
+        return;
+    if (!n->host && !n->sent_hello) /* the host has this long to answer */
+        n->heard_at = ms;
     for (;;) {
         struct sockaddr_in from;
         socklen_t flen = sizeof from;
@@ -282,7 +342,17 @@ void net_pump(Net *n, uint64_t ms)
             on_ready(n, buf, len);
         else if (buf[0] == PKT_INPUT)
             on_input(n, buf, len);
+        else if (buf[0] == PKT_REJECT)
+            on_reject(n, buf, len);
+        else if (buf[0] == PKT_BYE && n->has_peer)
+            snprintf(n->why, sizeof n->why, "peer left");
+        if (n->has_peer && same_addr(&from, &n->peer)) /* the host's comes with its first HELLO */
+            n->heard_at = ms;
     }
+    if (n->has_peer && !n->why[0] && ms - n->heard_at >= NET_LEFT_MS)
+        snprintf(n->why, sizeof n->why, "%s", n->connected ? "peer left" : "no answer from the host");
+    if (n->why[0])
+        return;
     if (n->connected && (n->fresh || ms - n->sent_at >= RESEND_MS)) {
         send_input(n);
         n->sent_at = ms, n->fresh = 0;
@@ -298,6 +368,7 @@ void net_pump(Net *n, uint64_t ms)
 }
 
 int net_connected(const Net *n) { return n->connected; }
+const char *net_stopped(const Net *n) { return n->why[0] ? n->why : NULL; }
 int net_delay(const Net *n) { return n->delay; }
 int net_local(Net *n, uint32_t step, const NetInput *in)
 {
