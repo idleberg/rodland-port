@@ -129,6 +129,16 @@ static Net *open_net(uint16_t port, const uint8_t sha[32], char err[NET_ERR_LEN]
         net_close(n);
         return NULL;
     }
+    /* Latency-critical: Wi-Fi's voice queue (WMM). Unmarked if it fails.
+       ponytail: whether the voice type also shortens AWDL's off-channel trips is undocumented;
+       Windows ignores the marking without its QoS API, so it's left unmarked. */
+#if defined(__APPLE__)
+    int vo = NET_SERVICE_TYPE_VO;
+    setsockopt(n->s, SOL_SOCKET, SO_NET_SERVICE_TYPE, &vo, sizeof vo);
+#elif !defined(_WIN32)
+    int ef = 46 << 2; /* DSCP EF in the TOS byte */
+    setsockopt(n->s, IPPROTO_IP, IP_TOS, &ef, sizeof ef);
+#endif
     return n;
 }
 
