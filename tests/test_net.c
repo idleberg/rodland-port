@@ -290,6 +290,14 @@ static void test_input_carries_the_latest_hash(void)
     raw_close(h, &r);
 }
 
+/* The hash --hash-at-end prints is the same FNV-1a, by the published vectors. */
+static void test_fnv1a_matches_the_reference_vectors(void)
+{
+    assert(net_fnv1a((const uint8_t *)"", 0) == 0x811C9DC5u);
+    assert(net_fnv1a((const uint8_t *)"a", 1) == 0xE40C292Cu);
+    assert(net_fnv1a((const uint8_t *)"foobar", 6) == 0xBF9CF968u);
+}
+
 /* With every outgoing packet dropped, a HELLO gets no READY. */
 static void test_drop_all_answers_nothing(void)
 {
@@ -550,6 +558,7 @@ int main(void)
     test_64_records_a_packet_and_the_rings_wrap();
     test_drop_all_answers_nothing();
     test_input_carries_the_latest_hash();
+    test_fnv1a_matches_the_reference_vectors();
     test_a_hash_mismatch_desyncs_both_peers();
     test_a_different_adf_is_rejected();
     test_a_bad_hello_gets_reject_with_the_reason();

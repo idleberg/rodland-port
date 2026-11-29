@@ -2,7 +2,7 @@
    the port from the user's ADF and runs it at 50 Hz in a window, drawn
    through the display model.
 
-   rodland [--log <input log>] [<adf>]
+   rodland [--log <input log> [--hash-at-end]] [<adf>]
    rodland --host [<port>] [--delay <steps>] [<adf>]
    rodland --join <address>[:<port>] [<adf>]
 
@@ -10,7 +10,9 @@
    bundle's Resources), else the path remembered in the prefs dir, else an
    open-file dialog. It's only ever read. Without --log it plays
    live from boot; with it the window replays the log, then goes live once
-   it runs out. F11 or Alt+Enter toggles fullscreen; Ctrl+Q or closing the
+   it runs out. --hash-at-end prints, on stderr, the frame and the FNV-1a of
+   RAM where the log ran out or the replay stopped, to compare builds by.
+   F11 or Alt+Enter toggles fullscreen; Ctrl+Q or closing the
    window quits. The sound plays on the default audio device, or not at all
    if none opens.
 
@@ -376,6 +378,11 @@ static void merge_inputs(InputFrame *live, const NetInput in[2])
             live->keys[live->nkeys++] = in[p].keys[k];
 }
 
+static void print_hash(void)
+{
+    fprintf(stderr, "rodland: frame %X: hash %08X\n", (unsigned)Frame, (unsigned)net_fnv1a(ram, RAM_SIZE));
+}
+
 static int is_number(const char *s) { return *s && strspn(s, "0123456789") == strlen(s); }
 
 /* The stop reason over the frozen frame, wrapped to the screen's width. */
@@ -416,11 +423,13 @@ static int read_log(const char *path, const uint8_t *adf, size_t len, InputLog *
 int main(int argc, char **argv)
 {
     const char *adf_arg = NULL, *log_path = NULL, *join = NULL;
-    int host = 0, delay = -1, bad = 0; /* -1: not given */
+    int host = 0, delay = -1, bad = 0, hash_at_end = 0; /* -1: not given */
     long port = NET_PORT;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)
             log_path = argv[++i];
+        else if (strcmp(argv[i], "--hash-at-end") == 0)
+            hash_at_end = 1;
         else if (strcmp(argv[i], "--host") == 0) {
             host = 1;
             if (i + 1 < argc && is_number(argv[i + 1]))
@@ -434,8 +443,9 @@ int main(int argc, char **argv)
         else
             bad = 1;
     }
-    if (bad || (host && join) || (delay >= 0 && !host) || port < 1 || port > 65535) {
-        fputs("usage: rodland [--log <input log>] [<adf>]\n"
+    if (bad || (host && join) || (delay >= 0 && !host) || (hash_at_end && !log_path) || port < 1 ||
+        port > 65535) {
+        fputs("usage: rodland [--log <input log> [--hash-at-end]] [<adf>]\n"
               "       rodland --host [<port>] [--delay <steps>] [<adf>]\n"
               "       rodland --join <address>[:<port>] [<adf>]\n",
               stderr);
@@ -552,8 +562,11 @@ int main(int argc, char **argv)
                 stop = net_stopped(net);
         }
         while (!stop && acc >= period) {
-            if (src.log && Frame >= log.nframes) /* the log ran out: live from here */
+            if (src.log && Frame >= log.nframes) { /* the log ran out: live from here */
+                if (hash_at_end)
+                    print_hash();
                 src.log = NULL;
+            }
             if (net) {
                 NetInput mine = {.joy = (uint8_t)(read_joy(0) | read_joy(1)), .nkeys = keys.nkeys}, in[2];
                 memcpy(mine.keys, keys.keys, sizeof mine.keys);
@@ -607,6 +620,8 @@ int main(int argc, char **argv)
             if (net) /* the game can't go on: the peer stops too, not stalls */
                 net_bye(net);
             fprintf(stderr, "rodland: frame %X: %s\n", (unsigned)Frame, stop);
+            if (hash_at_end && src.log) /* stopped before the log ran out */
+                print_hash();
             if (src.session)
                 save_stop(&session, role);
             src.session = NULL; /* saved; quitting doesn't save it again */

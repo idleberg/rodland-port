@@ -390,11 +390,17 @@ int net_inputs(Net *n, uint32_t step, NetInput out[2])
     return 1;
 }
 
+uint32_t net_fnv1a(const uint8_t *p, size_t len)
+{
+    uint32_t h = 0x811C9DC5u;
+    for (size_t i = 0; i < len; i++)
+        h = (h ^ p[i]) * 0x01000193u;
+    return h;
+}
+
 void net_hash(Net *n, uint32_t step, uint32_t frame, const uint8_t *ram, size_t len)
 {
-    uint32_t h = 0x811C9DC5u; /* FNV-1a */
-    for (size_t i = 0; i < len; i++)
-        h = (h ^ ram[i]) * 0x01000193u;
+    uint32_t h = net_fnv1a(ram, len);
     int slot = (int)(step / NET_HASH_EVERY % 2);
     n->mine[slot].step = step, n->mine[slot].hash = h, n->mine[slot].frame = frame;
 }

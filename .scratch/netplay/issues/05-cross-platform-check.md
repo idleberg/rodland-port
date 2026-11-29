@@ -14,3 +14,7 @@ Spec: [Netplay](../spec.md).
 
 - [ ] `--hash-at-end` exists, and the same log prints the same line on macOS, Windows and Linux.
 - [ ] A macOS ↔ Windows game through at least one level load and a boss ends with no desync stop, and the two logs are byte-identical.
+
+## Comments
+
+- `--hash-at-end` is in (`rodland --log <log> --hash-at-end [<adf>]`). It prints `rodland: frame <F>: hash <H>` on stderr where the log runs out, or where the replay stops if that comes first. On macOS, the first 1000 lines of `tests/fixtures/session2.log` give `frame 3D5: hash 31A74F79` on every run. Windows and Linux are still to do, then the macOS ↔ Windows game.

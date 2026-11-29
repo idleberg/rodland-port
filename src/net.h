@@ -82,6 +82,8 @@ int net_local(Net *n, uint32_t step, const NetInput *in);
    joiner's), or 0 while the peer's hasn't arrived. Steps before the delay
    are empty on both sides. */
 int net_inputs(Net *n, uint32_t step, NetInput out[2]);
+/* The 32-bit FNV-1a of len bytes: the hash net_hash takes of RAM. */
+uint32_t net_fnv1a(const uint8_t *p, size_t len);
 /* Hashes ram as this peer's state after step, a multiple of NET_HASH_EVERY,
    reached at frame; it goes to the peer with the inputs. */
 void net_hash(Net *n, uint32_t step, uint32_t frame, const uint8_t *ram, size_t len);
