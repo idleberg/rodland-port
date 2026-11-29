@@ -24,7 +24,8 @@
    --host and --join play one game on two machines (net.h): the host is
    player 1, the joiner player 2, and each peer's devices all drive its own
    player. Both wait for the other before booting. The port defaults to
-   7777 and the delay to 3 Steps. The session is saved as net-host.log or
+   7777. Without --delay the host measures the ping for 2 s and picks the
+   delay; both print it. The session is saved as net-host.log or
    net-join.log, so two peers on one machine keep both. Another ADF or
    version, a peer silent for 5 s or one that quits or stops ends it: both
    stop with the reason.
@@ -345,12 +346,20 @@ static void save_stop(InputLog *s, const char *role)
 static int wait_for_peer(Net *net, SDL_Renderer *ren)
 {
     SDL_SetWindowTitle(Window, "Rodland - waiting for peer");
-    for (;;) {
+    /* a present waits for vsync, and a PING is answered at once: only when the window needs it */
+    for (int redraw = 1;; redraw = 0) {
         SDL_Event e;
         while (SDL_PollEvent(&e))
             if (e.type == SDL_EVENT_QUIT ||
                 (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_Q && (e.key.mod & SDL_KMOD_CTRL)))
                 return -1;
+            else if (e.type == SDL_EVENT_WINDOW_EXPOSED)
+                redraw = 1;
+        if (redraw) {
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_RenderClear(ren);
+            SDL_RenderPresent(ren);
+        }
         net_pump(net, SDL_GetTicks());
         if (net_stopped(net)) {
             message("Netplay", net_stopped(net));
@@ -358,10 +367,7 @@ static int wait_for_peer(Net *net, SDL_Renderer *ren)
         }
         if (net_connected(net))
             break;
-        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-        SDL_RenderClear(ren);
-        SDL_RenderPresent(ren);
-        SDL_Delay(10);
+        SDL_Delay(1);
     }
     SDL_SetWindowTitle(Window, "Rodland");
     return 0;
@@ -494,7 +500,7 @@ int main(int argc, char **argv)
     Net *net = NULL;
     if (host || join) {
         char nerr[NET_ERR_LEN];
-        if (!(net = host ? net_host((uint16_t)port, delay < 0 ? NET_DELAY : delay, sum, nerr)
+        if (!(net = host ? net_host((uint16_t)port, delay < 0 ? NET_AUTO_DELAY : delay, sum, nerr)
                          : net_join(join, sum, nerr))) {
             message("Netplay", nerr);
             return 1;
@@ -505,6 +511,13 @@ int main(int argc, char **argv)
             SDL_Quit();
             return waited == -2;
         }
+        uint32_t median, p95;
+        int d = net_delay(net);
+        if (net_ping(net, &median, &p95))
+            fprintf(stderr, "rodland: netplay: ping %u ms (95%%: %u ms), delay %d Steps (%d ms)\n",
+                    (unsigned)median, (unsigned)p95, d, d * NET_STEP_MS);
+        else
+            fprintf(stderr, "rodland: netplay: delay %d Steps (%d ms)\n", d, d * NET_STEP_MS);
     }
     const char *role = host ? "-host" : join ? "-join" : "";
     InputFrame keys = {0}; /* netplay: this peer's keys, until queued for a Step */

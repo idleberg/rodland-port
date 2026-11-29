@@ -94,11 +94,11 @@ static const uint8_t *host_sends(Net *h, Raw *r, const uint8_t *want, int head, 
     return NULL;
 }
 
-static const uint8_t Ready[] = {2, 'R', 'O', 'D', 'L', 2};
+static const uint8_t Ready[] = {2, 'R', 'O', 'D', 'L', 3};
 
 static void raw_hello(Raw *r)
 {
-    uint8_t h[38] = {1, 'R', 'O', 'D', 'L', 2};
+    uint8_t h[38] = {1, 'R', 'O', 'D', 'L', 3};
     memcpy(h + 6, Sha, 32);
     raw_send(r, h, sizeof h);
 }
@@ -108,7 +108,7 @@ static void raw_hello(Raw *r)
 static const char *host_rejects(Net *h, Raw *r, const char *p, int n)
 {
     static char why[200];
-    uint8_t hello[38] = {1, 'R', 'O', 'D', 'L', 2}, got[200];
+    uint8_t hello[38] = {1, 'R', 'O', 'D', 'L', 3}, got[200];
     memcpy(hello + 6, Sha, 32);
     memcpy(hello, p, (size_t)n);
     raw_send(r, hello, sizeof hello);
@@ -298,6 +298,46 @@ static void test_fnv1a_matches_the_reference_vectors(void)
     assert(net_fnv1a((const uint8_t *)"foobar", 6) == 0xBF9CF968u);
 }
 
+/* Without a fixed delay the host pings the joiner (PING: u8 6, u32 the
+   host's ms) every 20 ms for 2 s after its first HELLO, the joiner echoes
+   each (PONG: u8 7, the same u32), and only then comes READY, with the
+   delay from the round trips. This joiner echoes 260 ms early: an AWDL link. */
+static void test_the_auto_delay_handshake(void)
+{
+    char err[NET_ERR_LEN];
+    Net *h = net_host(PORT, NET_AUTO_DELAY, Sha, err);
+    assert(h);
+    Raw r = raw_open();
+    raw_hello(&r);
+    uint64_t from = Ms;
+    int pings = 0, ready = 0;
+    uint8_t p[64];
+    for (; !ready && Ms - from < 3000; Ms += 5) {
+        net_pump(h, Ms);
+        for (int got; (got = (int)recv(r.s, (char *)p, sizeof p, 0)) >= 0;) {
+            if (got == 5 && p[0] == 6) {
+                uint32_t sent = (uint32_t)p[1] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 8 | p[4];
+                assert(sent >= from && sent <= Ms); /* the ms it went at */
+                uint8_t pong[5] = {7};
+                put32(pong + 1, sent - 260);
+                raw_send(&r, pong, sizeof pong);
+                pings++;
+            } else if (got == 7 && !memcmp(p, Ready, 6)) {
+                assert(p[6] == 8 && Ms - from >= 2000);
+                ready = 1;
+            }
+        }
+        if (Ms - from == 500)
+            raw_hello(&r); /* one mid-probe gets no READY yet */
+        nap();
+    }
+    assert(ready && pings >= 90 && pings <= 110);
+    assert(net_connected(h) && net_delay(h) == 8);
+    uint32_t median, p95;
+    assert(net_ping(h, &median, &p95) && median >= 260 && median < 280 && p95 >= 260 && p95 < 280);
+    raw_close(h, &r);
+}
+
 /* With every outgoing packet dropped, a HELLO gets no READY. */
 static void test_drop_all_answers_nothing(void)
 {
@@ -349,6 +389,28 @@ static void test_joiner_learns_the_hosts_delay(void)
     Net *h, *j;
     pair(&h, &j, 5);
     assert(net_delay(h) == 5 && net_delay(j) == 5);
+    uint32_t median, p95;
+    assert(!net_ping(h, &median, &p95) && !net_ping(j, &median, &p95)); /* --delay: not measured */
+    net_close(h);
+    net_close(j);
+}
+
+/* Measured on loopback, the delay is the least, on both peers. */
+static void test_joiner_learns_the_measured_delay(void)
+{
+    char err[NET_ERR_LEN], addr[32];
+    Net *h = net_host(PORT, NET_AUTO_DELAY, Sha, err);
+    assert(h);
+    snprintf(addr, sizeof addr, "127.0.0.1:%d", PORT);
+    Net *j = net_join(addr, Sha, err);
+    assert(j);
+    uint64_t from = Ms;
+    for (; !both_connected(h, j) && Ms - from < 3000; Ms += 5) /* the fake clock no faster than loopback */
+        net_pump(h, Ms), net_pump(j, Ms), nap();
+    assert(both_connected(h, j) && Ms - from >= 2000); /* after the probe */
+    uint32_t median, p95;
+    assert(net_ping(h, &median, &p95) && p95 < 20);
+    assert(net_delay(h) == 2 && net_delay(j) == 2);
     net_close(h);
     net_close(j);
 }
@@ -470,13 +532,13 @@ static void test_a_bad_hello_gets_reject_with_the_reason(void)
     Net *h = net_host(PORT, 2, Sha, err);
     assert(h);
     Raw r = raw_open();
-    const char *why = host_rejects(h, &r, "\1RODL\1", 6);
-    assert(why && !strcmp(why, "the host has netplay version 2, this rodland 1"));
+    const char *why = host_rejects(h, &r, "\1RODL\2", 6); /* the version before the measured delay */
+    assert(why && !strcmp(why, "the host has netplay version 3, this rodland 2"));
     assert((why = host_rejects(h, &r, "\1RODX", 5)) && !strcmp(why, "not Rodland netplay"));
-    assert((why = host_rejects(h, &r, "\1RODL\2\7", 7)) && !strcmp(why, "the host has a different ADF"));
+    assert((why = host_rejects(h, &r, "\1RODL\3\7", 7)) && !strcmp(why, "the host has a different ADF"));
     assert(!net_connected(h));
     raw_hello(&r);
-    static const uint8_t ready[7] = {2, 'R', 'O', 'D', 'L', 2, 2};
+    static const uint8_t ready[7] = {2, 'R', 'O', 'D', 'L', 3, 2};
     assert(host_sends(h, &r, ready, 7, 7));
     raw_close(h, &r);
 }
@@ -547,13 +609,36 @@ static void test_closing_says_bye(void)
     net_close(h);
 }
 
+/* Half the 95th-percentile round trip, in Steps rounded up, plus 1, kept to
+   2..NET_MAX_DELAY; the median and the 95th percentile come back too. */
+static void test_the_delay_comes_from_the_95th_percentile_ping(void)
+{
+    uint32_t rtt[100], median, p95;
+    for (int i = 0; i < 100; i++)
+        rtt[i] = 8;
+    assert(net_pick_delay(rtt, 100, &median, &p95) == 2 && median == 8 && p95 == 8);
+    for (int i = 0; i < 100; i++)
+        rtt[i] = 281;
+    assert(net_pick_delay(rtt, 100, &median, &p95) == 9); /* 140.5 ms is 8 Steps rounded up */
+    for (int i = 0; i < 100; i++) /* AWDL: each ping lands at another point of its cycle */
+        rtt[i] = 80 + (uint32_t)(i * 37 % 100) * 2;
+    int d = net_pick_delay(rtt, 100, &median, &p95);
+    assert(d >= 7 && d <= 8 && median >= 170 && median <= 190 && p95 >= 260 && p95 <= 280);
+    for (int i = 0; i < 100; i++)
+        rtt[i] = 5000;
+    assert(net_pick_delay(rtt, 100, &median, &p95) == NET_MAX_DELAY);
+}
+
 int main(void)
 {
+    test_the_delay_comes_from_the_95th_percentile_ping();
     test_joiner_learns_the_hosts_delay();
+    test_joiner_learns_the_measured_delay();
     test_peers_play_the_same_inputs("0");
     test_peers_play_the_same_inputs("20"); /* a fifth of each side's packets lost */
     test_a_missing_input_stalls();
     test_the_wire_format();
+    test_the_auto_delay_handshake();
     test_duplicate_and_stale_records_are_dropped();
     test_64_records_a_packet_and_the_rings_wrap();
     test_drop_all_answers_nothing();

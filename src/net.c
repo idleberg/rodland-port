@@ -25,12 +25,17 @@ typedef int Sock;
 #endif
 
 #define MAGIC 0x524F444Cu /* "RODL" */
-#define VERSION 2
+#define VERSION 3
 #define PKT_HELLO 1
 #define PKT_READY 2
 #define PKT_INPUT 3
 #define PKT_REJECT 4
 #define PKT_BYE 5
+#define PKT_PING 6
+#define PKT_PONG 7
+#define PING_LEN 5
+#define PROBE_MS 2000 /* several AWDL cycles */
+#define MAX_PINGS 128 /* more than PROBE_MS / RESEND_MS */
 #define BYES 3 /* sent at once: one of them gets through */
 #define HELLO_LEN 38
 #define READY_LEN 7
@@ -54,7 +59,11 @@ struct Net {
     struct sockaddr_in peer;
     int has_peer;  /* host: a valid HELLO came; joiner: always (the address given) */
     int connected; /* the handshake is done */
-    int delay;
+    int delay;     /* host: NET_AUTO_DELAY until the probe picks it */
+    uint64_t probe_at, ping_at; /* host: the first HELLO came, the last PING went */
+    uint32_t rtt[MAX_PINGS];    /* host: the round trips the PONGs gave */
+    int pings, pongs, measured;
+    uint32_t median, p95;
     uint8_t sha[32];
     uint64_t hello_at; /* joiner: when the last HELLO went */
     uint64_t heard_at; /* when the peer last sent anything; joiner: from the first HELLO */
@@ -144,7 +153,7 @@ static Net *open_net(uint16_t port, const uint8_t sha[32], char err[NET_ERR_LEN]
 
 Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[NET_ERR_LEN])
 {
-    if (delay < 0 || delay > NET_MAX_DELAY) {
+    if (delay < NET_AUTO_DELAY || delay > NET_MAX_DELAY) {
         snprintf(err, NET_ERR_LEN, "the delay has to be 0..%d", NET_MAX_DELAY);
         return NULL;
     }
@@ -235,7 +244,15 @@ static void reject(Net *n, const struct sockaddr_in *to, const char *why)
     send_to(n, to, r, (int)(5 + len)); /* to every bad HELLO: a lost one is asked for again */
 }
 
-static void on_hello(Net *n, const uint8_t *p, int len, const struct sockaddr_in *from)
+static void send_ready(Net *n)
+{
+    uint8_t r[READY_LEN] = {PKT_READY};
+    put32(r + 1, MAGIC);
+    r[5] = VERSION, r[6] = (uint8_t)n->delay;
+    send_to_peer(n, r, sizeof r);
+}
+
+static void on_hello(Net *n, const uint8_t *p, int len, const struct sockaddr_in *from, uint64_t ms)
 {
     if (!n->host || len < 6) /* too short to say what it is: ignored */
         return;
@@ -256,12 +273,52 @@ static void on_hello(Net *n, const uint8_t *p, int len, const struct sockaddr_in
     }
     if (!n->has_peer) {
         n->peer = *from, n->has_peer = 1;
-        begin_lockstep(n);
+        if (n->delay == NET_AUTO_DELAY)
+            n->probe_at = ms; /* READY once the probe is done (net_pump) */
+        else
+            begin_lockstep(n);
     }
-    uint8_t r[READY_LEN] = {PKT_READY};
-    put32(r + 1, MAGIC);
-    r[5] = VERSION, r[6] = (uint8_t)n->delay;
-    send_to_peer(n, r, sizeof r); /* to every HELLO: a lost READY is asked for again */
+    if (n->connected)
+        send_ready(n); /* to every HELLO: a lost READY is asked for again */
+}
+
+/* The host's PING comes straight back: the round trip is all it measures. */
+static void on_ping(Net *n, const uint8_t *p, int len)
+{
+    if (n->host || len != PING_LEN)
+        return;
+    uint8_t r[PING_LEN] = {PKT_PONG};
+    memcpy(r + 1, p + 1, 4);
+    send_to_peer(n, r, sizeof r);
+}
+
+static void on_pong(Net *n, const uint8_t *p, int len, uint64_t ms)
+{
+    uint32_t sent = get32(p + 1);
+    if (!n->host || n->connected || len != PING_LEN || n->pongs == MAX_PINGS ||
+        (uint32_t)ms - sent > PROBE_MS) /* not a PING of this probe's */
+        return;
+    n->rtt[n->pongs++] = (uint32_t)ms - sent;
+}
+
+/* Host, between the first HELLO and READY: a PING every Step for PROBE_MS,
+   then the delay from the round trips.
+   ponytail: the delay stays fixed for the session (ADR 0017). If the link
+   changes mid-game, the host could announce "delay D from Step S" (Age of
+   Empires style). */
+static void probe(Net *n, uint64_t ms)
+{
+    if (ms - n->probe_at >= PROBE_MS) {
+        n->delay = net_pick_delay(n->rtt, n->pongs, &n->median, &n->p95);
+        n->measured = n->pongs > 0;
+        begin_lockstep(n);
+        send_ready(n);
+    } else if (!n->pings || ms - n->ping_at >= RESEND_MS) {
+        uint8_t r[PING_LEN] = {PKT_PING};
+        put32(r + 1, (uint32_t)ms);
+        send_to_peer(n, r, sizeof r);
+        n->ping_at = ms, n->pings++;
+    }
 }
 
 static void on_ready(Net *n, const uint8_t *p, int len)
@@ -347,7 +404,11 @@ void net_pump(Net *n, uint64_t ms)
         if (len < 1 || (n->has_peer && !same_addr(&from, &n->peer)))
             continue;
         if (buf[0] == PKT_HELLO)
-            on_hello(n, buf, len, &from);
+            on_hello(n, buf, len, &from, ms);
+        else if (buf[0] == PKT_PING)
+            on_ping(n, buf, len);
+        else if (buf[0] == PKT_PONG)
+            on_pong(n, buf, len, ms);
         else if (buf[0] == PKT_READY)
             on_ready(n, buf, len);
         else if (buf[0] == PKT_INPUT)
@@ -363,6 +424,8 @@ void net_pump(Net *n, uint64_t ms)
         snprintf(n->why, sizeof n->why, "%s", n->connected ? "peer left" : "no answer from the host");
     if (n->why[0])
         return;
+    if (n->host && n->has_peer && !n->connected)
+        probe(n, ms);
     if (n->connected && (n->fresh || ms - n->sent_at >= RESEND_MS)) {
         send_input(n);
         n->sent_at = ms, n->fresh = 0;
@@ -380,6 +443,11 @@ void net_pump(Net *n, uint64_t ms)
 int net_connected(const Net *n) { return n->connected; }
 const char *net_stopped(const Net *n) { return n->why[0] ? n->why : NULL; }
 int net_delay(const Net *n) { return n->delay; }
+int net_ping(const Net *n, uint32_t *median, uint32_t *p95)
+{
+    *median = n->median, *p95 = n->p95;
+    return n->measured;
+}
 int net_local(Net *n, uint32_t step, const NetInput *in)
 {
     if (!n->connected || step + (uint32_t)n->delay != n->local_next)
@@ -398,6 +466,24 @@ int net_inputs(Net *n, uint32_t step, NetInput out[2])
     out[!n->host] = before ? none : n->local[step % RING];
     out[n->host] = before ? none : n->remote[step % RING];
     return 1;
+}
+
+static int by_value(const void *a, const void *b)
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return (x > y) - (x < y);
+}
+
+int net_pick_delay(uint32_t *rtt_ms, int n, uint32_t *median, uint32_t *p95)
+{
+    *median = *p95 = 0;
+    if (n <= 0)
+        return NET_DELAY;
+    qsort(rtt_ms, (size_t)n, sizeof *rtt_ms, by_value);
+    *median = rtt_ms[n / 2];
+    *p95 = rtt_ms[(n * 95 + 99) / 100 - 1]; /* nearest rank */
+    uint32_t d = (*p95 + 2 * NET_STEP_MS - 1) / (2 * NET_STEP_MS) + 1; /* half, rounded up to a Step */
+    return d < 2 ? 2 : d > NET_MAX_DELAY ? NET_MAX_DELAY : (int)d;
 }
 
 uint32_t net_fnv1a(const uint8_t *p, size_t len)

@@ -66,6 +66,10 @@ _Avoid_: frame, step
 One call of the port's frame step (`CoreStep`), on one input from the frontend. Usually one frame, but a load runs all its frames inside one step. Netplay's lockstep counts steps, not frames.
 _Avoid_: tick, frame
 
+**Delay**:
+In netplay, how many steps after it's read a peer's input is played on both machines, so it has time to reach the other peer. The host picks it from the measured ping before the game starts (or `--delay` sets it), and it stays fixed for the session.
+_Avoid_: lag, latency, input lag
+
 **Task**:
 One coroutine in the game's cooperative scheduler, with its own stack, run once per pass of the list it belongs to (the VBL list or the main list).
 _Avoid_: thread, process, job

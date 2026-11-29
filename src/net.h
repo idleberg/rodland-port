@@ -6,7 +6,12 @@
 
    Wire format, big-endian, one datagram each:
      HELLO  u8 1, u32 magic, u8 version, u8 adf_sha256[32]   joiner, every 100 ms
-     READY  u8 2, u32 magic, u8 version, u8 delay            host, to each valid HELLO
+     READY  u8 2, u32 magic, u8 version, u8 delay            host, to each valid HELLO,
+                                                            and once the probe is done
+     PING   u8 6, u32 ms                                     host, every 20 ms for 2 s
+                                                            after the first valid HELLO
+                                                            (the probe: no --delay)
+     PONG   u8 7, u32 ms                                     joiner, the PING's ms, at once
      INPUT  u8 3, u32 next, u32 first, u32 hash_step, u32 hash, u8 n,
             n x (u8 joy, u8 nkeys, u8 keys[16])
      REJECT u8 4, u32 magic, char reason[]                  host, to each bad HELLO;
@@ -39,8 +44,10 @@
 #include <stdint.h>
 
 #define NET_PORT 7777
-#define NET_DELAY 3
-#define NET_MAX_DELAY 30 /* Steps; keeps the unacked inputs under a packet's 64 */
+#define NET_AUTO_DELAY (-1) /* net_host: measure the ping and pick the delay */
+#define NET_DELAY 3         /* Steps: the auto delay if no ping came back */
+#define NET_MAX_DELAY 30    /* Steps; keeps the unacked inputs under a packet's 64 */
+#define NET_STEP_MS 20
 #define NET_ERR_LEN 160
 #define NET_HASH_EVERY 50 /* Steps; more than the peers can be apart (NET_MAX_DELAY) */
 #define NET_LEFT_MS 5000  /* a peer this long silent has left */
@@ -55,7 +62,8 @@ typedef struct {
 typedef struct Net Net;
 
 /* NULL with the reason in err. The host binds port; the joiner sends to
-   addr ("host" or "host:port", IPv4). */
+   addr ("host" or "host:port", IPv4). delay: 0..NET_MAX_DELAY Steps, or
+   NET_AUTO_DELAY to pick it from the round trips before READY. */
 Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
 Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
 /* Ends the session from this side: a few BYEs, so the peer stops at once
@@ -82,6 +90,13 @@ int net_local(Net *n, uint32_t step, const NetInput *in);
    joiner's), or 0 while the peer's hasn't arrived. Steps before the delay
    are empty on both sides. */
 int net_inputs(Net *n, uint32_t step, NetInput out[2]);
+/* The delay for n round trips (ms, sorted in place): half the 95th
+   percentile in Steps, rounded up, plus 1, kept to 2..NET_MAX_DELAY;
+   NET_DELAY if n is 0. Also gives the median and the 95th percentile. */
+int net_pick_delay(uint32_t *rtt_ms, int n, uint32_t *median, uint32_t *p95);
+/* The host's measured median and 95th-percentile ping: 1, or 0 if it
+   didn't measure (a fixed delay, or the joiner). */
+int net_ping(const Net *n, uint32_t *median, uint32_t *p95);
 /* The 32-bit FNV-1a of len bytes: the hash net_hash takes of RAM. */
 uint32_t net_fnv1a(const uint8_t *p, size_t len);
 /* Hashes ram as this peer's state after step, a multiple of NET_HASH_EVERY,
