@@ -11,7 +11,11 @@ void (*RunnerStepHook)(uint32_t at, uint64_t ns);
 uint64_t host_ns(void)
 {
     struct timespec t;
+#ifdef _WIN32
+    timespec_get(&t, TIME_UTC); /* MSVC has no clock_gettime; wall clock is close enough for step timing */
+#else
     clock_gettime(CLOCK_MONOTONIC, &t);
+#endif
     return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 }
 
