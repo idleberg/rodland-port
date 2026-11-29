@@ -526,6 +526,8 @@ int main(int argc, char **argv)
        not: the first step sets one, and the screen stays black until then) */
     int running = 1, stepped = Cop1lc != 0, reported = 0;
     int shown = -1; /* of the step's waited frames, then its own (NWaited) */
+    uint64_t stall_at = 0, stall_ms = 0, stall_max = 0; /* netplay: time spent waiting for the peer */
+    unsigned stalls = 0;
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -596,6 +598,12 @@ int main(int argc, char **argv)
             src.live.nkeys = 0; /* delivered */
             stepped = 1;
         }
+        if (waiting && !stall_at)
+            stall_at = SDL_GetTicks(), stalls++;
+        else if (!waiting && stall_at) {
+            uint64_t d = SDL_GetTicks() - stall_at;
+            stall_ms += d, stall_max = d > stall_max ? d : stall_max, stall_at = 0;
+        }
         if (stepped && !stop) { /* only the newest frame is shown; stopped, the last whole one stays */
             static char display_stop[DISPLAY_ERR_LEN + 16];
             if (DisplayRender(ram, Cop1lc, pixels, err)) {
@@ -643,6 +651,9 @@ int main(int argc, char **argv)
             snprintf(name, sizeof name, "net%s.log", role);
         save_session(&session, name);
     }
+    if (net)
+        fprintf(stderr, "rodland: netplay: %u Steps, %u stalls, %llu ms stalled, longest %llu ms\n",
+                (unsigned)steps, stalls, (unsigned long long)stall_ms, (unsigned long long)stall_max);
     net_close(net);
     SDL_Quit();
     return 0;
