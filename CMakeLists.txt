@@ -69,8 +69,15 @@ if(NOT MSVC)
   target_link_libraries(rodland-render PRIVATE m)
 endif()
 
+# Netplay's UDP lockstep (ADR 0017): no SDL, so its test links it alone.
+add_library(rodland_net STATIC src/net.c)
+target_include_directories(rodland_net PUBLIC src)
+if(WIN32)
+  target_link_libraries(rodland_net PUBLIC ws2_32)
+endif()
+
 add_executable(rodland src/main.c)
-target_link_libraries(rodland PRIVATE rodland_core rodland_display SDL3::SDL3-static)
+target_link_libraries(rodland PRIVATE rodland_core rodland_display rodland_net SDL3::SDL3-static)
 
 add_executable(rodland-extract tools/rodland-extract.c)
 target_link_libraries(rodland-extract PRIVATE rodland_disk)
@@ -99,6 +106,10 @@ add_test(NAME blit COMMAND test_blit)
 add_executable(test_paula tests/test_paula.c)
 target_link_libraries(test_paula PRIVATE rodland_core)
 add_test(NAME paula COMMAND test_paula)
+
+add_executable(test_net tests/test_net.c)
+target_link_libraries(test_net PRIVATE rodland_net)
+add_test(NAME net COMMAND test_net)
 
 add_executable(test_reflog tests/test_reflog.c)
 target_link_libraries(test_reflog PRIVATE rodland_reflog)

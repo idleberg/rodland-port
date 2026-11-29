@@ -59,8 +59,12 @@ One vertical-blank interrupt, 50 per second, counted from when the game installs
 _Avoid_: tick, VBL count
 
 **Tick**:
-One step of the game's own clock (`TickCount`), advanced once per frame unless the game is paused. Tasks wait in ticks.
-_Avoid_: frame
+One advance of the game's own clock (`TickCount`), once per frame unless the game is paused. Tasks wait in ticks.
+_Avoid_: frame, step
+
+**Step**:
+One call of the port's frame step (`CoreStep`), on one input from the frontend. Usually one frame, but a load runs all its frames inside one step. Netplay's lockstep counts steps, not frames.
+_Avoid_: tick, frame
 
 **Task**:
 One coroutine in the game's cooperative scheduler, with its own stack, run once per pass of the list it belongs to (the VBL list or the main list).

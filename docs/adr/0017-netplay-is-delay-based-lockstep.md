@@ -1,0 +1,5 @@
+# Netplay is delay-based lockstep, no rollback
+
+Netplay (`--host` / `--join`) runs the whole game on both machines and sends only input. The core's state depends only on the ADF and the input for each Step: the random seed is in emulated RAM, a live load takes its nominal time, and no host clock reaches the core. So two peers that feed the same input to every Step play the same game. Each peer sends its own input for Step `s + delay` while it runs Step `s`, and stalls until the peer's input for the Step it's on arrives. The host is player 1 and the joiner player 2, as on one machine. The frontend does all of it; the core doesn't change, so parity (ADR 0001) is untouched.
+
+We don't do rollback (GGPO-style prediction and re-simulation), joining a game in progress, or resyncing after a desync, because all three need a savestate. Tasks are native coroutines (ADR 0006), and their stacks can't be captured or restored. Both peers boot together, the delay is fixed for the session (3 Steps, 60 ms, by default), and a desync ends the game. For a co-op platformer on a LAN or a nearby link that delay doesn't hurt.

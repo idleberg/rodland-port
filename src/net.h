@@ -1,0 +1,61 @@
+/* Netplay: two peers in delay-based lockstep over UDP (ADR 0017). The host
+   is player 1, the joiner player 2. Each Step a peer queues its own input
+   for Step + delay and runs the Step once both peers' inputs for it are in,
+   so both feed the core the same input and play the same game. No SDL: the
+   caller passes the clock in.
+
+   Wire format, big-endian, one datagram each:
+     HELLO  u8 1, u32 magic, u8 version, u8 adf_sha256[32]   joiner, every 100 ms
+     READY  u8 2, u32 magic, u8 version, u8 delay            host, to each valid HELLO
+     INPUT  u8 3, u32 next, u32 first, u8 n, n x (u8 joy, u8 nkeys, u8 keys[16])
+   next: the Step the sender needs from us next (all before it are in).
+   first..first+n-1: every input of the sender's the receiver hasn't acked.
+
+   ponytail: no time sync between the peers; one whose clock runs fast just
+   stalls now and then. Add a GGPO-style frame-advantage slowdown if that
+   micro-stutter shows.
+   ponytail: no NAT traversal, and IPv4 only: forward the port or use a VPN
+   such as Tailscale. UDP hole punching through a rendezvous server can come
+   later. */
+#ifndef NET_H
+#define NET_H
+
+#include "reflog.h" /* INPUT_MAX_KEYS */
+
+#include <stdint.h>
+
+#define NET_PORT 7777
+#define NET_DELAY 3
+#define NET_MAX_DELAY 30 /* Steps; keeps the unacked inputs under a packet's 64 */
+#define NET_ERR_LEN 160
+
+/* One peer's input for one Step: its player's port byte and its game keys. */
+typedef struct {
+    uint8_t joy;
+    uint8_t nkeys;
+    uint8_t keys[INPUT_MAX_KEYS];
+} NetInput;
+
+typedef struct Net Net;
+
+/* NULL with the reason in err. The host binds port; the joiner sends to
+   addr ("host" or "host:port", IPv4). */
+Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
+Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
+void net_close(Net *n);
+
+/* Receives everything pending and sends what's due: HELLOs while joining,
+   an INPUT when there's new input or 20 ms have passed. ms: a monotonic clock. */
+void net_pump(Net *n, uint64_t ms);
+/* 1 once the handshake is done, else 0. */
+int net_connected(const Net *n);
+int net_delay(const Net *n);
+/* Queues in as this peer's input for step + delay, once per step: 1 if it
+   was queued now, 0 if that step's was already. */
+int net_local(Net *n, uint32_t step, const NetInput *in);
+/* 1 with both players' inputs for step (out[0] the host's, out[1] the
+   joiner's), or 0 while the peer's hasn't arrived. Steps before the delay
+   are empty on both sides. */
+int net_inputs(Net *n, uint32_t step, NetInput out[2]);
+
+#endif

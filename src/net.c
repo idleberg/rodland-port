@@ -1,0 +1,301 @@
+/* Netplay transport and lockstep: see net.h. */
+#include "net.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+typedef SOCKET Sock;
+#define closesock closesocket
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+typedef int Sock;
+#define INVALID_SOCKET (-1)
+#define closesock close
+#endif
+
+#define MAGIC 0x524F444Cu /* "RODL" */
+#define VERSION 1
+#define PKT_HELLO 1
+#define PKT_READY 2
+#define PKT_INPUT 3
+#define HELLO_LEN 38
+#define READY_LEN 7
+#define HELLO_MS 100
+#define RESEND_MS 20 /* a Step: the keepalive, and the resend of whatever was lost */
+#define RING 128     /* Steps: more than the unacked or the received-ahead ever reach */
+#define MAX_RECORDS 64
+#define RECORD (2 + INPUT_MAX_KEYS)
+#define INPUT_HEAD 10
+
+struct Net {
+    NetInput local[RING];  /* this peer's, by Step */
+    NetInput remote[RING]; /* the peer's, by Step */
+    uint32_t local_next;   /* the Step net_local queues next */
+    uint32_t remote_next;  /* the Step the peer's input is needed for next: all before it are in */
+    uint32_t peer_next;    /* the same, the peer's: what of ours it still needs */
+    uint64_t sent_at;
+    int fresh; /* local input queued since the last INPUT */
+    Sock s;
+    int host;
+    struct sockaddr_in peer;
+    int has_peer;  /* host: a valid HELLO came; joiner: always (the address given) */
+    int connected; /* the handshake is done */
+    int delay;
+    uint8_t sha[32];
+    uint64_t hello_at; /* joiner: when the last HELLO went */
+    int sent_hello;
+};
+
+static void put32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24), p[1] = (uint8_t)(v >> 16), p[2] = (uint8_t)(v >> 8), p[3] = (uint8_t)v;
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static void sock_error(char err[NET_ERR_LEN], const char *what)
+{
+#ifdef _WIN32
+    snprintf(err, NET_ERR_LEN, "%s: Winsock error %d", what, WSAGetLastError());
+#else
+    snprintf(err, NET_ERR_LEN, "%s: %s", what, strerror(errno));
+#endif
+}
+
+/* A non-blocking UDP socket bound to port (0: any). */
+static Net *open_net(uint16_t port, const uint8_t sha[32], char err[NET_ERR_LEN])
+{
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa)) {
+        snprintf(err, NET_ERR_LEN, "can't start Winsock");
+        return NULL;
+    }
+#endif
+    Net *n = calloc(1, sizeof *n);
+    if (!n) {
+        snprintf(err, NET_ERR_LEN, "out of memory");
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return NULL;
+    }
+    memcpy(n->sha, sha, sizeof n->sha);
+    n->s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    struct sockaddr_in a = {0};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    a.sin_port = htons(port);
+#ifdef _WIN32
+    u_long on = 1;
+    int nonblock = n->s != INVALID_SOCKET && ioctlsocket(n->s, FIONBIO, &on) == 0;
+#else
+    int nonblock = n->s != INVALID_SOCKET && fcntl(n->s, F_SETFL, fcntl(n->s, F_GETFL) | O_NONBLOCK) == 0;
+#endif
+    if (!nonblock || bind(n->s, (struct sockaddr *)&a, sizeof a)) {
+        char what[32];
+        snprintf(what, sizeof what, "can't use UDP port %u", port);
+        sock_error(err, what);
+        net_close(n);
+        return NULL;
+    }
+    return n;
+}
+
+Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[NET_ERR_LEN])
+{
+    if (delay < 0 || delay > NET_MAX_DELAY) {
+        snprintf(err, NET_ERR_LEN, "the delay has to be 0..%d", NET_MAX_DELAY);
+        return NULL;
+    }
+    Net *n = open_net(port, adf_sha256, err);
+    if (n)
+        n->host = 1, n->delay = delay;
+    return n;
+}
+
+/* Both peers know the Steps before the delay are empty: nobody sends them. */
+static void begin_lockstep(Net *n)
+{
+    n->local_next = n->remote_next = n->peer_next = (uint32_t)n->delay;
+    n->connected = 1;
+}
+
+Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_LEN])
+{
+    char name[256], port[8] = "7777";
+    snprintf(name, sizeof name, "%s", addr);
+    char *colon = strrchr(name, ':');
+    if (colon) {
+        *colon = 0;
+        snprintf(port, sizeof port, "%s", colon + 1);
+    }
+    Net *n = open_net(0, adf_sha256, err);
+    if (!n)
+        return NULL;
+    struct addrinfo hint = {0}, *res;
+    hint.ai_family = AF_INET;
+    hint.ai_socktype = SOCK_DGRAM;
+    if (getaddrinfo(name, port, &hint, &res)) {
+        snprintf(err, NET_ERR_LEN, "can't find %s", addr);
+        net_close(n);
+        return NULL;
+    }
+    memcpy(&n->peer, res->ai_addr, sizeof n->peer);
+    freeaddrinfo(res);
+    n->has_peer = 1;
+    return n;
+}
+
+void net_close(Net *n)
+{
+    if (!n)
+        return;
+    if (n->s != INVALID_SOCKET)
+        closesock(n->s);
+    free(n);
+#ifdef _WIN32
+    WSACleanup();
+#endif
+}
+
+static void send_to_peer(Net *n, const uint8_t *buf, int len)
+{
+    /* lost like any datagram if it fails: the protocol resends */
+    sendto(n->s, (const char *)buf, len, 0, (const struct sockaddr *)&n->peer, sizeof n->peer);
+}
+
+static int same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
+{
+    return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
+}
+
+static void on_hello(Net *n, const uint8_t *p, int len, const struct sockaddr_in *from)
+{
+    /* a mismatch is ignored: the joiner keeps waiting */
+    if (!n->host || len != HELLO_LEN || get32(p + 1) != MAGIC || p[5] != VERSION || memcmp(p + 6, n->sha, 32))
+        return;
+    if (!n->has_peer) {
+        n->peer = *from, n->has_peer = 1;
+        begin_lockstep(n);
+    }
+    uint8_t r[READY_LEN] = {PKT_READY};
+    put32(r + 1, MAGIC);
+    r[5] = VERSION, r[6] = (uint8_t)n->delay;
+    send_to_peer(n, r, sizeof r); /* to every HELLO: a lost READY is asked for again */
+}
+
+static void on_ready(Net *n, const uint8_t *p, int len)
+{
+    if (n->host || n->connected || len != READY_LEN || get32(p + 1) != MAGIC || p[5] != VERSION || p[6] > NET_MAX_DELAY)
+        return;
+    n->delay = p[6];
+    begin_lockstep(n);
+}
+
+/* Keeps the records the receiver needs next, in order; a duplicate or one
+   already in is dropped. first can't be past remote_next: the sender starts
+   from what we acked. */
+static void on_input(Net *n, const uint8_t *p, int len)
+{
+    if (!n->connected || len < INPUT_HEAD || len != INPUT_HEAD + p[9] * RECORD)
+        return;
+    uint32_t next = get32(p + 1), first = get32(p + 5);
+    if (next > n->peer_next && next <= n->local_next)
+        n->peer_next = next;
+    for (int i = 0; i < p[9]; i++) {
+        const uint8_t *r = p + INPUT_HEAD + i * RECORD;
+        if (first + (uint32_t)i != n->remote_next)
+            continue;
+        NetInput *in = &n->remote[n->remote_next++ % RING];
+        in->joy = r[0];
+        in->nkeys = r[1] < INPUT_MAX_KEYS ? r[1] : INPUT_MAX_KEYS;
+        memcpy(in->keys, r + 2, INPUT_MAX_KEYS);
+    }
+}
+
+/* Every input of ours the peer hasn't acked, the oldest 64 if more. */
+static void send_input(Net *n)
+{
+    uint8_t buf[INPUT_HEAD + MAX_RECORDS * RECORD] = {PKT_INPUT};
+    uint32_t count = n->local_next - n->peer_next;
+    if (count > MAX_RECORDS)
+        count = MAX_RECORDS;
+    put32(buf + 1, n->remote_next);
+    put32(buf + 5, n->peer_next);
+    buf[9] = (uint8_t)count;
+    for (uint32_t i = 0; i < count; i++) {
+        const NetInput *in = &n->local[(n->peer_next + i) % RING];
+        uint8_t *r = buf + INPUT_HEAD + i * RECORD;
+        r[0] = in->joy, r[1] = in->nkeys;
+        memcpy(r + 2, in->keys, INPUT_MAX_KEYS);
+    }
+    send_to_peer(n, buf, INPUT_HEAD + (int)count * RECORD);
+}
+
+void net_pump(Net *n, uint64_t ms)
+{
+    uint8_t buf[2048];
+    for (;;) {
+        struct sockaddr_in from;
+        socklen_t flen = sizeof from;
+        int len = (int)recvfrom(n->s, (char *)buf, sizeof buf, 0, (struct sockaddr *)&from, &flen);
+        if (len < 0) /* none pending, or an error (Windows reports a closed port here): read on next pump */
+            break;
+        if (len < 1 || (n->has_peer && !same_addr(&from, &n->peer)))
+            continue;
+        if (buf[0] == PKT_HELLO)
+            on_hello(n, buf, len, &from);
+        else if (buf[0] == PKT_READY)
+            on_ready(n, buf, len);
+        else if (buf[0] == PKT_INPUT)
+            on_input(n, buf, len);
+    }
+    if (n->connected && (n->fresh || ms - n->sent_at >= RESEND_MS)) {
+        send_input(n);
+        n->sent_at = ms, n->fresh = 0;
+    }
+    if (!n->host && !n->connected && (!n->sent_hello || ms - n->hello_at >= HELLO_MS)) {
+        uint8_t h[HELLO_LEN] = {PKT_HELLO};
+        put32(h + 1, MAGIC);
+        h[5] = VERSION;
+        memcpy(h + 6, n->sha, 32);
+        send_to_peer(n, h, sizeof h);
+        n->hello_at = ms, n->sent_hello = 1;
+    }
+}
+
+int net_connected(const Net *n) { return n->connected; }
+int net_delay(const Net *n) { return n->delay; }
+int net_local(Net *n, uint32_t step, const NetInput *in)
+{
+    if (!n->connected || step + (uint32_t)n->delay != n->local_next)
+        return 0;
+    n->local[n->local_next++ % RING] = *in;
+    n->fresh = 1;
+    return 1;
+}
+
+int net_inputs(Net *n, uint32_t step, NetInput out[2])
+{
+    static const NetInput none;
+    if (!n->connected || step >= n->local_next || step >= n->remote_next)
+        return 0;
+    int before = step < (uint32_t)n->delay;
+    out[!n->host] = before ? none : n->local[step % RING];
+    out[n->host] = before ? none : n->remote[step % RING];
+    return 1;
+}

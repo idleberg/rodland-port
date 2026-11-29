@@ -3,6 +3,8 @@
    through the display model.
 
    rodland [--log <input log>] [<adf>]
+   rodland --host [<port>] [--delay <steps>] [<adf>]
+   rodland --join <address>[:<port>] [<adf>]
 
    The ADF comes from the argument, else rodland.adf beside the binary (a
    bundle's Resources), else the path remembered in the prefs dir, else an
@@ -17,6 +19,12 @@
    when the core or the display stops. A stop freezes the last whole frame
    with its reason over it. --log replays any of them.
 
+   --host and --join play one game on two machines (net.h): the host is
+   player 1, the joiner player 2, and each peer's devices all drive its own
+   player. Both wait for the other before booting. The port defaults to
+   7777 and the delay to 3 Steps. The session is saved as net-host.log or
+   net-join.log, so two peers on one machine keep both.
+
    Each player's stick byte: up $01, left $02, down $04, right $08, fire $80.
    Player 1 (JoyPort1) has no keys, as on the Amiga: the first gamepad's
    D-pad, left stick and south button. Player 2 (JoyPort0) has the
@@ -26,6 +34,7 @@
    press and release, through KeyboardInt: see Keys. */
 #include "core.h"
 #include "display.h"
+#include "net.h"
 #include "sha256.h"
 
 #include <SDL3/SDL.h>
@@ -313,17 +322,54 @@ static void save_session(InputLog *s, const char *name)
     SDL_free(path);
 }
 
-/* stop-<date>-<time>.log, so stops don't overwrite each other. */
-static void save_stop(InputLog *s)
+/* stop<role>-<date>-<time>.log, so stops don't overwrite each other: role
+   is "", or "-host" / "-join" for two peers stopping together. */
+static void save_stop(InputLog *s, const char *role)
 {
     SDL_Time t;
     SDL_DateTime d;
-    char name[64] = "stop.log";
+    char name[64];
+    snprintf(name, sizeof name, "stop%s.log", role);
     if (SDL_GetCurrentTime(&t) && SDL_TimeToDateTime(t, &d, true))
-        snprintf(name, sizeof name, "stop-%04d%02d%02d-%02d%02d%02d.log", d.year, d.month, d.day, d.hour,
-                 d.minute, d.second);
+        snprintf(name, sizeof name, "stop%s-%04d%02d%02d-%02d%02d%02d.log", role, d.year, d.month, d.day,
+                 d.hour, d.minute, d.second);
     save_session(s, name);
 }
+
+/* Until the handshake is done: 0, or -1 if the window was closed first. */
+static int wait_for_peer(Net *net, SDL_Renderer *ren)
+{
+    SDL_SetWindowTitle(Window, "Rodland - waiting for peer");
+    for (;;) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e))
+            if (e.type == SDL_EVENT_QUIT ||
+                (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_Q && (e.key.mod & SDL_KMOD_CTRL)))
+                return -1;
+        net_pump(net, SDL_GetTicks());
+        if (net_connected(net))
+            break;
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        SDL_RenderPresent(ren);
+        SDL_Delay(10);
+    }
+    SDL_SetWindowTitle(Window, "Rodland");
+    return 0;
+}
+
+/* The Step's input from both peers: the host's port byte is player 1's, the
+   joiner's player 2's, and the game keys are the host's then the joiner's. */
+static void merge_inputs(InputFrame *live, const NetInput in[2])
+{
+    live->joy1 = in[0].joy, live->joy0 = in[1].joy;
+    live->nkeys = 0;
+    for (int p = 0; p < 2; p++)
+        for (int k = 0; k < in[p].nkeys && live->nkeys < INPUT_MAX_KEYS; k++)
+            live->keys[live->nkeys++] = in[p].keys[k];
+}
+
+static int is_number(const char *s) { return *s && strspn(s, "0123456789") == strlen(s); }
 
 /* The stop reason over the frozen frame, wrapped to the screen's width. */
 static void draw_stop(SDL_Renderer *ren, const char *reason)
@@ -362,16 +408,35 @@ static int read_log(const char *path, const uint8_t *adf, size_t len, InputLog *
 
 int main(int argc, char **argv)
 {
-    const char *adf_arg = NULL, *log_path = NULL;
+    const char *adf_arg = NULL, *log_path = NULL, *join = NULL;
+    int host = 0, delay = -1, bad = 0; /* -1: not given */
+    long port = NET_PORT;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)
             log_path = argv[++i];
+        else if (strcmp(argv[i], "--host") == 0) {
+            host = 1;
+            if (i + 1 < argc && is_number(argv[i + 1]))
+                port = strtol(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--delay") == 0 && i + 1 < argc && is_number(argv[i + 1]))
+            delay = (int)strtol(argv[++i], NULL, 10);
+        else if (strcmp(argv[i], "--join") == 0 && i + 1 < argc)
+            join = argv[++i];
         else if (argv[i][0] != '-' && !adf_arg)
             adf_arg = argv[i];
-        else {
-            fputs("usage: rodland [--log <input log>] [<adf>]\n", stderr);
-            return 2;
-        }
+        else
+            bad = 1;
+    }
+    if (bad || (host && join) || (delay >= 0 && !host) || port < 1 || port > 65535) {
+        fputs("usage: rodland [--log <input log>] [<adf>]\n"
+              "       rodland --host [<port>] [--delay <steps>] [<adf>]\n"
+              "       rodland --join <address>[:<port>] [<adf>]\n",
+              stderr);
+        return 2;
+    }
+    if (log_path && (host || join)) {
+        fputs("rodland: --log can't be used with --host or --join\n", stderr);
+        return 2;
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
@@ -409,6 +474,23 @@ int main(int argc, char **argv)
     for (int i = 0; i < 32; i++)
         snprintf(session.adf_sha256 + 2 * i, 3, "%02x", sum[i]);
     InputSource src = {.log = has_log ? &log : NULL, .session = has_log ? NULL : &session};
+    Net *net = NULL;
+    if (host || join) {
+        char nerr[NET_ERR_LEN];
+        if (!(net = host ? net_host((uint16_t)port, delay < 0 ? NET_DELAY : delay, sum, nerr)
+                         : net_join(join, sum, nerr))) {
+            message("Netplay", nerr);
+            return 1;
+        }
+        if (wait_for_peer(net, ren)) {
+            net_close(net);
+            SDL_Quit();
+            return 0;
+        }
+    }
+    const char *role = host ? "-host" : join ? "-join" : "";
+    InputFrame keys = {0}; /* netplay: this peer's keys, until queued for a Step */
+    uint32_t steps = 0;    /* CoreStep calls: netplay's clock */
     const char *stop = NULL; /* why it froze */
     CoreStopHook = stopped;
     CoreSeedRam(NULL);
@@ -422,7 +504,9 @@ int main(int argc, char **argv)
     const int64_t period = (int64_t)(SDL_GetPerformanceFrequency() / FPS);
     int64_t acc = 0;
     uint64_t last = SDL_GetPerformanceCounter();
-    int running = 1, stepped = 1, reported = 0; /* stepped: draw boot's frame first */
+    /* stepped: draw boot's frame first, once it has a copper list (it may
+       not: the first step sets one, and the screen stays black until then) */
+    int running = 1, stepped = Cop1lc != 0, reported = 0;
     int shown = -1; /* of the step's waited frames, then its own (NWaited) */
     while (running) {
         SDL_Event e;
@@ -437,9 +521,9 @@ int main(int argc, char **argv)
                 else if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))
                     SDL_SetWindowFullscreen(Window, !(SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN));
                 else
-                    key_event(&src.live, e.key.scancode, 0);
+                    key_event(net ? &keys : &src.live, e.key.scancode, 0);
             } else if (e.type == SDL_EVENT_KEY_UP)
-                key_event(&src.live, e.key.scancode, 1);
+                key_event(net ? &keys : &src.live, e.key.scancode, 1);
         }
 
         uint64_t now = SDL_GetPerformanceCounter();
@@ -447,10 +531,24 @@ int main(int argc, char **argv)
         last = now;
         if (acc > MAX_BEHIND * period) /* the game slows rather than spiral */
             acc = MAX_BEHIND * period;
+        int waiting = 0; /* netplay: the peer's input for this Step isn't in yet */
+        if (net)
+            net_pump(net, SDL_GetTicks());
         while (!stop && acc >= period) {
             if (src.log && Frame >= log.nframes) /* the log ran out: live from here */
                 src.log = NULL;
-            src.live.joy1 = read_joy(0), src.live.joy0 = read_joy(1);
+            if (net) {
+                NetInput mine = {.joy = (uint8_t)(read_joy(0) | read_joy(1)), .nkeys = keys.nkeys}, in[2];
+                memcpy(mine.keys, keys.keys, sizeof mine.keys);
+                if (net_local(net, steps, &mine))
+                    keys.nkeys = 0;
+                net_pump(net, SDL_GetTicks());
+                if (!(waiting = !net_inputs(net, steps, in)))
+                    merge_inputs(&src.live, in);
+                else
+                    break; /* stepping stalls; events and drawing go on */
+            } else
+                src.live.joy1 = read_joy(0), src.live.joy0 = read_joy(1);
             src.live_frame = Frame; /* the frame whose VblHandler comes next */
             uint32_t at = Frame;
             NWaited = 0;
@@ -459,6 +557,7 @@ int main(int argc, char **argv)
                 stop = CoreStopReason();
                 break;
             }
+            steps++;
             /* a load ran Frame - at frames inside the step: it takes their time, no catch-up */
             acc -= (int64_t)(Frame - at) * period;
             queue_audio();
@@ -488,7 +587,7 @@ int main(int argc, char **argv)
                 SDL_ClearAudioStream(Audio);
             fprintf(stderr, "rodland: frame %X: %s\n", (unsigned)Frame, stop);
             if (src.session)
-                save_stop(&session);
+                save_stop(&session, role);
             src.session = NULL; /* saved; quitting doesn't save it again */
         }
         stepped = 0;
@@ -499,11 +598,16 @@ int main(int argc, char **argv)
         if (stop)
             draw_stop(ren, stop);
         SDL_RenderPresent(ren);
-        if (acc < period) /* no vsync, or a fast host: don't spin */
+        if (acc < period || waiting) /* no vsync, or a fast host: don't spin */
             SDL_Delay(1);
     }
-    if (src.session) /* live from boot and no stop: kept until the next session */
-        save_session(&session, "last-session.log");
+    if (src.session) { /* live from boot and no stop: kept until the next session */
+        char name[32] = "last-session.log";
+        if (net)
+            snprintf(name, sizeof name, "net%s.log", role);
+        save_session(&session, name);
+    }
+    net_close(net);
     SDL_Quit();
     return 0;
 }
