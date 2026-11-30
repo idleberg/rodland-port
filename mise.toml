@@ -82,7 +82,7 @@ depends = ["build"]
 run = "mkdir -p out && build/rodland-extract \"${RODLAND_ADF:-rom/rodland.adf}\" out"
 
 [tasks.emu]
-run = "\"$FSUAE_BIN\" emu/rodland.fs-uae"
+run = "\"${FSUAE_BIN:-fs-uae}\" emu/rodland.fs-uae"
 
 [tasks.ghidra]
 run = "\"$GHIDRA_HOME/ghidraRun\""
