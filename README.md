@@ -2,6 +2,9 @@
 
 A native port of the Amiga game *Rodland* (1991) to macOS, Windows and Linux. The game code is reimplemented in C from the reverse-engineered 68000 original, and it runs on SDL3.
 
+> [!NOTE]
+> This is an unofficial fan project. It isn't affiliated with or endorsed by Jaleco, The Sales Curve or any other rights holder of *Rodland*, and it doesn't include or distribute any of the game's code or data.
+
 ## Game data
 
 The game data isn't included. You need your own Rodland Amiga disk image (`.adf`), and the port reads all graphics, sound and levels from it. The image is only ever read, never changed.
