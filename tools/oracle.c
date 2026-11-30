@@ -428,7 +428,7 @@ int main(int argc, char **argv)
         return 2;
     }
     fclose(f);
-    read_file(getenv("ADF") ? getenv("ADF") : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf", Adf, ADF_LEN);
+    read_file(getenv("ADF") ? getenv("ADF") : "rom/rodland.adf", Adf, ADF_LEN);
     trace_chip_path(argv[2], from, path, sizeof path);
     read_file(path, Mem, MEM);
     Src = (InputSource){.log = &log};

@@ -116,7 +116,7 @@ usage = 'arg "<run>"'
 run = """
 rec="$PWD/work/rec/${usage_run}.rec"
 [ ! -e "$rec" ] || { echo "record: $rec exists (FS-UAE would append to it)" >&2; exit 1; }
-adf="${ADF:-rom/Rodland (1991)(Sales Curve)[cr CSL].adf}"
+adf="${ADF:-rom/rodland.adf}"
 # FS-UAE's floppy overlay, as capture_remove_overlay (src/capture.c) names it
 rm -f "$HOME/Documents/FS-UAE/Save States/rodland/$(basename "$adf" .adf).sdf"
 shots="$PWD/work/ref/${usage_run}"

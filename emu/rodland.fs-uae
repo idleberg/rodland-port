@@ -1,7 +1,7 @@
 [fs-uae]
 amiga_model = A500
 kickstart_file = $BASE/Kickstarts/amiga-os-130.rom
-floppy_drive_0 = ../rom/Rodland (1991)(Sales Curve)[cr CSL].adf
+floppy_drive_0 = ../rom/rodland.adf
 # Left Cmd+D (FS-UAE 3.2.35's modifier key) breaks into the UAE debugger on the terminal.
 # "f C0" stops at the bootblock's jump into the game;
 # "S work/ref_c0.bin 0 80000" saves chip RAM as a reference dump for

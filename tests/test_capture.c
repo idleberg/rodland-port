@@ -136,12 +136,12 @@ static void test_counts_busy_frames_after_loads(void)
 static void test_removes_the_floppy_overlay(const char *home)
 {
     char p[1024];
-    snprintf(p, sizeof p, "%s/Documents/FS-UAE/Save States/rodland/Rodland (1991)(Sales Curve)[cr CSL].sdf", home);
+    snprintf(p, sizeof p, "%s/Documents/FS-UAE/Save States/rodland/rodland.sdf", home);
     FILE *f = fopen(p, "w");
     assert(f && fclose(f) == 0);
-    assert(capture_remove_overlay(home, "/r/rom/Rodland (1991)(Sales Curve)[cr CSL].adf") == 0);
+    assert(capture_remove_overlay(home, "/r/rom/rodland.adf") == 0);
     assert(!(f = fopen(p, "r")));
-    assert(capture_remove_overlay(home, "/r/rom/Rodland (1991)(Sales Curve)[cr CSL].adf") == 0); /* none: fine */
+    assert(capture_remove_overlay(home, "/r/rom/rodland.adf") == 0); /* none: fine */
 }
 
 static void test_splits_a_runs_fsuae_args(void)

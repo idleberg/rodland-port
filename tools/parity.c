@@ -270,7 +270,7 @@ int main(int argc, char **argv)
     if (rc)
         return fail("re/symbols.txt: ", err);
 
-    const char *path = getenv("ADF") ? getenv("ADF") : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf";
+    const char *path = getenv("ADF") ? getenv("ADF") : "rom/rodland.adf";
     if (!(f = fopen(path, "rb")))
         return fail("can't open ", path);
     static uint8_t adf[901120 + 1];

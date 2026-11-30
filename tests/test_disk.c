@@ -85,7 +85,7 @@ static void test_fixture_disk(const char *path)
 int main(int argc, char **argv)
 {
     test_rejects_bad_input();
-    test_fixture_disk(argc > 1 ? argv[1] : "rom/Rodland (1991)(Sales Curve)[cr CSL].adf");
+    test_fixture_disk(argc > 1 ? argv[1] : "rom/rodland.adf");
     puts("ok");
     return 0;
 }
