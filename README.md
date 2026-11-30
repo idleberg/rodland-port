@@ -40,7 +40,7 @@ GHIDRA_HOME = "/path/to/ghidra"   # mise run ghidra, import, symbols-export
 RODLAND_ADF = "rom/rodland.adf"
 ```
 
-FS-UAE also needs a Kickstart 1.3 ROM, as `Kickstarts/amiga-os-130.rom` in its base folder (see `emu/rodland.fs-uae`). `mise tasks` lists every task.
+FS-UAE also needs a Kickstart 1.3 ROM, as `Kickstarts/amiga-os-130.rom` in its base folder (see `emu/rodland.fs-uae`). [Amiga Forever](https://www.amigaforever.com) sells the original ROMs. `mise tasks` lists every task.
 
 - [GLOSSARY.md](GLOSSARY.md): the project's terms
 - [docs/adr/](docs/adr/): the decisions that are hard to reverse
