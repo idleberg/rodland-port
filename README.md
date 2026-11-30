@@ -27,6 +27,28 @@ mise run play       # builds and starts the game
 
 On macOS, `mise run bundle` also wraps the binary in `build/Rodland.app`, so the window opens in front with focus.
 
+## Development
+
+`mise run test` builds and runs the tests. Tests that need the game data read `rom/rodland.adf` (or `$RODLAND_ADF`) and skip without it. The parity tests replay the input logs in `tests/fixtures/`, which name the exact ADF they were recorded on by its SHA-256.
+
+Reverse engineering needs a few more tools. Set their paths in a `mise.local.toml` (gitignored):
+
+```toml
+[env]
+FSUAE = "/path/to/fs-uae"         # reference runs: mise run emu, record, capture
+GHIDRA_HOME = "/path/to/ghidra"   # mise run ghidra, import, symbols-export
+RODLAND_ADF = "rom/rodland.adf"
+```
+
+FS-UAE also needs a Kickstart 1.3 ROM, as `Kickstarts/amiga-os-130.rom` in its base folder (see `emu/rodland.fs-uae`). `mise tasks` lists every task.
+
+- [GLOSSARY.md](GLOSSARY.md): the project's terms
+- [docs/adr/](docs/adr/): the decisions that are hard to reverse
+- [re/](re/): symbol names (`symbols.txt`, the single source of truth) and notes
+- [AGENTS.md](AGENTS.md): conventions, for people and coding agents
+
+The repo is set up for code-review-graph (`.mcp.json`), an MCP server that gives coding agents a graph of the code. It's optional: nothing in the build or tests needs it.
+
 ## Controls
 
 - **Player 1:** the first gamepad (D-pad or left stick, south button to fire).
