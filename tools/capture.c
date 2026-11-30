@@ -5,7 +5,8 @@
 
    Run from the repo root (`mise run capture`). FS-UAE comes from $FSUAE_BIN and
    the ADF from $RODLAND_ADF, else the fixture path; FS-UAE is given the same ADF
-   and the run's emu/<run>.fs-uae-args, as the recording was.
+   and the run's emu/<run>.fs-uae-args, as the recording was, and $KICKSTART_ROM
+   if it's set (else emu/rodland.fs-uae's Kickstart).
    The debugger is driven over FS-UAE's stdin and stdout: each command is
    written once the previous prompt has been read.
 
@@ -137,6 +138,7 @@ static void emu_mem(uint32_t addr, uint8_t out[16])
 #define MAX_RUN_ARGS 16
 static char *run_args[MAX_RUN_ARGS];
 static int nrun_args;
+static char kickstart[PATH_LEN]; /* "--kickstart_file=..." from $KICKSTART_ROM, else empty */
 
 static void load_run_args(const char *run)
 {
@@ -175,10 +177,12 @@ static void emu_start(const char *fsuae, const char *rec, const char *adf)
         close(from[0]);
         /* interrupts: Paula is emulated as recorded but nothing plays, which
            would only stutter at every breakpoint */
-        char *args[8 + MAX_RUN_ARGS] = {(char *)fsuae, "emu/rodland.fs-uae", record, floppy,
+        char *args[9 + MAX_RUN_ARGS] = {(char *)fsuae, "emu/rodland.fs-uae", record, floppy,
                                         "--initial_input_grab=0", "--automatic_input_grab=0",
                                         "--uae_sound_output=interrupts"};
         memcpy(args + 7, run_args, nrun_args * sizeof *run_args);
+        if (*kickstart)
+            args[7 + nrun_args] = kickstart;
         execvp(fsuae, args);
         fprintf(stderr, "capture: can't run %s: %s\n", fsuae, strerror(errno));
         _exit(127);
@@ -400,6 +404,12 @@ int main(int argc, char **argv)
     if (!realpath(adf_path, adf))
         die("can't open %s", adf_path);
     p.rec = rec, p.adf = adf;
+    if (getenv("KICKSTART_ROM")) {
+        char kick[PATH_MAX];
+        if (!realpath(getenv("KICKSTART_ROM"), kick))
+            die("can't open %s", getenv("KICKSTART_ROM"));
+        snprintf(kickstart, sizeof kickstart, "--kickstart_file=%s", kick);
+    }
 
     char err[REFLOG_ERR_LEN];
     Settled settled;

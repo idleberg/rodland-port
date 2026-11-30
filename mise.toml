@@ -82,7 +82,14 @@ depends = ["build"]
 run = "mkdir -p out && build/rodland-extract \"${RODLAND_ADF:-rom/rodland.adf}\" out"
 
 [tasks.emu]
-run = "\"${FSUAE_BIN:-fs-uae}\" emu/rodland.fs-uae"
+run = '''
+set --
+if [ -n "$KICKSTART_ROM" ]; then
+  [ -f "$KICKSTART_ROM" ] || { echo "no Kickstart ROM at $KICKSTART_ROM" >&2; exit 1; }
+  set -- --kickstart_file="$(realpath "$KICKSTART_ROM")"
+fi
+"${FSUAE_BIN:-fs-uae}" emu/rodland.fs-uae "$@"
+'''
 
 [tasks.ghidra]
 run = "\"$GHIDRA_HOME/ghidraRun\""
@@ -121,8 +128,12 @@ adf="${RODLAND_ADF:-rom/rodland.adf}"
 rm -f "$HOME/Documents/FS-UAE/Save States/rodland/$(basename "$adf" .adf).sdf"
 shots="$PWD/work/ref/${usage_run}"
 mkdir -p work/rec "$shots"
-# the run's own FS-UAE options, one per line (capture passes them too)
 set --
+if [ -n "$KICKSTART_ROM" ]; then
+  [ -f "$KICKSTART_ROM" ] || { echo "no Kickstart ROM at $KICKSTART_ROM" >&2; exit 1; }
+  set -- --kickstart_file="$(realpath "$KICKSTART_ROM")"
+fi
+# the run's own FS-UAE options, one per line (capture passes them too)
 args="emu/${usage_run}.fs-uae-args"
 [ ! -e "$args" ] || while IFS= read -r a || [ -n "$a" ]; do
   a="${a%$(printf '\\r')}" # as capture's parser, which splits on CR too
