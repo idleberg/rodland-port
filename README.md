@@ -41,7 +41,7 @@ RODLAND_ADF = "rom/rodland.adf"
 KICKSTART_ROM = "/path/to/kick13.rom"
 ```
 
-FS-UAE also needs a Kickstart 1.3 ROM, at `$KICKSTART_ROM`, else as `Kickstarts/amiga-os-130.rom` in its base folder (see `emu/rodland.fs-uae`). [Amiga Forever](https://www.amigaforever.com) sells the original ROMs. `mise tasks` lists every task.
+FS-UAE also needs a Kickstart 1.3 ROM, at `$KICKSTART_ROM`, else as `Kickstarts/amiga-os-130.rom` in its base folder (see `emu/rodland.fs-uae`). [Amiga Forever](https://www.amigaforever.com) sells the original ROMs.
 
 - [GLOSSARY.md](GLOSSARY.md): the project's terms
 - [docs/adr/](docs/adr/): the decisions that are hard to reverse
