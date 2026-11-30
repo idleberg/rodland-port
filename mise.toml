@@ -79,10 +79,10 @@ run = 'case "$(uname)" in Darwin) bin=build/Rodland.app/Contents/MacOS/rodland ;
 [tasks.extract]
 description = "Unpack every pack on the ADF into out/"
 depends = ["build"]
-run = "mkdir -p out && build/rodland-extract \"$ADF\" out"
+run = "mkdir -p out && build/rodland-extract \"${RODLAND_ADF:-rom/rodland.adf}\" out"
 
 [tasks.emu]
-run = "\"$FSUAE\" emu/rodland.fs-uae"
+run = "\"$FSUAE_BIN\" emu/rodland.fs-uae"
 
 [tasks.ghidra]
 run = "\"$GHIDRA_HOME/ghidraRun\""
@@ -116,7 +116,7 @@ usage = 'arg "<run>"'
 run = """
 rec="$PWD/work/rec/${usage_run}.rec"
 [ ! -e "$rec" ] || { echo "record: $rec exists (FS-UAE would append to it)" >&2; exit 1; }
-adf="${ADF:-rom/rodland.adf}"
+adf="${RODLAND_ADF:-rom/rodland.adf}"
 # FS-UAE's floppy overlay, as capture_remove_overlay (src/capture.c) names it
 rm -f "$HOME/Documents/FS-UAE/Save States/rodland/$(basename "$adf" .adf).sdf"
 shots="$PWD/work/ref/${usage_run}"
@@ -129,7 +129,7 @@ args="emu/${usage_run}.fs-uae-args"
   case "$a" in ''|'#'*) ;; *) set -- "$@" "$a" ;; esac
 done < "$args"
 status=0
-"${FSUAE:-fs-uae}" emu/rodland.fs-uae --floppy_drive_0="$(realpath "$adf")" --record="$rec" \
+"${FSUAE_BIN:-fs-uae}" emu/rodland.fs-uae --floppy_drive_0="$(realpath "$adf")" --record="$rec" \
   --screenshots_output_dir="$shots" "$@" || status=$? # rename the screenshots however FS-UAE exits
 # FS-UAE names them shot-full-<yymmddHHMM>-<nn>.png, in order; the check reads shot_1.png on
 n=$(ls "$shots" | grep -c '^shot_[0-9]*\\.png$')

@@ -35,7 +35,7 @@ Reverse engineering needs a few more tools. Set their paths in a `mise.local.tom
 
 ```toml
 [env]
-FSUAE = "/path/to/fs-uae"         # reference runs: mise run emu, record, capture
+FSUAE_BIN = "/path/to/fs-uae"         # reference runs: mise run emu, record, capture
 GHIDRA_HOME = "/path/to/ghidra"   # mise run ghidra, import, symbols-export
 RODLAND_ADF = "rom/rodland.adf"
 ```

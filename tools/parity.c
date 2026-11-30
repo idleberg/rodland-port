@@ -6,7 +6,7 @@
    boot twice (no stop, the same RAM at the end and the same audio, not all
    silent, the log's frame count), writing the audio to a WAV if asked.
    Run from the repo root: symbols come from re/symbols.txt and the ADF from
-   $ADF, else the fixture path. Never shipped. Exit codes in parity.h.
+   $RODLAND_ADF, else the fixture path. Never shipped. Exit codes in parity.h.
    parity --cost ...: any of the above, also timing each step and the
    DisplayRender after it, as the player pays them in one frame, and naming
    the worst frames (extra-frame-cost ticket 01). Headless.
@@ -270,7 +270,7 @@ int main(int argc, char **argv)
     if (rc)
         return fail("re/symbols.txt: ", err);
 
-    const char *path = getenv("ADF") ? getenv("ADF") : "rom/rodland.adf";
+    const char *path = getenv("RODLAND_ADF") ? getenv("RODLAND_ADF") : "rom/rodland.adf";
     if (!(f = fopen(path, "rb")))
         return fail("can't open ", path);
     static uint8_t adf[901120 + 1];

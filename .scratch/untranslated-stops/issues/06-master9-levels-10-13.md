@@ -36,7 +36,7 @@ Spec: [Close the untranslated stops](../spec.md). Planned in [01](01-stop-site-s
 - `EnemyAttack` kind 8's swoop (`$887A`, `enemy.c`, level 14 on): below `$52` left, pulled towards its player by `E_SWOOP` (`+$16C`, `$1000` up or down, from its look at `$904C`), turned back at `$10` left; `OBJ_DY` at most a pixel a frame either way, half a pixel a frame along the way it faces, anim `$89B9`. `parity_master9` passes the whole run (17223 settled frames).
 - Checked in `test_routines`: `test_bonus_paths` with path 5 (`$A20E`, taken or not, a spark's pair cleared by a hit) and `test_enemy_swoop` (up and down, both facings, `$64` frames to the walk).
 - 2026-11-19: `mise run test` passes, 27 of 27, at `01b6d0c`. Still to do: `session1` from a live play to level 14.
-- 2026-11-19 (live play, `last-session.log`, `$6AE5` frames, no stop): the first play ran on the Goonies trainer crack (the play binary takes the remembered ADF, not `$ADF`), so it was played again on CSL. `LevelIndex` turns 14 by `$6666`; `session1` is that log cut at `$67F6`, `$190` frames later: `session: 67F6 frames, replayed twice the same, audio too, ends on level 14`.
+- 2026-11-19 (live play, `last-session.log`, `$6AE5` frames, no stop): the first play ran on the Goonies trainer crack (the play binary takes the remembered ADF, not `$RODLAND_ADF`), so it was played again on CSL. `LevelIndex` turns 14 by `$6666`; `session1` is that log cut at `$67F6`, `$190` frames later: `session: 67F6 frames, replayed twice the same, audio too, ends on level 14`.
 
 ### Anchors
 

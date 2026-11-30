@@ -2172,7 +2172,7 @@ int main(void)
 
     static uint8_t adf[ADF_LEN];
     char err[REFLOG_ERR_LEN];
-    const char *path = getenv("ADF") ? getenv("ADF") : "rom/rodland.adf";
+    const char *path = getenv("RODLAND_ADF") ? getenv("RODLAND_ADF") : "rom/rodland.adf";
     if (!(f = fopen(path, "rb")) || fread(adf, 1, ADF_LEN, f) != ADF_LEN || CoreLoadAdf(adf, ADF_LEN, err)) {
         printf("skip: loader tests, no ADF at %s\n", path);
         return 0;

@@ -3,8 +3,8 @@
    work/ref/<run>/. <last vsync> is the record run's "amiga vsync counter = N";
    frames in vsyncs from N on are never captured.
 
-   Run from the repo root (`mise run capture`). FS-UAE comes from $FSUAE and
-   the ADF from $ADF, else the fixture path; FS-UAE is given the same ADF
+   Run from the repo root (`mise run capture`). FS-UAE comes from $FSUAE_BIN and
+   the ADF from $RODLAND_ADF, else the fixture path; FS-UAE is given the same ADF
    and the run's emu/<run>.fs-uae-args, as the recording was.
    The debugger is driven over FS-UAE's stdin and stdout: each command is
    written once the previous prompt has been read.
@@ -391,10 +391,10 @@ int main(int argc, char **argv)
         die("run name: letters, digits, '_', '-' and '.' only");
     load_run_args(run);
 
-    p.fsuae = getenv("FSUAE") ? getenv("FSUAE") : "fs-uae";
+    p.fsuae = getenv("FSUAE_BIN") ? getenv("FSUAE_BIN") : "fs-uae";
     fsuae_version(p.fsuae);
     char rec[PATH_MAX], adf[PATH_MAX], dir[PATH_LEN], path[PATH_LEN + 32];
-    const char *adf_path = getenv("ADF") ? getenv("ADF") : "rom/rodland.adf";
+    const char *adf_path = getenv("RODLAND_ADF") ? getenv("RODLAND_ADF") : "rom/rodland.adf";
     if (!realpath(argv[1], rec))
         die("can't open %s", argv[1]);
     if (!realpath(adf_path, adf))
