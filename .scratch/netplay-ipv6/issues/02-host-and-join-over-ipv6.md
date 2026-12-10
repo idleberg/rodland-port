@@ -1,6 +1,6 @@
 # 02: Host and join over IPv6
 
-Status: ready-for-agent
+Status: done
 
 **What to build:** Two players can play a netplay game over IPv6 as well as IPv4. Many providers hand out IPv6, and with IPv6 the host needs only a firewall rule, not port forwarding through a NAT.
 
@@ -21,7 +21,11 @@ Status: ready-for-agent
 
 **Blocked by:** 01 (Make the peer address family-neutral).
 
-- [ ] A new netplay test connects a host and a joiner over `[::1]:<port>`. It skips with a message on a machine without IPv6 loopback, so CI without IPv6 doesn't fail.
-- [ ] The existing `127.0.0.1` tests pass against the dual-stack host, which covers IPv4 into it.
-- [ ] By hand: `--host`, then `--join ::1`, `--join '[::1]:7777'` and `--join 127.0.0.1` each start a game.
-- [ ] The wire format and the protocol version are unchanged.
+- [x] A new netplay test connects a host and a joiner over `[::1]:<port>`. It skips with a message on a machine without IPv6 loopback, so CI without IPv6 doesn't fail.
+- [x] The existing `127.0.0.1` tests pass against the dual-stack host, which covers IPv4 into it.
+- [x] By hand: `--host`, then `--join ::1`, `--join '[::1]:7777'` and `--join 127.0.0.1` each start a game.
+- [x] The wire format and the protocol version are unchanged.
+
+## Comments
+
+2026-12-10, agent: implemented (`test_peers_connect_over_ipv6`; full suite 38/38). By hand: the real game, `--host --delay 2` with `rom/rodland.adf`, started a game with `--join ::1`, `--join '[::1]:7777'` and `--join 127.0.0.1` (both peers printed "netplay: delay 2 Steps"). A scratch driver linking `net.c` also connected via `[::1]`, `127.0.0.1:7777` and `localhost`, and refused `[::1` and `[::1]x`. Open point from review: `net_host` falls back to IPv4 on any IPv6 failure, including the port being in use on IPv6 only, which would leave the host IPv4-only without a word.
