@@ -72,12 +72,20 @@ On the second machine, give the host's address:
 build/rodland --join 192.168.1.20
 ```
 
+An IPv6 address works too, bare or in brackets with a port:
+
+```sh
+build/rodland --join 2001:db8::20
+build/rodland --join '[2001:db8::20]:7800'
+```
+
 Both wait for each other. The host measures the connection for 2 seconds and picks the input delay, then the game starts on both at the same time. Both print the delay, for example `rodland: netplay: ping 7 ms (95%: 140 ms), delay 5 Steps (100 ms)`.
 
 - Both players need the same game data and the same version of the port. Otherwise the host rejects the joiner.
 - The default port is UDP 7777. To use another one, pass it to both: `--host 7800` and `--join 192.168.1.20:7800`.
 - `--delay <steps>` on the host skips the measurement and sets the input delay by hand (one Step is 20 ms). Raise it if the game still stutters.
-- On the internet, the host must forward the UDP port on their router, or both players can use a VPN such as Tailscale.
+- On the internet over IPv4, the host must forward the UDP port on their router, or both players can use a VPN such as Tailscale.
+- Over IPv6 there's no NAT to forward through, but the host's router or firewall must still allow inbound UDP 7777 (or the port given).
 - The game stops on both machines if a player quits, if the connection is silent for 5 seconds, or if the two games drift apart.
 
 To test on one machine, run `build/rodland --host` and `build/rodland --join 127.0.0.1` in two terminals.

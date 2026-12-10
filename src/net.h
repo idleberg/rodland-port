@@ -32,8 +32,8 @@
    ponytail: no time sync between the peers; one whose clock runs fast just
    stalls now and then. Add a GGPO-style frame-advantage slowdown if that
    micro-stutter shows.
-   ponytail: no NAT traversal, and IPv4 only: forward the port or use a VPN
-   such as Tailscale. UDP hole punching through a rendezvous server can come
+   ponytail: no NAT traversal: over IPv4, forward the port or use a VPN such
+   as Tailscale. UDP hole punching through a rendezvous server can come
    later. */
 #ifndef NET_H
 #define NET_H
@@ -61,9 +61,12 @@ typedef struct {
 
 typedef struct Net Net;
 
-/* NULL with the reason in err. The host binds port; the joiner sends to
-   addr ("host" or "host:port", IPv4). delay: 0..NET_MAX_DELAY Steps, or
-   NET_AUTO_DELAY to pick it from the round trips before READY. */
+/* NULL with the reason in err. The host binds port, dual-stack (IPv4 only
+   on a machine without IPv6); the joiner sends to addr: "host",
+   "host:port", "[ipv6]", "[ipv6]:port" or a bare IPv6 address such as
+   "::1" or "fe80::1%en0" (more than one colon: all of it is the address).
+   delay: 0..NET_MAX_DELAY Steps, or NET_AUTO_DELAY to pick it from the
+   round trips before READY. */
 Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
 Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
 /* Ends the session from this side: a few BYEs, so the peer stops at once

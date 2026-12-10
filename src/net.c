@@ -144,7 +144,13 @@ static Net *open_net(int family, uint16_t port, const uint8_t sha[32], char err[
 #else
     int nonblock = n->s != INVALID_SOCKET && fcntl(n->s, F_SETFL, fcntl(n->s, F_GETFL) | O_NONBLOCK) == 0;
 #endif
-    if (!nonblock || bind(n->s, (struct sockaddr *)&a, alen)) {
+    /* Dual-stack: IPv4 peers arrive as ::ffff:a.b.c.d. Said outright, as
+       Windows and some Linux setups default to IPv6 only. */
+    int v6only = 0;
+    if (!nonblock ||
+        (family == AF_INET6 &&
+         setsockopt(n->s, IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&v6only, sizeof v6only)) ||
+        bind(n->s, (struct sockaddr *)&a, alen)) {
         char what[32];
         snprintf(what, sizeof what, "can't use UDP port %u", port);
         sock_error(err, what);
@@ -160,6 +166,10 @@ static Net *open_net(int family, uint16_t port, const uint8_t sha[32], char err[
 #elif !defined(_WIN32)
     int ef = 46 << 2; /* DSCP EF in the TOS byte */
     setsockopt(n->s, IPPROTO_IP, IP_TOS, &ef, sizeof ef);
+#ifdef IPV6_TCLASS
+    if (family == AF_INET6)
+        setsockopt(n->s, IPPROTO_IPV6, IPV6_TCLASS, &ef, sizeof ef);
+#endif
 #endif
     return n;
 }
@@ -170,7 +180,9 @@ Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[N
         snprintf(err, NET_ERR_LEN, "the delay has to be 0..%d", NET_MAX_DELAY);
         return NULL;
     }
-    Net *n = open_net(AF_INET, port, adf_sha256, err);
+    Net *n = open_net(AF_INET6, port, adf_sha256, err);
+    if (!n) /* no IPv6 here */
+        n = open_net(AF_INET, port, adf_sha256, err);
     if (n)
         n->host = 1, n->delay = delay;
     return n;
@@ -183,30 +195,60 @@ static void begin_lockstep(Net *n)
     n->connected = 1;
 }
 
+/* The first address name resolves to, of either family, in the OS's
+   preference order: 1, or 0 if none. */
+static int resolve(const char *name, const char *port, struct sockaddr_storage *a, socklen_t *alen)
+{
+#ifdef _WIN32
+    WSADATA wsa; /* getaddrinfo needs Winsock before open_net starts it */
+    if (WSAStartup(MAKEWORD(2, 2), &wsa))
+        return 0;
+#endif
+    struct addrinfo hint = {0}, *res;
+    hint.ai_family = AF_UNSPEC;
+    hint.ai_socktype = SOCK_DGRAM;
+    int ok = !getaddrinfo(name, port, &hint, &res);
+    if (ok) {
+        memcpy(a, res->ai_addr, res->ai_addrlen);
+        *alen = (socklen_t)res->ai_addrlen;
+        freeaddrinfo(res);
+    }
+#ifdef _WIN32
+    WSACleanup();
+#endif
+    return ok;
+}
+
+/* ponytail: only the first address is tried, no happy eyeballs: a name with
+   both families whose preferred one has no path ends in "no answer from the
+   host". Pass a literal address to pick the family. */
 Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_LEN])
 {
-    char name[256], port[8] = "7777";
-    snprintf(name, sizeof name, "%s", addr);
-    char *colon = strrchr(name, ':');
-    if (colon) {
+    char buf[256], port[8] = "7777", *name = buf;
+    snprintf(buf, sizeof buf, "%s", addr);
+    char *colon = strchr(buf, ':');
+    int ok = 1;
+    if (buf[0] == '[') { /* [ipv6] or [ipv6]:port */
+        char *end = strchr(buf, ']');
+        ok = end && (!end[1] || end[1] == ':');
+        if (ok && end[1])
+            snprintf(port, sizeof port, "%s", end + 2);
+        if (ok)
+            *end = 0, name = buf + 1;
+    } else if (colon && colon == strrchr(buf, ':')) { /* host:port; more colons: a bare IPv6 address */
         *colon = 0;
         snprintf(port, sizeof port, "%s", colon + 1);
     }
-    Net *n = open_net(AF_INET, 0, adf_sha256, err);
-    if (!n)
-        return NULL;
-    struct addrinfo hint = {0}, *res;
-    hint.ai_family = AF_INET;
-    hint.ai_socktype = SOCK_DGRAM;
-    if (getaddrinfo(name, port, &hint, &res)) {
+    struct sockaddr_storage peer = {0};
+    socklen_t peer_len = 0;
+    if (!ok || !resolve(name, port, &peer, &peer_len)) {
         snprintf(err, NET_ERR_LEN, "can't find %s", addr);
-        net_close(n);
         return NULL;
     }
-    memcpy(&n->peer, res->ai_addr, res->ai_addrlen);
-    n->peer_len = (socklen_t)res->ai_addrlen;
-    freeaddrinfo(res);
-    n->has_peer = 1;
+    Net *n = open_net(peer.ss_family, 0, adf_sha256, err);
+    if (!n)
+        return NULL;
+    n->peer = peer, n->peer_len = peer_len, n->has_peer = 1;
     return n;
 }
 

@@ -8,6 +8,7 @@
 
 #ifdef _WIN32
 #include <winsock2.h>
+#include <ws2tcpip.h>
 typedef SOCKET Sock;
 #else
 #include <arpa/inet.h>
@@ -16,6 +17,7 @@ typedef SOCKET Sock;
 #include <sys/socket.h>
 #include <unistd.h>
 typedef int Sock;
+#define INVALID_SOCKET (-1)
 #define closesocket close
 #endif
 
@@ -384,6 +386,35 @@ static void pair(Net **h, Net **j, int delay)
     assert(pump_until(*h, *j, both_connected));
 }
 
+/* The host's one socket takes a joiner over IPv6 too. Skipped on a machine
+   without IPv6 loopback. */
+static void test_peers_connect_over_ipv6(void)
+{
+    char err[NET_ERR_LEN], addr[32];
+    Net *h = net_host(PORT, 2, Sha, err); /* first: on Windows it starts Winsock */
+    assert(h);
+    Sock s = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+    struct sockaddr_in6 lo = {0};
+    lo.sin6_family = AF_INET6, lo.sin6_addr = in6addr_loopback;
+    int v6 = s != INVALID_SOCKET && bind(s, (struct sockaddr *)&lo, sizeof lo) == 0;
+    if (s != INVALID_SOCKET)
+        closesocket(s);
+    if (!v6) {
+        puts("net: no IPv6 loopback, the IPv6 test skipped");
+        net_close(h);
+        return;
+    }
+    snprintf(addr, sizeof addr, "[::1]:%d", PORT);
+    Net *j = net_join(addr, Sha, err);
+    if (!j)
+        fprintf(stderr, "%s\n", err);
+    assert(j);
+    assert(pump_until(h, j, both_connected));
+    assert(net_delay(j) == 2);
+    net_close(h);
+    net_close(j);
+}
+
 static void test_joiner_learns_the_hosts_delay(void)
 {
     Net *h, *j;
@@ -645,6 +676,7 @@ int main(void)
 {
     test_the_delay_comes_from_the_95th_percentile_ping();
     test_joiner_learns_the_hosts_delay();
+    test_peers_connect_over_ipv6();
     test_joiner_learns_the_measured_delay();
     test_peers_play_the_same_inputs("0");
     test_peers_play_the_same_inputs("20"); /* a fifth of each side's packets lost */

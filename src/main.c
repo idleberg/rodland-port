@@ -5,6 +5,7 @@
    rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<adf>]
    rodland --host [<port>] [--delay <steps>] [<adf>]
    rodland --join <address>[:<port>] [<adf>]
+   rodland --join [<ipv6>]:<port> [<adf>]
 
    The ADF comes from the argument, else rodland.adf beside the binary (a
    bundle's Resources), else the path remembered in the prefs dir, else an
@@ -479,7 +480,8 @@ int main(int argc, char **argv)
         port > 65535) {
         fputs("usage: rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<adf>]\n"
               "       rodland --host [<port>] [--delay <steps>] [<adf>]\n"
-              "       rodland --join <address>[:<port>] [<adf>]\n",
+              "       rodland --join <address>[:<port>] [<adf>]\n"
+              "       rodland --join [<ipv6>]:<port> [<adf>]\n",
               stderr);
         return 2;
     }
