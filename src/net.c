@@ -58,8 +58,9 @@ struct Net {
     int fresh; /* local input queued since the last INPUT */
     Sock s;
     int host;
-    struct sockaddr_in peer;
-    int has_peer;  /* host: a valid HELLO came; joiner: always (the address given) */
+    struct sockaddr_storage peer;
+    socklen_t peer_len;
+    int has_peer; /* host: a valid HELLO came; joiner: always (the address given) */
     int connected; /* the handshake is done */
     int delay;     /* host: NET_AUTO_DELAY until the probe picks it */
     uint64_t probe_at, ping_at; /* host: the first HELLO came, the last PING went */
@@ -99,8 +100,8 @@ static void sock_error(char err[NET_ERR_LEN], const char *what)
 #endif
 }
 
-/* A non-blocking UDP socket bound to port (0: any). */
-static Net *open_net(uint16_t port, const uint8_t sha[32], char err[NET_ERR_LEN])
+/* A non-blocking UDP socket of family (AF_INET or AF_INET6) bound to port (0: any). */
+static Net *open_net(int family, uint16_t port, const uint8_t sha[32], char err[NET_ERR_LEN])
 {
 #ifdef _WIN32
     WSADATA wsa;
@@ -122,18 +123,28 @@ static Net *open_net(uint16_t port, const uint8_t sha[32], char err[NET_ERR_LEN]
     n->drop = drop ? atoi(drop) : 0;
     if (n->drop > 0) /* each process its own losses, not the default seed's */
         srand((unsigned)time(NULL) ^ (unsigned)(uintptr_t)n);
-    n->s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    struct sockaddr_in a = {0};
-    a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(INADDR_ANY);
-    a.sin_port = htons(port);
+    n->s = socket(family, SOCK_DGRAM, IPPROTO_UDP);
+    struct sockaddr_storage a = {0};
+    socklen_t alen;
+    if (family == AF_INET6) {
+        struct sockaddr_in6 *a6 = (struct sockaddr_in6 *)&a;
+        a6->sin6_family = AF_INET6; /* the address zeroed: any */
+        a6->sin6_port = htons(port);
+        alen = sizeof *a6;
+    } else {
+        struct sockaddr_in *a4 = (struct sockaddr_in *)&a;
+        a4->sin_family = AF_INET;
+        a4->sin_addr.s_addr = htonl(INADDR_ANY);
+        a4->sin_port = htons(port);
+        alen = sizeof *a4;
+    }
 #ifdef _WIN32
     u_long on = 1;
     int nonblock = n->s != INVALID_SOCKET && ioctlsocket(n->s, FIONBIO, &on) == 0;
 #else
     int nonblock = n->s != INVALID_SOCKET && fcntl(n->s, F_SETFL, fcntl(n->s, F_GETFL) | O_NONBLOCK) == 0;
 #endif
-    if (!nonblock || bind(n->s, (struct sockaddr *)&a, sizeof a)) {
+    if (!nonblock || bind(n->s, (struct sockaddr *)&a, alen)) {
         char what[32];
         snprintf(what, sizeof what, "can't use UDP port %u", port);
         sock_error(err, what);
@@ -159,7 +170,7 @@ Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[N
         snprintf(err, NET_ERR_LEN, "the delay has to be 0..%d", NET_MAX_DELAY);
         return NULL;
     }
-    Net *n = open_net(port, adf_sha256, err);
+    Net *n = open_net(AF_INET, port, adf_sha256, err);
     if (n)
         n->host = 1, n->delay = delay;
     return n;
@@ -181,7 +192,7 @@ Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_L
         *colon = 0;
         snprintf(port, sizeof port, "%s", colon + 1);
     }
-    Net *n = open_net(0, adf_sha256, err);
+    Net *n = open_net(AF_INET, 0, adf_sha256, err);
     if (!n)
         return NULL;
     struct addrinfo hint = {0}, *res;
@@ -192,7 +203,8 @@ Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_L
         net_close(n);
         return NULL;
     }
-    memcpy(&n->peer, res->ai_addr, sizeof n->peer);
+    memcpy(&n->peer, res->ai_addr, res->ai_addrlen);
+    n->peer_len = (socklen_t)res->ai_addrlen;
     freeaddrinfo(res);
     n->has_peer = 1;
     return n;
@@ -211,15 +223,15 @@ void net_close(Net *n)
 #endif
 }
 
-static void send_to(Net *n, const struct sockaddr_in *to, const uint8_t *buf, int len)
+static void send_to(Net *n, const struct sockaddr_storage *to, socklen_t tolen, const uint8_t *buf, int len)
 {
     /* lost like any datagram if it fails: the protocol resends */
     if (n->drop > 0 && rand() % 100 < n->drop)
         return;
-    sendto(n->s, (const char *)buf, len, 0, (const struct sockaddr *)to, sizeof *to);
+    sendto(n->s, (const char *)buf, len, 0, (const struct sockaddr *)to, tolen);
 }
 
-static void send_to_peer(Net *n, const uint8_t *buf, int len) { send_to(n, &n->peer, buf, len); }
+static void send_to_peer(Net *n, const uint8_t *buf, int len) { send_to(n, &n->peer, n->peer_len, buf, len); }
 
 void net_bye(Net *n)
 {
@@ -231,19 +243,28 @@ void net_bye(Net *n)
     n->said_bye = 1;
 }
 
-static int same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
+/* Never the IPv6 flow label: it can change from one packet to the next. */
+static int same_addr(const struct sockaddr_storage *a, const struct sockaddr_storage *b)
 {
-    return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
+    if (a->ss_family != b->ss_family)
+        return 0;
+    if (a->ss_family == AF_INET6) {
+        const struct sockaddr_in6 *x = (const struct sockaddr_in6 *)a, *y = (const struct sockaddr_in6 *)b;
+        return !memcmp(&x->sin6_addr, &y->sin6_addr, sizeof x->sin6_addr) && x->sin6_port == y->sin6_port &&
+               x->sin6_scope_id == y->sin6_scope_id;
+    }
+    const struct sockaddr_in *x = (const struct sockaddr_in *)a, *y = (const struct sockaddr_in *)b;
+    return x->sin_addr.s_addr == y->sin_addr.s_addr && x->sin_port == y->sin_port;
 }
 
 /* REJECT keeps this layout in every version, so any joiner can read why. */
-static void reject(Net *n, const struct sockaddr_in *to, const char *why)
+static void reject(Net *n, const struct sockaddr_storage *to, socklen_t tolen, const char *why)
 {
     uint8_t r[5 + NET_ERR_LEN] = {PKT_REJECT};
     put32(r + 1, MAGIC);
     size_t len = strlen(why);
     memcpy(r + 5, why, len);
-    send_to(n, to, r, (int)(5 + len)); /* to every bad HELLO: a lost one is asked for again */
+    send_to(n, to, tolen, r, (int)(5 + len)); /* to every bad HELLO: a lost one is asked for again */
 }
 
 static void send_ready(Net *n)
@@ -254,7 +275,8 @@ static void send_ready(Net *n)
     send_to_peer(n, r, sizeof r);
 }
 
-static void on_hello(Net *n, const uint8_t *p, int len, const struct sockaddr_in *from, uint64_t ms)
+static void on_hello(Net *n, const uint8_t *p, int len, const struct sockaddr_storage *from, socklen_t flen,
+                     uint64_t ms)
 {
     if (!n->host || len < 6) /* too short to say what it is: ignored */
         return;
@@ -270,11 +292,11 @@ static void on_hello(Net *n, const uint8_t *p, int len, const struct sockaddr_in
     else
         why[0] = 0;
     if (why[0]) { /* the host waits on for another joiner */
-        reject(n, from, why);
+        reject(n, from, flen, why);
         return;
     }
     if (!n->has_peer) {
-        n->peer = *from, n->has_peer = 1;
+        n->peer = *from, n->peer_len = flen, n->has_peer = 1;
         if (n->delay == NET_AUTO_DELAY)
             n->probe_at = ms; /* READY once the probe is done (net_pump) */
         else
@@ -398,7 +420,7 @@ void net_pump(Net *n, uint64_t ms)
     if (!n->host && !n->sent_hello) /* the host has this long to answer */
         n->heard_at = ms;
     for (;;) {
-        struct sockaddr_in from;
+        struct sockaddr_storage from;
         socklen_t flen = sizeof from;
         int len = (int)recvfrom(n->s, (char *)buf, sizeof buf, 0, (struct sockaddr *)&from, &flen);
         if (len < 0) /* none pending, or an error (Windows reports a closed port here): read on next pump */
@@ -406,7 +428,7 @@ void net_pump(Net *n, uint64_t ms)
         if (len < 1 || (n->has_peer && !same_addr(&from, &n->peer)))
             continue;
         if (buf[0] == PKT_HELLO)
-            on_hello(n, buf, len, &from, ms);
+            on_hello(n, buf, len, &from, flen, ms);
         else if (buf[0] == PKT_PING)
             on_ping(n, buf, len);
         else if (buf[0] == PKT_PONG)
