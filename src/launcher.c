@@ -3,9 +3,9 @@
    centred, with a menu in steps stacked in the middle at the
    high-score table's pitch. It's in the game's second font, drawn as
    BigGlyph draws it, in the table's colours: the picked line as its top
-   entry, the others and the hints as the rest, errors as its heading. All
-   of it is read from the ADF's main image at run time (ADR 0002): the core
-   hasn't booted yet.
+   entry, the others as the rest, errors as its heading; the picked
+   field's hint in the palette's white and grey. All of it is read from
+   the ADF's main image at run time (ADR 0002): the core hasn't booted yet.
 
    The steps: PLAY, NETPLAY, QUIT; after NETPLAY, HOST A GAME, JOIN A GAME;
    the host's port and delay, or the host's address and port, then START;
@@ -51,7 +51,12 @@
 enum { MAIN, NETPLAY, HOST, JOIN, WAIT_HOST, WAIT_JOIN };
 enum { A_PLAY, A_NETPLAY, A_QUIT, A_HOST, A_JOIN, A_START, A_PORT, A_DELAY, A_ADDR, A_WAIT };
 
-static const char *const Hint[] = {"", "", "AUTO DELAY: PICKED FROM THE PING", "THE HOST'S NAME OR IP ADDRESS", "", ""};
+/* The hints' colour pattern, on the table's diagonal but neutral: colour 13
+   ($FFF) into 12 ($ABD), planes 0 to 3 a row. */
+static const uint8_t Neutral[32] = {
+    0xFE, 0, 0xFF, 0xFF, 0xFC, 0, 0xFF, 0xFF, 0xF8, 0, 0xFF, 0xFF, 0xF0, 0, 0xFF, 0xFF,
+    0xE0, 0, 0xFF, 0xFF, 0xC0, 0, 0xFF, 0xFF, 0x80, 0, 0xFF, 0xFF, 0x00, 0, 0xFF, 0xFF,
+};
 
 typedef struct {
     int action;
@@ -120,6 +125,22 @@ static void items(void)
 static int item_y(int i) { return MID_Y - (NItems - 1) * PITCH / 2 + i * PITCH; }
 static int field(void) { return Items[Sel[Step]].cur >= 0; }
 
+/* What the picked field holds; menu items need none. */
+static const char *hint(void)
+{
+    static char t[COLS + 1];
+    switch (Items[Sel[Step]].action) {
+    case A_PORT: return Step == HOST ? "THE PORT TO WAIT ON" : "THE HOST'S PORT";
+    case A_DELAY:
+        if (!Delay)
+            return "AUTO DELAY: PICKED FROM THE PING";
+        snprintf(t, sizeof t, "INPUT DELAY: %d MS", Delay * NET_STEP_MS);
+        return t;
+    case A_ADDR: return "THE HOST'S NAME OR IP ADDRESS";
+    default: return "";
+    }
+}
+
 /* BigGlyph ($C61A): character c at a column and line, through a colour
    pattern (8 rows of 4 planes), with its shadow. */
 static void glyph(const uint8_t *pat, uint8_t c, int col, int top)
@@ -187,7 +208,7 @@ static void show(SDL_Renderer *ren, SDL_Texture *tex)
         print(at(i == Sel[Step] ? HI_TOP : HI_REST), Items[i].col, item_y(i), Items[i].text, COLS);
     if (field() && SDL_GetTicks() / BLINK_MS % 2)
         cursor(Items[Sel[Step]].col + Items[Sel[Step]].cur, item_y(Sel[Step]), 8);
-    message(at(Err[0] ? HI_HEAD : HI_REST), Err[0] ? Err : Hint[Step]);
+    message(Err[0] ? at(HI_HEAD) : Neutral, Err[0] ? Err : hint());
     for (int y = 0; y < ROWS; y++)
         for (int x = 0; x < COLS * 8; x++) {
             int c = 0;
