@@ -50,6 +50,12 @@ FS-UAE also needs a Kickstart 1.3 ROM, at `$KICKSTART_ROM`, else as `Kickstarts/
 
 The repo is set up for code-review-graph (`.mcp.json`), an MCP server that gives coding agents a graph of the code. It's optional: nothing in the build or tests needs it.
 
+## Launch screen
+
+The game opens on a launch screen: PLAY starts the game, QUIT ends it. Pick with the arrow keys, a gamepad's D-pad or the mouse, then press Return, Space, the gamepad's south button (A) or Start, or click. Escape or the gamepad's east button (B) quits.
+
+`--host` and `--join` (see [Netplay](#netplay)) and `--log` skip the launch screen and start right away.
+
 ## Controls
 
 - **Player 1:** the first gamepad (D-pad or left stick, south button to fire).

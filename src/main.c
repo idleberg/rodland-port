@@ -9,13 +9,15 @@
 
    The ADF comes from the argument, else rodland.adf beside the binary (a
    bundle's Resources), else the path remembered in the prefs dir, else an
-   open-file dialog. It's only ever read. Without --log it plays
-   live from boot; with it the window replays the log, then goes live once
-   it runs out. --hash-at-end prints, on stderr, the frame and the FNV-1a of
-   RAM where the log ran out or the replay stopped, to compare builds by.
-   F11 or Alt+Enter toggles fullscreen; Ctrl+Q or closing the
-   window quits. The sound plays on the default audio device, or not at all
-   if none opens.
+   open-file dialog. It's only ever read. Then, without --host, --join or
+   --log, the launch screen (launcher.h) shows: PLAY boots the game, and
+   QUIT, Escape or closing the window ends it before boot, with no session
+   saved. Without --log it plays live from boot; with it the window
+   replays the log, then goes live once it runs out. --hash-at-end prints,
+   on stderr, the frame and the FNV-1a of RAM where the log ran out or the
+   replay stopped, to compare builds by. F11 or Alt+Enter toggles
+   fullscreen; Ctrl+Q or closing the window quits. The sound plays on the
+   default audio device, or not at all if none opens.
 
    Live from boot, the session is kept as an input log (reflog.h) and saved
    to the prefs dir: last-session.log on quitting, stop-<date>-<time>.log
@@ -50,6 +52,7 @@
 #include "core.h"
 #include "display.h"
 #include "hiscores.h"
+#include "launcher.h"
 #include "net.h"
 #include "sha256.h"
 
@@ -518,6 +521,10 @@ int main(int argc, char **argv)
     int has_log = log_path != NULL;
     if (find_adf(adf_arg, &adf, &len) || (has_log && read_log(log_path, adf, len, &log)))
         return 1;
+    if (!has_log && !host && !join && launcher_run(Window, ren, tex, adf, len) == LAUNCH_QUIT) {
+        SDL_Quit(); /* before boot: no session to save */
+        return 0;
+    }
 
     static uint32_t pixels[DISPLAY_W * DISPLAY_H];
     SDL_UpdateTexture(tex, NULL, pixels, DISPLAY_W * 4); /* black, if boot stops */

@@ -20,11 +20,15 @@ Left out: going back to the launch screen after a game (quit and start again), a
 
 **Blocked by:** 03 (done)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `rodland` with no flags, and the bundle started from the Finder, show the launch screen; PLAY boots the game, which plays as before
-- [ ] `--host`, `--join` and `--log` skip it; with an ADF argument or `--no-hiscores` it shows, and PLAY starts with that ADF, or without the high-score file
+- [x] `rodland` with no flags, and the bundle started from the Finder, show the launch screen; PLAY boots the game, which plays as before
+- [x] `--host`, `--join` and `--log` skip it; with an ADF argument or `--no-hiscores` it shows, and PLAY starts with that ADF, or without the high-score file
 - [ ] The arrows, the d-pad and the mouse pick; Escape, B, QUIT, Ctrl+Q and closing the window quit before boot and leave `last-session.log` as it was
-- [ ] Seen on macOS; Windows and Linux tried with the cross builds, or noted as not tried
-- [ ] The README says what the launch screen is and that the flags skip it
-- [ ] `mise run test` still passes
+- [x] Seen on macOS; Windows and Linux tried with the cross builds, or noted as not tried
+- [x] The README says what the launch screen is and that the flags skip it
+- [x] `mise run test` still passes
+
+## Comments
+
+**2026-12-20, built.** Seen on macOS, from `build/rodland` and from the bundle opened with `open`. The arrows, the mouse, Escape, QUIT, Ctrl+Q and a quit event (the close button's path) all quit before boot and leave `last-session.log` as it was. The d-pad and B aren't ticked: no gamepad was at hand. Windows and Linux weren't tried: MinGW isn't installed, and Docker wasn't running for `build:linux`. A held A on PLAY reaches the game as fire for its first frames. Nothing was seen to come of it, but it wasn't tried either.

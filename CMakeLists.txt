@@ -86,7 +86,7 @@ endif()
 add_library(rodland_hiscores STATIC src/hiscores.c)
 target_include_directories(rodland_hiscores PUBLIC src)
 
-add_executable(rodland src/main.c)
+add_executable(rodland src/main.c src/launcher.c)
 target_link_libraries(rodland PRIVATE rodland_core rodland_display rodland_net rodland_hiscores SDL3::SDL3-static)
 
 add_executable(rodland-extract tools/rodland-extract.c)
