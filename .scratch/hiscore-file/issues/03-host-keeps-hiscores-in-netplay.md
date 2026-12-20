@@ -10,14 +10,18 @@ Known limit, as in 01: `--log` replays boot with the disk's table, and that now 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] With a non-default `hiscores.sdf`, a host and a joiner on one machine both show the host's table, and no desync stop comes
 - [ ] Getting on the table in netplay, quitting and launching single player shows the score
 - [ ] Del at boot in netplay resets the table on both peers without a desync
 - [ ] The joiner's `hiscores.sdf` is untouched after a netplay session (its hash is the same before and after)
 - [ ] `--host --no-hiscores` boots with the disk's table and leaves `hiscores.sdf` untouched
-- [ ] A joiner on the old netplay version is rejected with the version reason
-- [ ] The netplay test checks the new READY byte for byte, and that the joiner gets the host's table over loopback
-- [ ] The usage line lists `--no-hiscores` for `--host`; the frontend's header comment and the HiScoreWrite comment describe the new behaviour
-- [ ] `mise run test` still passes
+- [x] A joiner on the old netplay version is rejected with the version reason
+- [x] The netplay test checks the new READY byte for byte, and that the joiner gets the host's table over loopback
+- [x] The usage line lists `--no-hiscores` for `--host`; the frontend's header comment and the HiScoreWrite comment describe the new behaviour
+- [x] `mise run test` still passes
+
+## Comments
+
+2026-12-20: implemented. The first five boxes need two peers played by hand; they're left open until someone plays them. Peers on one machine share the prefs dir, so the joiner-untouched box needs two machines, or a `--host --no-hiscores` on the same one. The old-version rejection is checked in `test_net` (a version-3 HELLO gets "the host has netplay version 4, this rodland 3").

@@ -10,6 +10,7 @@
    the save. No SDL: stdio only. */
 
 #define HISCORES_SECTOR 0x6DF
+#define HISCORES_LEN 512 /* the sector's bytes */
 #define HISCORES_ERR_LEN 512
 
 /* path's 512 bytes over adf's sector. 0, or 1 with no file (adf as it was),

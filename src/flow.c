@@ -52,8 +52,9 @@ static void HiScoreLoad(void)
 }
 
 /* $C8CE: the buffer to sector $6DF. $8001: a write, which the port's DiskIo
-   hands to DiskWriteHook: live play keeps it in hiscores.sdf, elsewhere
-   it goes nowhere. */
+   hands to DiskWriteHook: live play and the netplay host keep it in
+   hiscores.sdf, and both netplay peers for the session's later reads;
+   elsewhere it goes nowhere. */
 static uint32_t HiScoreWrite(void) { return DiskRead(0x6DF, 1, 0x8001, rd32(HiScoreBuf)); }
 
 /* $C872: the entries' 16 bytes at +8 to sector $6DF. */

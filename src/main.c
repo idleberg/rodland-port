@@ -3,7 +3,7 @@
    through the display model.
 
    rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<adf>]
-   rodland --host [<port>] [--delay <steps>] [<adf>]
+   rodland --host [<port>] [--delay <steps>] [--no-hiscores] [<adf>]
    rodland --join <address>[:<port>] [<adf>]
    rodland --join [<ipv6>]:<port> [<adf>]
 
@@ -22,12 +22,14 @@
    when the core or the display stops. A stop freezes the last whole frame
    with its reason over it. --log replays any of them.
 
-   Live from boot, the high-score table lasts across sessions, as FS-UAE's
-   .sdf overlay keeps it: the game's save of its sector goes to
-   hiscores.sdf in the prefs dir, and boot reads the table from there if
-   it's 512 bytes (else the disk's, with a warning for another size). --log
-   replays, netplay and --no-hiscores (for test plays) neither read nor
-   write it: they boot with the disk's table and its saves go nowhere.
+   Live from boot, and as the netplay host, the high-score table lasts
+   across sessions, as FS-UAE's .sdf overlay keeps it: the game's save of
+   its sector goes to hiscores.sdf in the prefs dir, and boot reads the
+   table from there if it's 512 bytes (else the disk's, with a warning for
+   another size). --log replays and --no-hiscores (for test plays) neither
+   read nor write it: they boot with the disk's table. The joiner boots
+   with the table the host booted with, sent in the handshake, and never
+   reads or writes its own file.
 
    --host and --join play one game on two machines (net.h): the host is
    player 1, the joiner player 2, and each peer's devices all drive its own
@@ -84,17 +86,19 @@ static char *pref_file(const char *name)
 /* The remembered ADF path, in the prefs dir. */
 static char *remembered_file(void) { return pref_file("adf.txt"); }
 
-/* Live play's table between sessions (hiscores.h): the game's writes go over
-   the loaded ADF's bytes, and the table's sector on to the file. */
+/* The table between sessions (hiscores.h): the game's writes go over the
+   loaded ADF's bytes, and with HiscoresPath the table's sector on to the
+   file. Both netplay peers keep the writes, so a table saved and read back
+   (Del at boot) is the same on both. */
 static uint8_t *LiveAdf;
-static char *HiscoresPath;
+static char *HiscoresPath; /* NULL: the writes stay in LiveAdf */
 
 static void disk_written(uint16_t sector, uint16_t count, uint32_t src)
 {
     char err[HISCORES_ERR_LEN];
     for (uint32_t i = 0; i < count * 512u; i++)
         LiveAdf[sector * 512u + i] = rd8(src + i);
-    if (sector <= HISCORES_SECTOR && HISCORES_SECTOR < sector + count &&
+    if (HiscoresPath && sector <= HISCORES_SECTOR && HISCORES_SECTOR < sector + count &&
         hiscores_save(HiscoresPath, LiveAdf, err))
         fprintf(stderr, "rodland: %s\n", err);
 }
@@ -479,7 +483,7 @@ int main(int argc, char **argv)
     if (bad || (host && join) || (delay >= 0 && !host) || (hash_at_end && !log_path) || port < 1 ||
         port > 65535) {
         fputs("usage: rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<adf>]\n"
-              "       rodland --host [<port>] [--delay <steps>] [<adf>]\n"
+              "       rodland --host [<port>] [--delay <steps>] [--no-hiscores] [<adf>]\n"
               "       rodland --join <address>[:<port>] [<adf>]\n"
               "       rodland --join [<ipv6>]:<port> [<adf>]\n",
               stderr);
@@ -524,22 +528,25 @@ int main(int argc, char **argv)
     sha256(adf, len, sum);
     for (int i = 0; i < 32; i++)
         snprintf(session.adf_sha256 + 2 * i, 3, "%02x", sum[i]);
-    /* after the hash: the log names the disk as it came. A replay boots
-       with the disk's table; so does netplay, where the peers' tables could
-       differ. ponytail: a replay of a session that booted from the file
-       can drift at a game over; store the sector in the log if it matters */
-    if (!has_log && !host && !join && !no_hiscores && (HiscoresPath = pref_file("hiscores.sdf"))) {
+    /* after the hash: the log and HELLO name the disk as it came. A replay
+       boots with the disk's table, the joiner with the host's (READY).
+       ponytail: a replay of a session that booted from another table (the
+       file, the host's) can drift at a game over; store the sector in the
+       log if it matters */
+    if (!has_log && !join && !no_hiscores && (HiscoresPath = pref_file("hiscores.sdf"))) {
         char herr[HISCORES_ERR_LEN];
         if (hiscores_load(HiscoresPath, adf, herr) < 0)
             fprintf(stderr, "rodland: %s\n", herr);
-        LiveAdf = adf;
-        DiskWriteHook = disk_written;
     }
+    LiveAdf = adf;
+    if (HiscoresPath || host || join) /* netplay: both peers, file or not */
+        DiskWriteHook = disk_written;
+    uint8_t *table = adf + HISCORES_SECTOR * 512;
     InputSource src = {.log = has_log ? &log : NULL, .session = has_log ? NULL : &session};
     Net *net = NULL;
     if (host || join) {
         char nerr[NET_ERR_LEN];
-        if (!(net = host ? net_host((uint16_t)port, delay < 0 ? NET_AUTO_DELAY : delay, sum, nerr)
+        if (!(net = host ? net_host((uint16_t)port, delay < 0 ? NET_AUTO_DELAY : delay, sum, table, nerr)
                          : net_join(join, sum, nerr))) {
             message("Netplay", nerr);
             return 1;
@@ -555,6 +562,8 @@ int main(int argc, char **argv)
             SDL_Quit();
             return waited == -2;
         }
+        if (join) /* lockstep: both peers boot with the same RAM */
+            memcpy(table, net_hiscores(net), HISCORES_LEN);
         uint32_t median, p95;
         int d = net_delay(net);
         if (net_ping(net, &median, &p95))

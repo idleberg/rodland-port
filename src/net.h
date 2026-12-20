@@ -6,8 +6,8 @@
 
    Wire format, big-endian, one datagram each:
      HELLO  u8 1, u32 magic, u8 version, u8 adf_sha256[32]   joiner, every 100 ms
-     READY  u8 2, u32 magic, u8 version, u8 delay            host, to each valid HELLO,
-                                                            and once the probe is done
+     READY  u8 2, u32 magic, u8 version, u8 delay,           host, to each valid HELLO,
+            u8 hiscores[512]                                and once the probe is done
      PING   u8 6, u32 ms                                     host, every 20 ms for 2 s
                                                             after the first valid HELLO
                                                             (the probe: no --delay)
@@ -38,7 +38,8 @@
 #ifndef NET_H
 #define NET_H
 
-#include "reflog.h" /* INPUT_MAX_KEYS */
+#include "hiscores.h" /* HISCORES_LEN */
+#include "reflog.h"   /* INPUT_MAX_KEYS */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -67,7 +68,8 @@ typedef struct Net Net;
    "::1" or "fe80::1%en0" (more than one colon: all of it is the address).
    delay: 0..NET_MAX_DELAY Steps, or NET_AUTO_DELAY to pick it from the
    round trips before READY. */
-Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
+Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], const uint8_t hiscores[HISCORES_LEN],
+              char err[NET_ERR_LEN]);
 Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
 /* Ends the session from this side: a few BYEs, so the peer stops at once
    with "peer left"; net_pump does nothing after. Once only. */
@@ -86,6 +88,9 @@ int net_connected(const Net *n);
    net_pump does nothing. */
 const char *net_stopped(const Net *n);
 int net_delay(const Net *n);
+/* The high-score table both peers boot with: the host's, given to net_host
+   and sent with READY. The joiner's is valid once connected. */
+const uint8_t *net_hiscores(const Net *n);
 /* Queues in as this peer's input for step + delay, once per step: 1 if it
    was queued now, 0 if that step's was already. */
 int net_local(Net *n, uint32_t step, const NetInput *in);

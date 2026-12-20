@@ -27,7 +27,7 @@ typedef int Sock;
 #endif
 
 #define MAGIC 0x524F444Cu /* "RODL" */
-#define VERSION 3
+#define VERSION 4
 #define PKT_HELLO 1
 #define PKT_READY 2
 #define PKT_INPUT 3
@@ -40,7 +40,7 @@ typedef int Sock;
 #define MAX_PINGS 128 /* more than PROBE_MS / RESEND_MS */
 #define BYES 3 /* sent at once: one of them gets through */
 #define HELLO_LEN 38
-#define READY_LEN 7
+#define READY_LEN (7 + HISCORES_LEN)
 #define HELLO_MS 100
 #define RESEND_MS 20 /* a Step: the keepalive, and the resend of whatever was lost */
 #define RING 128     /* Steps: more than the unacked or the received-ahead ever reach */
@@ -68,6 +68,7 @@ struct Net {
     int pings, pongs, measured;
     uint32_t median, p95;
     uint8_t sha[32];
+    uint8_t hiscores[HISCORES_LEN]; /* host: its own; joiner: READY's */
     uint64_t hello_at; /* joiner: when the last HELLO went */
     uint64_t heard_at; /* when the peer last sent anything; joiner: from the first HELLO */
     int sent_hello;
@@ -174,7 +175,8 @@ static Net *open_net(int family, uint16_t port, const uint8_t sha[32], char err[
     return n;
 }
 
-Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[NET_ERR_LEN])
+Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], const uint8_t hiscores[HISCORES_LEN],
+              char err[NET_ERR_LEN])
 {
     if (delay < NET_AUTO_DELAY || delay > NET_MAX_DELAY) {
         snprintf(err, NET_ERR_LEN, "the delay has to be 0..%d", NET_MAX_DELAY);
@@ -183,8 +185,10 @@ Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], char err[N
     Net *n = open_net(AF_INET6, port, adf_sha256, err);
     if (!n) /* no IPv6 here */
         n = open_net(AF_INET, port, adf_sha256, err);
-    if (n)
+    if (n) {
         n->host = 1, n->delay = delay;
+        memcpy(n->hiscores, hiscores, sizeof n->hiscores);
+    }
     return n;
 }
 
@@ -314,6 +318,7 @@ static void send_ready(Net *n)
     uint8_t r[READY_LEN] = {PKT_READY};
     put32(r + 1, MAGIC);
     r[5] = VERSION, r[6] = (uint8_t)n->delay;
+    memcpy(r + 7, n->hiscores, sizeof n->hiscores);
     send_to_peer(n, r, sizeof r);
 }
 
@@ -392,6 +397,7 @@ static void on_ready(Net *n, const uint8_t *p, int len)
     if (n->host || n->connected || len != READY_LEN || get32(p + 1) != MAGIC || p[5] != VERSION || p[6] > NET_MAX_DELAY)
         return;
     n->delay = p[6];
+    memcpy(n->hiscores, p + 7, sizeof n->hiscores);
     begin_lockstep(n);
 }
 
@@ -509,6 +515,7 @@ void net_pump(Net *n, uint64_t ms)
 int net_connected(const Net *n) { return n->connected; }
 const char *net_stopped(const Net *n) { return n->why[0] ? n->why : NULL; }
 int net_delay(const Net *n) { return n->delay; }
+const uint8_t *net_hiscores(const Net *n) { return n->hiscores; }
 int net_ping(const Net *n, uint32_t *median, uint32_t *p95)
 {
     *median = n->median, *p95 = n->p95;

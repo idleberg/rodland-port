@@ -24,6 +24,7 @@ typedef int Sock;
 #define PORT 47777 /* not the default, so a running rodland doesn't clash */
 
 static const uint8_t Sha[32] = {1, 2, 3};
+static const uint8_t Table[HISCORES_LEN] = {0x0F, 0x42, 0x40, [511] = 0xA5}; /* the host's high scores */
 static uint64_t Ms;
 
 static void set_drop(const char *percent)
@@ -96,11 +97,19 @@ static const uint8_t *host_sends(Net *h, Raw *r, const uint8_t *want, int head, 
     return NULL;
 }
 
-static const uint8_t Ready[] = {2, 'R', 'O', 'D', 'L', 3};
+/* The READY the host sends: the version, the delay, then its table. */
+static uint8_t Ready[7 + HISCORES_LEN] = {2, 'R', 'O', 'D', 'L', 4};
+
+static const uint8_t *ready_packet(int delay)
+{
+    Ready[6] = (uint8_t)delay;
+    memcpy(Ready + 7, Table, sizeof Table);
+    return Ready;
+}
 
 static void raw_hello(Raw *r)
 {
-    uint8_t h[38] = {1, 'R', 'O', 'D', 'L', 3};
+    uint8_t h[38] = {1, 'R', 'O', 'D', 'L', 4};
     memcpy(h + 6, Sha, 32);
     raw_send(r, h, sizeof h);
 }
@@ -110,7 +119,7 @@ static void raw_hello(Raw *r)
 static const char *host_rejects(Net *h, Raw *r, const char *p, int n)
 {
     static char why[200];
-    uint8_t hello[38] = {1, 'R', 'O', 'D', 'L', 3}, got[200];
+    uint8_t hello[38] = {1, 'R', 'O', 'D', 'L', 4}, got[200];
     memcpy(hello + 6, Sha, 32);
     memcpy(hello, p, (size_t)n);
     raw_send(r, hello, sizeof hello);
@@ -162,13 +171,11 @@ static void raw_input(Raw *r, uint32_t next, uint32_t first, int n, uint8_t salt
 static Net *raw_pair(Raw *r, int delay)
 {
     char err[NET_ERR_LEN];
-    Net *h = net_host(PORT, delay, Sha, err);
+    Net *h = net_host(PORT, delay, Sha, Table, err);
     assert(h);
     *r = raw_open();
     raw_hello(r);
-    uint8_t ready[7];
-    memcpy(ready, Ready, 6), ready[6] = (uint8_t)delay;
-    assert(host_sends(h, r, ready, 7, 7));
+    assert(host_sends(h, r, ready_packet(delay), sizeof Ready, sizeof Ready));
     return h;
 }
 
@@ -194,8 +201,8 @@ static int host_has(Net *h, uint32_t step)
     return net_inputs(h, step, out) ? out[1].joy : -1;
 }
 
-/* Byte for byte: a HELLO gets READY with the delay, and INPUT carries the
-   Step needed next, then every unacked input from the first one. */
+/* Byte for byte: a HELLO gets READY with the delay and the host's table, and
+   INPUT carries the Step needed next, then every unacked input from the first one. */
 static void test_the_wire_format(void)
 {
     Raw r;
@@ -307,13 +314,13 @@ static void test_fnv1a_matches_the_reference_vectors(void)
 static void test_the_auto_delay_handshake(void)
 {
     char err[NET_ERR_LEN];
-    Net *h = net_host(PORT, NET_AUTO_DELAY, Sha, err);
+    Net *h = net_host(PORT, NET_AUTO_DELAY, Sha, Table, err);
     assert(h);
     Raw r = raw_open();
     raw_hello(&r);
     uint64_t from = Ms;
     int pings = 0, ready = 0;
-    uint8_t p[64];
+    uint8_t p[sizeof Ready];
     for (; !ready && Ms - from < 3000; Ms += 5) {
         net_pump(h, Ms);
         for (int got; (got = (int)recv(r.s, (char *)p, sizeof p, 0)) >= 0;) {
@@ -324,7 +331,7 @@ static void test_the_auto_delay_handshake(void)
                 put32(pong + 1, sent - 260);
                 raw_send(&r, pong, sizeof pong);
                 pings++;
-            } else if (got == 7 && !memcmp(p, Ready, 6)) {
+            } else if (got == (int)sizeof Ready && !memcmp(p, ready_packet(p[6]), sizeof Ready)) {
                 assert(p[6] == 8 && Ms - from >= 2000);
                 ready = 1;
             }
@@ -345,14 +352,12 @@ static void test_drop_all_answers_nothing(void)
 {
     char err[NET_ERR_LEN];
     set_drop("100");
-    Net *h = net_host(PORT, 2, Sha, err);
+    Net *h = net_host(PORT, 2, Sha, Table, err);
     set_drop("0");
     assert(h);
     Raw r = raw_open();
     raw_hello(&r);
-    uint8_t ready[7];
-    memcpy(ready, Ready, 6), ready[6] = 2;
-    assert(!host_sends(h, &r, ready, 7, 7));
+    assert(!host_sends(h, &r, ready_packet(2), sizeof Ready, sizeof Ready));
     raw_close(h, &r);
 }
 
@@ -373,7 +378,7 @@ static int both_connected(Net *h, Net *j) { return net_connected(h) && net_conne
 static void pair(Net **h, Net **j, int delay)
 {
     char err[NET_ERR_LEN];
-    *h = net_host(PORT, delay, Sha, err);
+    *h = net_host(PORT, delay, Sha, Table, err);
     if (!*h)
         fprintf(stderr, "%s\n", err);
     assert(*h);
@@ -391,7 +396,7 @@ static void pair(Net **h, Net **j, int delay)
 static void test_peers_connect_over_ipv6(void)
 {
     char err[NET_ERR_LEN], addr[32];
-    Net *h = net_host(PORT, 2, Sha, err); /* first: on Windows it starts Winsock */
+    Net *h = net_host(PORT, 2, Sha, Table, err); /* first: on Windows it starts Winsock */
     assert(h);
     Sock s = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
     struct sockaddr_in6 lo = {0};
@@ -426,11 +431,22 @@ static void test_joiner_learns_the_hosts_delay(void)
     net_close(j);
 }
 
+/* Lockstep needs both peers to boot with the same RAM: the joiner gets the
+   host's high-score table with READY. */
+static void test_joiner_gets_the_hosts_table(void)
+{
+    Net *h, *j;
+    pair(&h, &j, 2);
+    assert(!memcmp(net_hiscores(j), Table, sizeof Table));
+    net_close(h);
+    net_close(j);
+}
+
 /* Measured on loopback, the delay is the least, on both peers. */
 static void test_joiner_learns_the_measured_delay(void)
 {
     char err[NET_ERR_LEN], addr[32];
-    Net *h = net_host(PORT, NET_AUTO_DELAY, Sha, err);
+    Net *h = net_host(PORT, NET_AUTO_DELAY, Sha, Table, err);
     assert(h);
     snprintf(addr, sizeof addr, "127.0.0.1:%d", PORT);
     Net *j = net_join(addr, Sha, err);
@@ -560,17 +576,16 @@ static void test_a_hash_mismatch_desyncs_both_peers(void)
 static void test_a_bad_hello_gets_reject_with_the_reason(void)
 {
     char err[NET_ERR_LEN];
-    Net *h = net_host(PORT, 2, Sha, err);
+    Net *h = net_host(PORT, 2, Sha, Table, err);
     assert(h);
     Raw r = raw_open();
-    const char *why = host_rejects(h, &r, "\1RODL\2", 6); /* the version before the measured delay */
-    assert(why && !strcmp(why, "the host has netplay version 3, this rodland 2"));
+    const char *why = host_rejects(h, &r, "\1RODL\3", 6); /* the version before the table in READY */
+    assert(why && !strcmp(why, "the host has netplay version 4, this rodland 3"));
     assert((why = host_rejects(h, &r, "\1RODX", 5)) && !strcmp(why, "not Rodland netplay"));
-    assert((why = host_rejects(h, &r, "\1RODL\3\7", 7)) && !strcmp(why, "the host has a different ADF"));
+    assert((why = host_rejects(h, &r, "\1RODL\4\7", 7)) && !strcmp(why, "the host has a different ADF"));
     assert(!net_connected(h));
     raw_hello(&r);
-    static const uint8_t ready[7] = {2, 'R', 'O', 'D', 'L', 3, 2};
-    assert(host_sends(h, &r, ready, 7, 7));
+    assert(host_sends(h, &r, ready_packet(2), sizeof Ready, sizeof Ready));
     raw_close(h, &r);
 }
 
@@ -585,7 +600,7 @@ static void test_a_different_adf_is_rejected(void)
 {
     static const uint8_t other[32] = {9};
     char err[NET_ERR_LEN], addr[32];
-    Net *h = net_host(PORT, 2, Sha, err);
+    Net *h = net_host(PORT, 2, Sha, Table, err);
     assert(h);
     snprintf(addr, sizeof addr, "127.0.0.1:%d", PORT);
     Net *j = net_join(addr, other, err);
@@ -676,6 +691,7 @@ int main(void)
 {
     test_the_delay_comes_from_the_95th_percentile_ping();
     test_joiner_learns_the_hosts_delay();
+    test_joiner_gets_the_hosts_table();
     test_peers_connect_over_ipv6();
     test_joiner_learns_the_measured_delay();
     test_peers_play_the_same_inputs("0");
