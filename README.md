@@ -52,7 +52,7 @@ The repo is set up for code-review-graph (`.mcp.json`), an MCP server that gives
 
 ## Launch screen
 
-The game opens on a launch screen: PLAY starts the game, QUIT ends it. Pick with the arrow keys, a gamepad's D-pad or the mouse, then press Return, Space, the gamepad's south button (A) or Start, or click. Escape or the gamepad's east button (B) quits.
+The game opens on a launch screen: PLAY starts the game, NETPLAY hosts or joins a [network game](#netplay), QUIT ends it. Pick with the arrow keys, a gamepad's D-pad or the mouse, then press Return, Space, the gamepad's south button (A) or Start, or click. Escape or the gamepad's east button (B) goes back a step, and on the first one quits.
 
 `--host` and `--join` (see [Netplay](#netplay)) and `--log` skip the launch screen and start right away.
 
@@ -66,7 +66,14 @@ The game opens on a launch screen: PLAY starts the game, QUIT ends it. Pick with
 
 Two players can play one game over the network, one on each machine. The host is player 1 and the joiner is player 2. In a network game, every keyboard and gamepad on a machine controls that machine's player.
 
-On the first machine:
+On the launch screen, pick NETPLAY:
+
+- **HOST A GAME** on the first machine. START waits for a player on port 7777. Change PORT to use another one. DELAY is AUTO, or 1 to 30 Steps set by hand: left and right change it.
+- **JOIN A GAME** on the second machine. Type or paste the host's name or address into HOST, and START. A pasted `192.168.1.20:7800` or `[2001:db8::20]:7800` fills HOST and PORT.
+
+Escape goes back a step, and on the waiting screen stops waiting. If something goes wrong before the game starts, such as a port that's taken or no answer from the host, the launch screen shows why in red.
+
+The same works from the command line, without the launch screen. On the first machine:
 
 ```sh
 build/rodland --host
@@ -94,7 +101,7 @@ Both wait for each other. The host measures the connection for 2 seconds and pic
 - Over IPv6 there's no NAT to forward through, but the host's router or firewall must still allow inbound UDP 7777 (or the port given).
 - The game stops on both machines if a player quits, if the connection is silent for 5 seconds, or if the two games drift apart.
 
-To test on one machine, run `build/rodland --host` and `build/rodland --join 127.0.0.1` in two terminals.
+To test on one machine, start the game twice, then host on one and join `127.0.0.1` on the other. Or run `build/rodland --host` and `build/rodland --join 127.0.0.1` in two terminals.
 
 When you quit a network game, the port prints how often it had to wait for the other player, for example `rodland: netplay: 6289 Steps, 471 stalls, 34866 ms stalled, longest 453 ms`. On a good connection, stalls are close to zero.
 

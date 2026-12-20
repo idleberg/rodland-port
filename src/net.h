@@ -45,6 +45,8 @@
 #include <stdint.h>
 
 #define NET_PORT 7777
+#define NET_ADDR_LEN 256 /* an address net_join takes, with its NUL; longer ones are cut */
+#define NET_PORT_LEN 8   /* a port's text, with its NUL; longer ones are cut */
 #define NET_AUTO_DELAY (-1) /* net_host: measure the ping and pick the delay */
 #define NET_DELAY 3         /* Steps: the auto delay if no ping came back */
 #define NET_MAX_DELAY 30    /* Steps; keeps the unacked inputs under a packet's 64 */
@@ -71,6 +73,16 @@ typedef struct Net Net;
 Net *net_host(uint16_t port, int delay, const uint8_t adf_sha256[32], const uint8_t hiscores[HISCORES_LEN],
               char err[NET_ERR_LEN]);
 Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_LEN]);
+/* addr as net_join reads it: the host, without brackets, and the port's
+   text, "" if addr names none (net_join then takes NET_PORT). 0, or -1 for
+   a "[" without its "]", or anything but ":port" after it. */
+int net_split_addr(const char *addr, char host[NET_ADDR_LEN], char port[NET_PORT_LEN]);
+/* NULL if s is a host net_join takes with the port apart: a name, an IPv4
+   address, or an IPv6 one (more than one colon); else why not. Nothing is
+   looked up. */
+const char *net_check_host(const char *s);
+/* NULL if s is a port, 1 to 65535 in digits; else why not. */
+const char *net_check_port(const char *s);
 /* Ends the session from this side: a few BYEs, so the peer stops at once
    with "peer left"; net_pump does nothing after. Once only. */
 void net_bye(Net *n);

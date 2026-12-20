@@ -10,9 +10,11 @@
    The ADF comes from the argument, else rodland.adf beside the binary (a
    bundle's Resources), else the path remembered in the prefs dir, else an
    open-file dialog. It's only ever read. Then, without --host, --join or
-   --log, the launch screen (launcher.h) shows: PLAY boots the game, and
-   QUIT, Escape or closing the window ends it before boot, with no session
-   saved. Without --log it plays live from boot; with it the window
+   --log, the launch screen (launcher.h) shows: PLAY boots the game,
+   NETPLAY hosts or joins one as --host and --join do (what fails before
+   boot goes back to the screen, not to a message box), and QUIT, Escape
+   or closing the window ends it before boot, with no session saved.
+   Without --log it plays live from boot; with it the window
    replays the log, then goes live once it runs out. --hash-at-end prints,
    on stderr, the frame and the FNV-1a of RAM where the log ran out or the
    replay stopped, to compare builds by. F11 or Alt+Enter toggles
@@ -31,7 +33,7 @@
    another size). --log replays and --no-hiscores (for test plays) neither
    read nor write it: they boot with the disk's table. The joiner boots
    with the table the host booted with, sent in the handshake, and never
-   reads or writes its own file.
+   writes its own file (nor reads it, with --join).
 
    --host and --join play one game on two machines (net.h): the host is
    player 1, the joiner player 2, and each peer's devices all drive its own
@@ -518,12 +520,35 @@ int main(int argc, char **argv)
     uint8_t *adf;
     size_t len;
     InputLog log;
-    int has_log = log_path != NULL;
+    int has_log = log_path != NULL, joiner = join != NULL;
     if (find_adf(adf_arg, &adf, &len) || (has_log && read_log(log_path, adf, len, &log)))
         return 1;
-    if (!has_log && !host && !join && launcher_run(Window, ren, tex, adf, len) == LAUNCH_QUIT) {
-        SDL_Quit(); /* before boot: no session to save */
-        return 0;
+    uint8_t sum[32];
+    sha256(adf, len, sum);
+    /* after the hash: the log and HELLO name the disk as it came. Before
+       the launch screen, whose host sends the table: a joiner picked there
+       boots with the host's (READY) all the same, and never writes the
+       file. A replay boots with the disk's table.
+       ponytail: a replay of a session that booted from another table (the
+       file, the host's) can drift at a game over; store the sector in the
+       log if it matters */
+    if (!has_log && !joiner && !no_hiscores && (HiscoresPath = pref_file("hiscores.sdf"))) {
+        char herr[HISCORES_ERR_LEN];
+        if (hiscores_load(HiscoresPath, adf, herr) < 0)
+            fprintf(stderr, "rodland: %s\n", herr);
+    }
+    Net *net = NULL; /* from the launch screen: connected */
+    if (!has_log && !host && !joiner) {
+        int pick = launcher_run(Window, ren, tex, adf, len, sum, &net);
+        if (pick == LAUNCH_QUIT) {
+            SDL_Quit(); /* before boot: no session to save */
+            return 0;
+        }
+        host = pick == LAUNCH_HOST, joiner = pick == LAUNCH_JOIN;
+        if (joiner) {
+            SDL_free(HiscoresPath);
+            HiscoresPath = NULL;
+        }
     }
 
     static uint32_t pixels[DISPLAY_W * DISPLAY_H];
@@ -531,45 +556,34 @@ int main(int argc, char **argv)
     char err[DISPLAY_ERR_LEN];
     /* live from boot: the session is kept, to replay with --log */
     InputLog session = {.fsuae = INPUTLOG_PORT_SESSION};
-    uint8_t sum[32];
-    sha256(adf, len, sum);
     for (int i = 0; i < 32; i++)
         snprintf(session.adf_sha256 + 2 * i, 3, "%02x", sum[i]);
-    /* after the hash: the log and HELLO name the disk as it came. A replay
-       boots with the disk's table, the joiner with the host's (READY).
-       ponytail: a replay of a session that booted from another table (the
-       file, the host's) can drift at a game over; store the sector in the
-       log if it matters */
-    if (!has_log && !join && !no_hiscores && (HiscoresPath = pref_file("hiscores.sdf"))) {
-        char herr[HISCORES_ERR_LEN];
-        if (hiscores_load(HiscoresPath, adf, herr) < 0)
-            fprintf(stderr, "rodland: %s\n", herr);
-    }
     LiveAdf = adf;
-    if (HiscoresPath || host || join) /* netplay: both peers, file or not */
+    if (HiscoresPath || host || joiner) /* netplay: both peers, file or not */
         DiskWriteHook = disk_written;
     uint8_t *table = adf + HISCORES_SECTOR * 512;
     InputSource src = {.log = has_log ? &log : NULL, .session = has_log ? NULL : &session};
-    Net *net = NULL;
-    if (host || join) {
+    if ((host || joiner) && !net) { /* the flags: what fails is a message box, as before the launch screen */
         char nerr[NET_ERR_LEN];
         if (!(net = host ? net_host((uint16_t)port, delay < 0 ? NET_AUTO_DELAY : delay, sum, table, nerr)
                          : net_join(join, sum, nerr))) {
             message("Netplay", nerr);
             return 1;
         }
-#ifdef __APPLE__
-        if (net_iface_up("awdl0"))
-            fprintf(stderr, "rodland: netplay: AWDL (AirDrop/Handoff) is on: on Wi-Fi it adds lag spikes, "
-                            "see \"Wi-Fi between Macs\" in KNOWN_ISSUES.md\n");
-#endif
         int waited = wait_for_peer(net, ren);
         if (waited) {
             net_close(net);
             SDL_Quit();
             return waited == -2;
         }
-        if (join) /* lockstep: both peers boot with the same RAM */
+    }
+    if (net) {
+#ifdef __APPLE__
+        if (net_iface_up("awdl0"))
+            fprintf(stderr, "rodland: netplay: AWDL (AirDrop/Handoff) is on: on Wi-Fi it adds lag spikes, "
+                            "see \"Wi-Fi between Macs\" in KNOWN_ISSUES.md\n");
+#endif
+        if (joiner) /* lockstep: both peers boot with the same RAM */
             memcpy(table, net_hiscores(net), HISCORES_LEN);
         uint32_t median, p95;
         int d = net_delay(net);
@@ -579,7 +593,7 @@ int main(int argc, char **argv)
         else
             fprintf(stderr, "rodland: netplay: delay %d Steps (%d ms)\n", d, d * NET_STEP_MS);
     }
-    const char *role = host ? "-host" : join ? "-join" : "";
+    const char *role = host ? "-host" : joiner ? "-join" : "";
     InputFrame keys = {0}; /* netplay: this peer's keys, until queued for a Step */
     uint32_t steps = 0;    /* CoreStep calls: netplay's clock */
     const char *stop = NULL; /* why it froze */

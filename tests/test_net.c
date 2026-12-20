@@ -675,6 +675,45 @@ static void test_the_delay_comes_from_the_95th_percentile_ping(void)
     assert(net_pick_delay(rtt, 100, &median, &p95) == NET_MAX_DELAY);
 }
 
+static void split(const char *addr, const char *host, const char *port)
+{
+    char h[NET_ADDR_LEN], p[NET_PORT_LEN];
+    assert(net_split_addr(addr, h, p) == 0);
+    assert(!strcmp(h, host) && !strcmp(p, port));
+}
+
+/* What net_join and a paste into the launch screen's HOST read: the host
+   without brackets, and the port's text, "" if there's none. More than one
+   colon outside brackets is a bare IPv6 address, all of it the host. */
+static void test_an_address_splits_into_host_and_port(void)
+{
+    char h[NET_ADDR_LEN], p[NET_PORT_LEN];
+    split("192.168.1.20:7800", "192.168.1.20", "7800");
+    split("[2001:db8::20]:7800", "2001:db8::20", "7800");
+    split("[::1]", "::1", "");
+    split("2001:db8::20", "2001:db8::20", "");
+    split("fe80::1%en0", "fe80::1%en0", "");
+    split("rodland.example", "rodland.example", "");
+    assert(net_split_addr("[::1", h, p) == -1);      /* no ] */
+    assert(net_split_addr("[::1]7800", h, p) == -1); /* no : before the port */
+}
+
+/* What START checks on the launch screen before it opens anything:
+   nothing is looked up. */
+static void test_a_host_and_a_port_are_checked(void)
+{
+    assert(!net_check_host("rodland.example") && !net_check_host("192.168.1.20"));
+    assert(!net_check_host("2001:db8::20") && !net_check_host("fe80::1%en0"));
+    assert(!strcmp(net_check_host(""), "type the host's address"));
+    assert(!strcmp(net_check_host("rodland.example:7800"), "not a host name or address"));
+    assert(!strcmp(net_check_host("rod%land"), "not a host name or address"));
+    assert(!strcmp(net_check_host("fe80::1-2"), "not an IPv6 address"));
+    assert(!net_check_port("1") && !net_check_port("7777") && !net_check_port("65535"));
+    assert(!strcmp(net_check_port("0"), "the port is 1 to 65535"));
+    assert(!strcmp(net_check_port("65536"), "the port is 1 to 65535"));
+    assert(net_check_port("") && net_check_port("077777") && net_check_port("12a"));
+}
+
 /* What the AWDL warning asks of awdl0: loopback is always up, a made-up
    interface never; Windows says no to both. */
 static void test_an_interface_is_up_or_not(void)
@@ -711,6 +750,8 @@ int main(void)
     test_a_joiner_without_a_host_gives_up();
     test_closing_says_bye();
     test_an_interface_is_up_or_not();
+    test_an_address_splits_into_host_and_port();
+    test_a_host_and_a_port_are_checked();
     puts("net: ok");
     return 0;
 }

@@ -223,26 +223,54 @@ static int resolve(const char *name, const char *port, struct sockaddr_storage *
     return ok;
 }
 
+int net_split_addr(const char *addr, char host[NET_ADDR_LEN], char port[NET_PORT_LEN])
+{
+    snprintf(host, NET_ADDR_LEN, "%s", addr);
+    port[0] = 0;
+    char *colon = strchr(host, ':');
+    if (host[0] == '[') { /* [ipv6] or [ipv6]:port */
+        char *end = strchr(host, ']');
+        if (!end || (end[1] && end[1] != ':'))
+            return -1;
+        if (end[1])
+            snprintf(port, NET_PORT_LEN, "%s", end + 2);
+        *end = 0;
+        memmove(host, host + 1, strlen(host)); /* the rest and its NUL */
+    } else if (colon && colon == strrchr(host, ':')) { /* host:port; more colons: a bare IPv6 address */
+        *colon = 0;
+        snprintf(port, NET_PORT_LEN, "%s", colon + 1);
+    }
+    return 0;
+}
+
+#define ALNUM "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+const char *net_check_host(const char *s)
+{
+    const char *colon = strchr(s, ':');
+    if (!s[0])
+        return "type the host's address";
+    if (colon && colon != strrchr(s, ':')) /* fe80::1%en0 */
+        return s[strspn(s, ALNUM ":.%")] ? "not an IPv6 address" : NULL;
+    return colon || s[strspn(s, ALNUM ".-")] ? "not a host name or address" : NULL;
+}
+
+const char *net_check_port(const char *s)
+{
+    size_t n = strlen(s);
+    long v = strtol(s, NULL, 10);
+    return n < 1 || n > 5 || s[strspn(s, "0123456789")] || v < 1 || v > 65535 ? "the port is 1 to 65535" : NULL;
+}
+
 /* ponytail: only the first address is tried, no happy eyeballs: a name with
    both families whose preferred one has no path ends in "no answer from the
    host". Pass a literal address to pick the family. */
 Net *net_join(const char *addr, const uint8_t adf_sha256[32], char err[NET_ERR_LEN])
 {
-    char buf[256], port[8] = "7777", *name = buf;
-    snprintf(buf, sizeof buf, "%s", addr);
-    char *colon = strchr(buf, ':');
-    int ok = 1;
-    if (buf[0] == '[') { /* [ipv6] or [ipv6]:port */
-        char *end = strchr(buf, ']');
-        ok = end && (!end[1] || end[1] == ':');
-        if (ok && end[1])
-            snprintf(port, sizeof port, "%s", end + 2);
-        if (ok)
-            *end = 0, name = buf + 1;
-    } else if (colon && colon == strrchr(buf, ':')) { /* host:port; more colons: a bare IPv6 address */
-        *colon = 0;
-        snprintf(port, sizeof port, "%s", colon + 1);
-    }
+    char name[NET_ADDR_LEN], port[NET_PORT_LEN];
+    int ok = net_split_addr(addr, name, port) == 0;
+    if (ok && !port[0])
+        snprintf(port, sizeof port, "%d", NET_PORT);
     struct sockaddr_storage peer = {0};
     socklen_t peer_len = 0;
     if (!ok || !resolve(name, port, &peer, &peer_len)) {
