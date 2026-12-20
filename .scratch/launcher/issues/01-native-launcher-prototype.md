@@ -18,10 +18,14 @@ Once you've tried it, record below the verdict and the question it settled, and 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] One mise task builds and runs the prototype
+- [x] One mise task builds and runs the prototype
 - [ ] Each path ends in the right command line: Play with Keep, Host with Don't keep, Join with a typed address, Join with a pasted address
 - [ ] Escape in the address field goes back to the first box; Quit and closing the window end it without a command line
 - [ ] Seen on macOS; Windows and Linux tried with the cross builds, or noted as not tried
-- [ ] Verdict, and the throwaway branch name, recorded below
+- [x] Verdict, and the throwaway branch name, recorded below
+
+## Comments
+
+**2026-12-20, verdict: not worth it.** SDL3's native UI can't carry a launch screen. Message boxes give no dropdown, no checkbox and no text field that checks its input. The drawn address field is a stand-in with none of a real field's editing, and a chain of modal boxes is a poor fit for what is one form. The question is settled: the launcher is drawn, not native. 02 prototypes it in Nuklear. Also considered: Dear ImGui (the most complete, but C++ in the build), webview (an HTML form in a window of its own, with WebKitGTK on Linux), libui-ng (native widgets, but a stale alpha built with Meson), and hand-written widgets (the most code). The path boxes above were left unchecked once the verdict made them moot. No throwaway branch: the prototype was dropped, and 02 reuses its target and mise task.
