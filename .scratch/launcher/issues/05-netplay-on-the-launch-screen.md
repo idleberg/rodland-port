@@ -53,4 +53,4 @@ One parser: the paste splits host:port and [ipv6]:port with net_join's own code,
 
 Unlike 04's note, `hiscores.sdf` is now read before the launch screen, since the host sends its table in the handshake. A joiner picked there drops that table for the host's and never writes the file. `--join` still doesn't read it. The AWDL warning now prints once the peers connect, on both paths.
 
-**2026-12-20, BACK dropped.** Your call after the build: no step has a BACK item, since Escape or B goes back. The waiting step's message is now its one line, in the middle, and picking it does nothing. With the mouse, the only way back is to close the window.
+**2026-12-20, BACK dropped.** Changed after the build: no step has a BACK item, since Escape or B goes back. The waiting step's message is now its one line, in the middle, and picking it does nothing. With the mouse, the only way back is to close the window.

@@ -1,6 +1,6 @@
 /* The launch screen (.scratch/launcher/issues/04 and 05), in Rodland's own
-   look as 03 prototyped it: the high-score screen's plain backdrop, 256 x
-   224 and centred, with a menu in steps stacked in the middle at the
+   look as 03 prototyped it, but on plain black: a 256 x 224 screen,
+   centred, with a menu in steps stacked in the middle at the
    high-score table's pitch. It's in the game's second font, drawn as
    BigGlyph draws it, in the table's colours: the picked line as its top
    entry, the others and the hints as the rest, errors as its heading. All
@@ -30,7 +30,7 @@
 
 #define MAIN_BASE 0x100u       /* frame.c's: where the main image sits in RAM */
 #define FONT (0x1B04u + 0x3E0) /* gfx.c's, its second font, as TaskGameFlow sets */
-#define HI_PALETTE 0x4B06u     /* HiScoreShow ($C824); ScreenFill sets its colour 15 */
+#define HI_PALETTE 0x4B06u     /* HiScoreShow ($C824)'s */
 #define HI_HEAD 0xCEA2u        /* HiScoreText ($CAE6)'s colour patterns: its heading, */
 #define HI_TOP 0xCEC2u         /* its top entry, */
 #define HI_REST 0xCEE2u        /* and the rest */
@@ -182,7 +182,7 @@ static void show(SDL_Renderer *ren, SDL_Texture *tex)
 {
     static uint32_t px[DISPLAY_W * DISPLAY_H]; /* black around the screen, as the border */
     items();
-    memset(Scr, 0xFF, sizeof Scr); /* ScreenFill: colour 15 */
+    memset(Scr, 0, sizeof Scr); /* colour 0, $000: black, and the glyphs' shadow with it */
     for (int i = 0; i < NItems; i++)
         print(at(i == Sel[Step] ? HI_TOP : HI_REST), Items[i].col, item_y(i), Items[i].text, COLS);
     if (field() && SDL_GetTicks() / BLINK_MS % 2)
