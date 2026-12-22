@@ -86,8 +86,13 @@ endif()
 add_library(rodland_hiscores STATIC src/hiscores.c)
 target_include_directories(rodland_hiscores PUBLIC src)
 
+# options.txt, the launch screen's OPTIONS between sessions: no SDL, so its test links it alone.
+add_library(rodland_options STATIC src/options.c)
+target_include_directories(rodland_options PUBLIC src)
+
 add_executable(rodland src/main.c src/launcher.c)
-target_link_libraries(rodland PRIVATE rodland_core rodland_display rodland_net rodland_hiscores SDL3::SDL3-static)
+target_link_libraries(rodland PRIVATE rodland_core rodland_display rodland_net rodland_hiscores rodland_options
+  SDL3::SDL3-static)
 
 add_executable(rodland-extract tools/rodland-extract.c)
 target_link_libraries(rodland-extract PRIVATE rodland_disk)
@@ -125,6 +130,11 @@ add_executable(test_hiscores tests/test_hiscores.c)
 target_link_libraries(test_hiscores PRIVATE rodland_hiscores)
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_hiscores_run)
 add_test(NAME hiscores COMMAND test_hiscores ${CMAKE_BINARY_DIR}/test_hiscores_run)
+
+add_executable(test_options tests/test_options.c)
+target_link_libraries(test_options PRIVATE rodland_options)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_options_run)
+add_test(NAME options COMMAND test_options ${CMAKE_BINARY_DIR}/test_options_run)
 
 add_executable(test_reflog tests/test_reflog.c)
 target_link_libraries(test_reflog PRIVATE rodland_reflog)

@@ -16,8 +16,9 @@ enum { LAUNCH_QUIT, LAUNCH_PLAY, LAUNCH_HOST, LAUNCH_JOIN };
    disk CoreLoadAdf took: its main image holds the font, palette and
    colours, and its high-score sector the table a host sends (with the
    file loaded over it). adf_sha256 is the disk's as it came, for the
-   handshake. */
+   handshake. *swap is OPTIONS' controls swap (1: the keyboard is player
+   1's, 0 or 1 only), changed in place. */
 int launcher_run(SDL_Window *win, SDL_Renderer *ren, SDL_Texture *tex, const uint8_t *adf, size_t len,
-                 const uint8_t adf_sha256[32], Net **net);
+                 const uint8_t adf_sha256[32], Net **net, int *swap);
 
 #endif

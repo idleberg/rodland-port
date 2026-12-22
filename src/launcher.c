@@ -1,4 +1,4 @@
-/* The launch screen (.scratch/launcher/issues/04 and 05), in Rodland's own
+/* The launch screen (.scratch/launcher/issues/04 to 06), in Rodland's own
    look as 03 prototyped it, but on plain black: a 256 x 224 screen,
    centred, with a menu in steps stacked in the middle at the
    high-score table's pitch. It's in the game's second font, drawn as
@@ -7,18 +7,21 @@
    field's hint in the palette's white and grey. All of it is read from
    the ADF's main image at run time (ADR 0002): the core hasn't booted yet.
 
-   The steps: PLAY, NETPLAY, QUIT; after NETPLAY, HOST A GAME, JOIN A GAME;
-   the host's port and delay, or the host's address and port, then START;
-   then waiting for the peer. START checks the fields, opens the connection
-   and waits; what fails before the game boots comes back to the step in
-   red, the fields as they were. There's no BACK: Escape or B is.
+   The steps: PLAY, NETPLAY, OPTIONS, QUIT; after OPTIONS, which player has
+   the gamepad and which the keyboard (the controls swap); after NETPLAY,
+   HOST A GAME, JOIN A GAME; the host's port and delay, or the host's
+   address and port, then START; then waiting for the peer. START checks
+   the fields, opens the connection and waits; what fails before the game
+   boots comes back to the step in red, the fields as they were. There's no
+   BACK: Escape or B is.
 
-   The arrows or a gamepad's D-pad move; on the delay, left and right change
-   it. Return, Space, A or Start picks; Escape or B goes back, which on the
-   first step quits. The mouse points and clicks. A field takes what's typed
-   or pasted (Cmd+V, Ctrl+V) as far as it can hold it, and Backspace; a
-   paste into HOST is split as net_join splits an address. Ctrl+Q quits,
-   and F11 or Alt+Return toggles fullscreen, as in the game. */
+   The arrows or a gamepad's D-pad move; on the delay and the player lines,
+   left and right change the value, and so does picking it. Return, Space,
+   A or Start picks; Escape or B goes back, which on the first step quits.
+   The mouse points and clicks. A field takes what's typed or pasted (Cmd+V,
+   Ctrl+V) as far as it can hold it, and Backspace; a paste into HOST is
+   split as net_join splits an address. Ctrl+Q quits, and F11 or Alt+Return
+   toggles fullscreen, as in the game. */
 #include "launcher.h"
 #include "disk.h"
 #include "display.h"
@@ -48,8 +51,8 @@
 #define HOST_CHARS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-:%"
 
 /* WAIT_HOST and WAIT_JOIN go back to the step two before them. */
-enum { MAIN, NETPLAY, HOST, JOIN, WAIT_HOST, WAIT_JOIN };
-enum { A_PLAY, A_NETPLAY, A_QUIT, A_HOST, A_JOIN, A_START, A_PORT, A_DELAY, A_ADDR, A_WAIT };
+enum { MAIN, OPTIONS, NETPLAY, HOST, JOIN, WAIT_HOST, WAIT_JOIN };
+enum { A_PLAY, A_NETPLAY, A_OPTIONS, A_QUIT, A_HOST, A_JOIN, A_START, A_PORT, A_DELAY, A_ADDR, A_WAIT, A_PLAYER };
 
 /* The hints' colour pattern, on the table's diagonal but neutral: colour 13
    ($FFF) into 12 ($ABD), planes 0 to 3 a row. */
@@ -67,15 +70,19 @@ typedef struct {
 
 static const uint8_t *Img; /* the main image, from MAIN_BASE */
 static uint8_t Scr[4 * PLANE];
-static Item Items[3];
+static Item Items[4];
 static int NItems;
-static int Step, Sel[6] = {0, 0, 2}, Done; /* the host's START first: Return hosts with the defaults */
+static int Step, Sel[7] = {[HOST] = 2}, Done; /* the host's START first: Return hosts with the defaults */
 static char Port[6] = "7777", Host[NET_ADDR_LEN - 8], Err[NET_ERR_LEN]; /* Host: room for "[]:port" */
 static int Delay;                  /* Steps; 0: AUTO */
 static Net *Peer;                  /* while waiting */
 static const uint8_t *Sha, *Table; /* for net_host and net_join */
+static int *Swap;                  /* 1: the keyboard is player 1's */
 
 static const uint8_t *at(uint32_t addr) { return Img + addr - MAIN_BASE; }
+
+/* 1 if OPTIONS' line (0: player 1's, 1: player 2's) shows the keyboard. */
+static int keyboard(int line) { return line ? !*Swap : *Swap; }
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 
 static void item(int action, const char *text, int cur)
@@ -92,7 +99,16 @@ static void items(void)
     char t[COLS + 1], d[8];
     NItems = 0;
     switch (Step) {
-    case MAIN: item(A_PLAY, "PLAY", -1), item(A_NETPLAY, "NETPLAY", -1), item(A_QUIT, "QUIT", -1); break;
+    case MAIN:
+        item(A_PLAY, "PLAY", -1), item(A_NETPLAY, "NETPLAY", -1), item(A_OPTIONS, "OPTIONS", -1);
+        item(A_QUIT, "QUIT", -1);
+        break;
+    case OPTIONS:
+        for (int i = 0; i < 2; i++) {
+            snprintf(t, sizeof t, "PLAYER %d   <%-8s>", i + 1, keyboard(i) ? "KEYBOARD" : "GAMEPAD");
+            item(A_PLAYER, t, -1);
+        }
+        break;
     case NETPLAY: item(A_HOST, "HOST A GAME", -1), item(A_JOIN, "JOIN A GAME", -1); break;
     case HOST:
         snprintf(t, sizeof t, "PORT  %-6s", Port);
@@ -115,7 +131,7 @@ static void items(void)
     case WAIT_HOST: item(A_WAIT, "WAITING FOR A PLAYER", -1); break;
     case WAIT_JOIN: item(A_WAIT, "CONNECTING TO THE HOST", -1); break;
     }
-    int widest = 0, form = Step == HOST || Step == JOIN;
+    int widest = 0, form = Step == HOST || Step == JOIN || Step == OPTIONS;
     for (int i = 0; i < NItems; i++)
         widest = (int)strlen(Items[i].text) > widest ? (int)strlen(Items[i].text) : widest;
     for (int i = 0; i < NItems; i++)
@@ -137,6 +153,7 @@ static const char *hint(void)
         snprintf(t, sizeof t, "INPUT DELAY: %d MS", Delay * NET_STEP_MS);
         return t;
     case A_ADDR: return "THE HOST'S NAME OR IP ADDRESS";
+    case A_PLAYER: return keyboard(Sel[Step]) ? "ARROWS, SHIFT OR ALT TO FIRE" : "THE FIRST GAMEPAD";
     default: return "";
     }
 }
@@ -255,7 +272,7 @@ static void back(void)
         Peer = NULL;
         go(Step - 2);
     } else
-        go(Step == NETPLAY ? MAIN : NETPLAY);
+        go(Step <= NETPLAY ? MAIN : NETPLAY);
 }
 
 static void start(void)
@@ -283,10 +300,11 @@ static Net *open_peer(char err[NET_ERR_LEN])
 
 static void move(int d)
 {
-    if (Items[Sel[Step]].action == A_DELAY && (d == -1 || d == 1)) { /* left, right: the value */
-        Delay = (Delay + d + NET_MAX_DELAY + 1) % (NET_MAX_DELAY + 1);
-        return;
-    }
+    if (d == -1 || d == 1) /* left, right: a value */
+        switch (Items[Sel[Step]].action) {
+        case A_DELAY: Delay = (Delay + d + NET_MAX_DELAY + 1) % (NET_MAX_DELAY + 1); return;
+        case A_PLAYER: *Swap = !*Swap; return; /* the lines always differ: either swaps both */
+        }
     Sel[Step] = (Sel[Step] + (d < 0 ? -1 : 1) + NItems) % NItems;
 }
 
@@ -295,10 +313,12 @@ static void pick(void)
     switch (Items[Sel[Step]].action) {
     case A_PLAY: Done = LAUNCH_PLAY; break;
     case A_NETPLAY: go(NETPLAY); break;
+    case A_OPTIONS: go(OPTIONS); break;
     case A_QUIT: Done = LAUNCH_QUIT; break;
     case A_HOST: go(HOST); break;
     case A_JOIN: go(JOIN), Sel[JOIN] = 0; break; /* from the address on */
-    case A_DELAY: move(1); break;
+    case A_DELAY:
+    case A_PLAYER: move(1); break;
     case A_WAIT: break;
     default: start(); break; /* START, or Return in a field */
     }
@@ -417,9 +437,10 @@ static void handle(SDL_Window *win, SDL_Renderer *ren, SDL_Event *e, int *dirty)
 }
 
 int launcher_run(SDL_Window *win, SDL_Renderer *ren, SDL_Texture *tex, const uint8_t *adf, size_t len,
-                 const uint8_t adf_sha256[32], Net **net)
+                 const uint8_t adf_sha256[32], Net **net, int *swap)
 {
     DiskPack main;
+    Swap = swap;
     uint8_t *img = disk_scan(adf, len, &main, 1) == 1 ? malloc(main.unpacked_size) : NULL;
     *net = NULL;
     /* CoreLoadAdf has unpacked it once: only memory can run out here, and then the game is all there is */

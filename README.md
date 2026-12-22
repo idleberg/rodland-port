@@ -52,7 +52,9 @@ The repo is set up for code-review-graph (`.mcp.json`), an MCP server that gives
 
 ## Launch screen
 
-The game opens on a launch screen: PLAY starts the game, NETPLAY hosts or joins a [network game](#netplay), QUIT ends it. Pick with the arrow keys, a gamepad's D-pad or the mouse, then press Return, Space, the gamepad's south button (A) or Start, or click. Escape or the gamepad's east button (B) goes back a step, and on the first one quits.
+The game opens on a launch screen: PLAY starts the game, NETPLAY hosts or joins a [network game](#netplay), OPTIONS picks the [controls](#controls), QUIT ends it. Pick with the arrow keys, a gamepad's D-pad or the mouse, then press Return, Space, the gamepad's south button (A) or Start, or click. Escape or the gamepad's east button (B) goes back a step, and on the first one quits.
+
+OPTIONS shows which player has the gamepad and which the keyboard. Left, right or picking a line swaps the two players. The choice is remembered for the next run.
 
 `--host` and `--join` (see [Netplay](#netplay)) and `--log` skip the launch screen and start right away.
 
@@ -61,6 +63,8 @@ The game opens on a launch screen: PLAY starts the game, NETPLAY hosts or joins 
 - **Player 1:** the first gamepad (D-pad or left stick, south button to fire).
 - **Player 2:** the arrow keys, with Shift or Alt to fire, or the second gamepad.
 - **F11** or **Alt+Enter** toggles fullscreen. **Ctrl+Q** quits.
+
+Without a gamepad, swap the players in the launch screen's OPTIONS: then the keyboard and the second gamepad play player 1, and the first gamepad plays player 2. The swap is remembered, and it's kept in `options.txt` in the game's settings folder as `player1=keyboard` or `player1=gamepad`. In a network game it doesn't apply: every device on a machine plays that machine's player.
 
 ## Netplay
 

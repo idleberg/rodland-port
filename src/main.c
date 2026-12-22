@@ -49,13 +49,19 @@
    D-pad, left stick and south button. Player 2 (JoyPort0) has the
    original's port-0 keys, the arrow keys with Shift, Alt or Ctrl for fire
    (not Ctrl on macOS, where Ctrl+arrows switch Spaces; not Cmd or Caps Lock),
-   and the second gamepad. The keys the game reads go in as raw Amiga codes,
-   press and release, through KeyboardInt: see Keys. */
+   and the second gamepad. The launch screen's OPTIONS swaps the two sets,
+   so the keyboard can play player 1; the swap is kept in options.txt in
+   the prefs dir (options.h), read at start, so it holds once a --log runs
+   out, and saved when the launch screen ends. The input log holds the port
+   bytes, whichever device made them. Netplay ignores the swap. The keys
+   the game reads go in as raw Amiga codes, press and release, through
+   KeyboardInt: see Keys. */
 #include "core.h"
 #include "display.h"
 #include "hiscores.h"
 #include "launcher.h"
 #include "net.h"
+#include "options.h"
 #include "sha256.h"
 
 #include <SDL3/SDL.h>
@@ -220,14 +226,15 @@ static const struct {
 
 #define DEAD_ZONE 8000 /* of the stick's 32767 */
 
-/* Player 1's port byte (p2 0: JoyPort1, the first gamepad) or player 2's
-   (p2 1: JoyPort0, the keyboard and the second gamepad). Gamepads count in
-   the order SDL lists them, oldest first. */
-static uint8_t read_joy(int p2)
+/* A port byte from one set of devices: set 0 is the first gamepad, player
+   1's (JoyPort1); set 1 the keyboard and the second gamepad, player 2's
+   (JoyPort0); swapped, the other way round. Gamepads count in the order SDL
+   lists them, oldest first. */
+static uint8_t read_joy(int set)
 {
     const bool *k = SDL_GetKeyboardState(NULL);
     int up = 0, down = 0, left = 0, right = 0, fire = 0;
-    if (p2) { /* the Amiga's cursor keys and qualifiers ORed onto the stick (ReadJoysticks) */
+    if (set) { /* the Amiga's cursor keys and qualifiers ORed onto the stick (ReadJoysticks) */
         up = k[SDL_SCANCODE_UP], down = k[SDL_SCANCODE_DOWN], left = k[SDL_SCANCODE_LEFT],
         right = k[SDL_SCANCODE_RIGHT];
         fire = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT] || k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT];
@@ -237,7 +244,7 @@ static uint8_t read_joy(int p2)
     }
     int n;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
-    SDL_Gamepad *g = ids && p2 < n ? SDL_GetGamepadFromID(ids[p2]) : NULL;
+    SDL_Gamepad *g = ids && set < n ? SDL_GetGamepadFromID(ids[set]) : NULL;
     SDL_free(ids);
     if (g) {
         int x = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
@@ -537,9 +544,13 @@ int main(int argc, char **argv)
         if (hiscores_load(HiscoresPath, adf, herr) < 0)
             fprintf(stderr, "rodland: %s\n", herr);
     }
+    char *options = pref_file("options.txt");
+    int swap = options ? options_load(options) : 0; /* 1: the keyboard is player 1's */
     Net *net = NULL; /* from the launch screen: connected */
     if (!has_log && !host && !joiner) {
-        int pick = launcher_run(Window, ren, tex, adf, len, sum, &net);
+        int pick = launcher_run(Window, ren, tex, adf, len, sum, &net, &swap);
+        if (options && options_save(options, swap))
+            fprintf(stderr, "rodland: can't save the options to %s\n", options);
         if (pick == LAUNCH_QUIT) {
             SDL_Quit(); /* before boot: no session to save */
             return 0;
@@ -550,6 +561,7 @@ int main(int argc, char **argv)
             HiscoresPath = NULL;
         }
     }
+    SDL_free(options);
 
     static uint32_t pixels[DISPLAY_W * DISPLAY_H];
     SDL_UpdateTexture(tex, NULL, pixels, DISPLAY_W * 4); /* black, if boot stops */
@@ -667,7 +679,7 @@ int main(int argc, char **argv)
                 else
                     break; /* stepping stalls; events and drawing go on */
             } else
-                src.live.joy1 = read_joy(0), src.live.joy0 = read_joy(1);
+                src.live.joy1 = read_joy(swap), src.live.joy0 = read_joy(!swap);
             src.live_frame = Frame; /* the frame whose VblHandler comes next */
             uint32_t at = Frame;
             NWaited = 0;
