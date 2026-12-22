@@ -8,16 +8,18 @@
    the ADF's main image at run time (ADR 0002): the core hasn't booted yet.
 
    The steps: PLAY, NETPLAY, OPTIONS, QUIT; after OPTIONS, which player has
-   the gamepad and which the keyboard (the controls swap); after NETPLAY,
-   HOST A GAME, JOIN A GAME; the host's port and delay, or the host's
-   address and port, then START; then waiting for the peer. START checks
+   the gamepad and which the keyboard (the controls swap), and FULLSCREEN,
+   the window as it is, so F11 shows there too; after NETPLAY, HOST A GAME,
+   JOIN A GAME; the host's port and delay, or the host's address and port,
+   then START; then waiting for the peer. START checks
    the fields, opens the connection and waits; what fails before the game
    boots comes back to the step in red, the fields as they were. There's no
    BACK: Escape or B is.
 
-   The arrows or a gamepad's D-pad move; on the delay and the player lines,
-   left and right change the value, and so does picking it. Return, Space,
-   A or Start picks; Escape or B goes back, which on the first step quits.
+   The arrows or a gamepad's D-pad move; on the delay, the player and the
+   fullscreen lines, left and right change the value, and so does picking
+   it. Return, Space, A or Start picks; Escape or B goes back, which on the
+   first step quits.
    The mouse points and clicks. A field takes what's typed or pasted (Cmd+V,
    Ctrl+V) as far as it can hold it, and Backspace; a paste into HOST is
    split as net_join splits an address. Ctrl+Q quits, and F11 or Alt+Return
@@ -52,7 +54,9 @@
 
 /* WAIT_HOST and WAIT_JOIN go back to the step two before them. */
 enum { MAIN, OPTIONS, NETPLAY, HOST, JOIN, WAIT_HOST, WAIT_JOIN };
-enum { A_PLAY, A_NETPLAY, A_OPTIONS, A_QUIT, A_HOST, A_JOIN, A_START, A_PORT, A_DELAY, A_ADDR, A_WAIT, A_PLAYER };
+enum {
+    A_PLAY, A_NETPLAY, A_OPTIONS, A_QUIT, A_HOST, A_JOIN, A_START, A_PORT, A_DELAY, A_ADDR, A_WAIT, A_PLAYER, A_FULL
+};
 
 /* The hints' colour pattern, on the table's diagonal but neutral: colour 13
    ($FFF) into 12 ($ABD), planes 0 to 3 a row. */
@@ -78,12 +82,18 @@ static int Delay;                  /* Steps; 0: AUTO */
 static Net *Peer;                  /* while waiting */
 static const uint8_t *Sha, *Table; /* for net_host and net_join */
 static int *Swap;                  /* 1: the keyboard is player 1's */
+static SDL_Window *Win;            /* FULLSCREEN's: the window's state is the option */
 
 static const uint8_t *at(uint32_t addr) { return Img + addr - MAIN_BASE; }
 
 /* 1 if OPTIONS' line (0: player 1's, 1: player 2's) shows the keyboard. */
 static int keyboard(int line) { return line ? !*Swap : *Swap; }
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
+
+/* As the window is now: on macOS it switches after its animation, and the
+   line follows with the event that says so. */
+static int fullscreen(void) { return (SDL_GetWindowFlags(Win) & SDL_WINDOW_FULLSCREEN) != 0; }
+static void toggle(void) { SDL_SetWindowFullscreen(Win, !fullscreen()); }
 
 static void item(int action, const char *text, int cur)
 {
@@ -108,6 +118,8 @@ static void items(void)
             snprintf(t, sizeof t, "PLAYER %d   <%-8s>", i + 1, keyboard(i) ? "KEYBOARD" : "GAMEPAD");
             item(A_PLAYER, t, -1);
         }
+        snprintf(t, sizeof t, "FULLSCREEN <%-8s>", fullscreen() ? "ON" : "OFF");
+        item(A_FULL, t, -1);
         break;
     case NETPLAY: item(A_HOST, "HOST A GAME", -1), item(A_JOIN, "JOIN A GAME", -1); break;
     case HOST:
@@ -154,6 +166,7 @@ static const char *hint(void)
         return t;
     case A_ADDR: return "THE HOST'S NAME OR IP ADDRESS";
     case A_PLAYER: return keyboard(Sel[Step]) ? "ARROWS, SHIFT OR ALT TO FIRE" : "THE FIRST GAMEPAD";
+    case A_FULL: return "F11 TOGGLES IT IN THE GAME TOO";
     default: return "";
     }
 }
@@ -304,6 +317,7 @@ static void move(int d)
         switch (Items[Sel[Step]].action) {
         case A_DELAY: Delay = (Delay + d + NET_MAX_DELAY + 1) % (NET_MAX_DELAY + 1); return;
         case A_PLAYER: *Swap = !*Swap; return; /* the lines always differ: either swaps both */
+        case A_FULL: toggle(); return;
         }
     Sel[Step] = (Sel[Step] + (d < 0 ? -1 : 1) + NItems) % NItems;
 }
@@ -318,7 +332,8 @@ static void pick(void)
     case A_HOST: go(HOST); break;
     case A_JOIN: go(JOIN), Sel[JOIN] = 0; break; /* from the address on */
     case A_DELAY:
-    case A_PLAYER: move(1); break;
+    case A_PLAYER:
+    case A_FULL: move(1); break;
     case A_WAIT: break;
     default: start(); break; /* START, or Return in a field */
     }
@@ -373,7 +388,7 @@ static void erase(void)
 }
 
 /* One event; a window exposed asks for a redraw. */
-static void handle(SDL_Window *win, SDL_Renderer *ren, SDL_Event *e, int *dirty)
+static void handle(SDL_Renderer *ren, SDL_Event *e, int *dirty)
 {
     int i;
     items(); /* as the last event left them */
@@ -393,7 +408,7 @@ static void handle(SDL_Window *win, SDL_Renderer *ren, SDL_Event *e, int *dirty)
             Done = LAUNCH_QUIT;
         else if (k == SDLK_F11 || (k == SDLK_RETURN && (e->key.mod & SDL_KMOD_ALT))) {
             if (!held)
-                SDL_SetWindowFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN));
+                toggle();
         } else if (k == SDLK_ESCAPE) {
             if (!held)
                 back();
@@ -440,7 +455,7 @@ int launcher_run(SDL_Window *win, SDL_Renderer *ren, SDL_Texture *tex, const uin
                  const uint8_t adf_sha256[32], Net **net, int *swap)
 {
     DiskPack main;
-    Swap = swap;
+    Swap = swap, Win = win;
     uint8_t *img = disk_scan(adf, len, &main, 1) == 1 ? malloc(main.unpacked_size) : NULL;
     *net = NULL;
     /* CoreLoadAdf has unpacked it once: only memory can run out here, and then the game is all there is */
@@ -473,7 +488,7 @@ int launcher_run(SDL_Window *win, SDL_Renderer *ren, SDL_Texture *tex, const uin
         Sint32 ms = waiting ? 1 : field() ? (Sint32)(BLINK_MS - SDL_GetTicks() % BLINK_MS) : -1;
         if (SDL_WaitEventTimeout(&e, ms))
             do
-                handle(win, ren, &e, &dirty);
+                handle(ren, &e, &dirty);
             while (Done < 0 && SDL_PollEvent(&e));
         if (Done < 0 && Peer) {
             net_pump(Peer, SDL_GetTicks());

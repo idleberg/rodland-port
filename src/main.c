@@ -18,8 +18,10 @@
    replays the log, then goes live once it runs out. --hash-at-end prints,
    on stderr, the frame and the FNV-1a of RAM where the log ran out or the
    replay stopped, to compare builds by. F11 or Alt+Enter toggles
-   fullscreen; Ctrl+Q or closing the window quits. The sound plays on the
-   default audio device, or not at all if none opens.
+   fullscreen, as does the launch screen's OPTIONS, and the window opens as
+   the last run left it (options.txt, below); Ctrl+Q or closing the window
+   quits. The sound plays on the default audio device, or not at all if none
+   opens.
 
    Live from boot, the session is kept as an input log (reflog.h) and saved
    to the prefs dir: last-session.log on quitting, stop-<date>-<time>.log
@@ -51,11 +53,12 @@
    (not Ctrl on macOS, where Ctrl+arrows switch Spaces; not Cmd or Caps Lock),
    and the second gamepad. The launch screen's OPTIONS swaps the two sets,
    so the keyboard can play player 1; the swap is kept in options.txt in
-   the prefs dir (options.h), read at start, so it holds once a --log runs
-   out, and saved when the launch screen ends. The input log holds the port
-   bytes, whichever device made them. Netplay ignores the swap. The keys
-   the game reads go in as raw Amiga codes, press and release, through
-   KeyboardInt: see Keys. */
+   the prefs dir (options.h), with whether the window was fullscreen, read
+   before the window is made, so it holds once a --log runs out. It's saved
+   when the launch screen ends and on quitting, every run, the window's
+   state as it is then. The input log holds the port bytes, whichever
+   device made them. Netplay ignores the swap. The keys the game reads go
+   in as raw Amiga codes, press and release, through KeyboardInt: see Keys. */
 #include "core.h"
 #include "display.h"
 #include "hiscores.h"
@@ -96,6 +99,15 @@ static char *pref_file(const char *name)
 
 /* The remembered ADF path, in the prefs dir. */
 static char *remembered_file(void) { return pref_file("adf.txt"); }
+
+/* o to path (options.h), with the window as it is now: the OS's own
+   fullscreen control counts too. */
+static void save_options(const char *path, Options o)
+{
+    o.fullscreen = (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (path && options_save(path, o))
+        fprintf(stderr, "rodland: can't save the options to %s\n", path);
+}
 
 /* The table between sessions (hiscores.h): the game's writes go over the
    loaded ADF's bytes, and with HiscoresPath the table's sector on to the
@@ -510,13 +522,23 @@ int main(int argc, char **argv)
         fprintf(stderr, "rodland: %s\n", SDL_GetError());
         return 1;
     }
+    char *options = pref_file("options.txt");
+    Options opts = options ? options_load(options) : (Options){0};
     SDL_Renderer *ren;
-    /* high pixel density: the integer scale is in real pixels, so the OS doesn't resample it */
+    /* high pixel density: the integer scale is in real pixels, so the OS
+       doesn't resample it */
     if (!SDL_CreateWindowAndRenderer("Rodland", DISPLAY_W * 3, DISPLAY_H * 3,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &Window, &ren)) {
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN,
+                                     &Window, &ren)) {
         fprintf(stderr, "rodland: %s\n", SDL_GetError());
         return 1;
     }
+    /* fullscreen as the last run left it (desktop fullscreen, as F11's),
+       applied as it's shown: SDL_WINDOW_FULLSCREEN at creation makes the
+       window the display's size, and leaving fullscreen went back to that,
+       not to 3x */
+    SDL_SetWindowFullscreen(Window, opts.fullscreen);
+    SDL_ShowWindow(Window);
     SDL_SetWindowMinimumSize(Window, DISPLAY_W, DISPLAY_H); /* below 1x the scale goes fractional */
     SDL_SetRenderVSync(ren, 1);
     SDL_SetRenderLogicalPresentation(ren, DISPLAY_W, DISPLAY_H, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
@@ -544,13 +566,10 @@ int main(int argc, char **argv)
         if (hiscores_load(HiscoresPath, adf, herr) < 0)
             fprintf(stderr, "rodland: %s\n", herr);
     }
-    char *options = pref_file("options.txt");
-    int swap = options ? options_load(options) : 0; /* 1: the keyboard is player 1's */
     Net *net = NULL; /* from the launch screen: connected */
     if (!has_log && !host && !joiner) {
-        int pick = launcher_run(Window, ren, tex, adf, len, sum, &net, &swap);
-        if (options && options_save(options, swap))
-            fprintf(stderr, "rodland: can't save the options to %s\n", options);
+        int pick = launcher_run(Window, ren, tex, adf, len, sum, &net, &opts.swap);
+        save_options(options, opts);
         if (pick == LAUNCH_QUIT) {
             SDL_Quit(); /* before boot: no session to save */
             return 0;
@@ -561,7 +580,6 @@ int main(int argc, char **argv)
             HiscoresPath = NULL;
         }
     }
-    SDL_free(options);
 
     static uint32_t pixels[DISPLAY_W * DISPLAY_H];
     SDL_UpdateTexture(tex, NULL, pixels, DISPLAY_W * 4); /* black, if boot stops */
@@ -584,6 +602,7 @@ int main(int argc, char **argv)
         }
         int waited = wait_for_peer(net, ren);
         if (waited) {
+            save_options(options, opts);
             net_close(net);
             SDL_Quit();
             return waited == -2;
@@ -679,7 +698,7 @@ int main(int argc, char **argv)
                 else
                     break; /* stepping stalls; events and drawing go on */
             } else
-                src.live.joy1 = read_joy(swap), src.live.joy0 = read_joy(!swap);
+                src.live.joy1 = read_joy(opts.swap), src.live.joy0 = read_joy(!opts.swap);
             src.live_frame = Frame; /* the frame whose VblHandler comes next */
             uint32_t at = Frame;
             NWaited = 0;
@@ -753,6 +772,8 @@ int main(int argc, char **argv)
     if (net)
         fprintf(stderr, "rodland: netplay: %u Steps, %u stalls, %llu ms stalled, longest %llu ms\n",
                 (unsigned)steps, stalls, (unsigned long long)stall_ms, (unsigned long long)stall_max);
+    save_options(options, opts);
+    SDL_free(options);
     net_close(net);
     SDL_Quit();
     return 0;

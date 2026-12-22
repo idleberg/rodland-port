@@ -62,9 +62,11 @@ OPTIONS shows which player has the gamepad and which the keyboard. Left, right o
 
 - **Player 1:** the first gamepad (D-pad or left stick, south button to fire).
 - **Player 2:** the arrow keys, with Shift or Alt to fire, or the second gamepad.
-- **F11** or **Alt+Enter** toggles fullscreen. **Ctrl+Q** quits.
+- **F11** or **Alt+Enter** toggles fullscreen, and so does FULLSCREEN in the launch screen's OPTIONS. **Ctrl+Q** quits.
 
 Without a gamepad, swap the players in the launch screen's OPTIONS: then the keyboard and the second gamepad play player 1, and the first gamepad plays player 2. The swap is remembered, and it's kept in `options.txt` in the game's settings folder as `player1=keyboard` or `player1=gamepad`. In a network game it doesn't apply: every device on a machine plays that machine's player.
+
+The window opens as it was left: fullscreen if you quit in fullscreen, otherwise in a window at 3×. That's kept in `options.txt` as `fullscreen=1` or `fullscreen=0`.
 
 ## Netplay
 
