@@ -153,7 +153,7 @@ static void items(void)
 static int item_y(int i) { return MID_Y - (NItems - 1) * PITCH / 2 + i * PITCH; }
 static int field(void) { return Items[Sel[Step]].cur >= 0; }
 
-/* What the picked field holds; menu items need none. */
+/* What the picked field holds; menu items and OPTIONS' lines need none. */
 static const char *hint(void)
 {
     static char t[COLS + 1];
@@ -165,8 +165,6 @@ static const char *hint(void)
         snprintf(t, sizeof t, "INPUT DELAY: %d MS", Delay * NET_STEP_MS);
         return t;
     case A_ADDR: return "THE HOST'S NAME OR IP ADDRESS";
-    case A_PLAYER: return keyboard(Sel[Step]) ? "ARROWS, SHIFT OR ALT TO FIRE" : "THE FIRST GAMEPAD";
-    case A_FULL: return "F11 TOGGLES IT IN THE GAME TOO";
     default: return "";
     }
 }

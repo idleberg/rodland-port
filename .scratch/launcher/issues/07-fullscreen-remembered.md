@@ -5,7 +5,6 @@
 - **The line:** OPTIONS gets a third line, FULLSCREEN with ON or OFF, lined up with 06's player lines and padded the same way. Left, right or picking it switches the window at once. The line shows the window as it is, so F11 and Alt+Return on the launch screen show up there too. Where the switch takes a moment, as with macOS's animation, the line follows once the window has switched.
 - **One state:** the line, F11 and Alt+Return, in the launch screen or in the game, all change the same thing. It's SDL's desktop fullscreen, as F11 is today. Windowed, the window opens at 3× as now.
 - **Remembered:** `options.txt` (06) gains a `fullscreen=0` or `fullscreen=1` line, read before the window is made. It's saved from the window's state when the launch screen ends and when the game quits, so the OS's own fullscreen control counts too. Runs with `--host`, `--join` or `--log` open as remembered, and save on quitting too. A missing line means windowed.
-- **Hint** (row 22): F11 TOGGLES IT IN THE GAME TOO.
 
 Left out: a `--fullscreen` flag. The remembered state already covers runs with the flags, and F11 covers a one-off.
 

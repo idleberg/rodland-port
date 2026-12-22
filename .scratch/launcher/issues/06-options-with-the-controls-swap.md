@@ -11,7 +11,6 @@
   ```
 
   The two lines always differ: changing either swaps both. Left and right change a line, and picking it (Return, Space, A, Start, a click) does too, as on DELAY. The values are padded, so nothing moves as they change. Escape or B goes back to the first step.
-- **Hints** (row 22, in white and grey): the keyboard's line reads ARROWS, SHIFT OR ALT TO FIRE, and the gamepad's THE FIRST GAMEPAD.
 - **Swapped:** the keyboard and the second gamepad drive player 1, and the first gamepad drives player 2. The input log holds the port bytes as before, so replays don't care which device made them. In netplay nothing changes: every device on a machine drives that machine's player.
 - **Remembered:** in `options.txt` in the prefs dir, beside `hiscores.sdf`, as a `player1=gamepad` or `player1=keyboard` line. It's plain text, so it can be edited by hand, and other lines are ignored. It's read at start, so a run with `--log` uses the swap once the log runs out. It's saved when the launch screen ends, on any pick, QUIT included. A missing or unreadable file means the gamepad is player 1, as today.
 
